@@ -173,7 +173,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (replayBtn) {
             replayBtn.style.color = isWarn ? 'var(--danger-color)' : 'var(--accent-color)';
-            setTimeout(() => { replayBtn.style.color = 'var(--text-secondary)'; }, 2000);
+            setTimeout(() => { replayBtn.style.color = ''; }, 2000);
         }
     }
 
@@ -226,9 +226,5 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
             });
         });
-
-        // Add hover effect
-        replayBtn.addEventListener('mouseover', () => replayBtn.style.color = '#fff');
-        replayBtn.addEventListener('mouseout', () => replayBtn.style.color = 'var(--text-secondary)');
     }
 });
