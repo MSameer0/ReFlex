@@ -150,23 +150,83 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Replay Tutorial logic
     const replayBtn = document.getElementById('replayBtn');
+    const replayNotice = document.getElementById('replayNotice');
+    const replayNoticeText = document.getElementById('replayNoticeText');
+    const replayNoticeBtn = document.getElementById('replayNoticeBtn');
+    const replayNoticeClose = document.getElementById('replayNoticeClose');
+    let cachedMarksUrl = null;
+
+    chrome.storage.local.get(['ff_marks_url'], (res) => {
+        if (res && typeof res.ff_marks_url === 'string' && res.ff_marks_url.startsWith('https://flexstudent.nu.edu.pk/')) {
+            cachedMarksUrl = res.ff_marks_url;
+        }
+    });
+
+    function showReplayNotice(message, { isWarn = false, showOpenMarks = false } = {}) {
+        if (!replayNotice || !replayNoticeText) return;
+        replayNoticeText.textContent = message;
+        replayNotice.classList.toggle('is-warn', isWarn);
+        replayNotice.style.display = 'flex';
+        if (replayNoticeBtn) {
+            replayNoticeBtn.textContent = cachedMarksUrl ? 'Open Flex Marks' : 'Open Flex Portal';
+            replayNoticeBtn.style.display = showOpenMarks ? 'inline-block' : 'none';
+        }
+        if (replayBtn) {
+            replayBtn.style.color = isWarn ? 'var(--danger-color)' : 'var(--accent-color)';
+            setTimeout(() => { replayBtn.style.color = 'var(--text-secondary)'; }, 2000);
+        }
+    }
+
+    if (replayNoticeClose && replayNotice) {
+        replayNoticeClose.addEventListener('click', () => {
+            replayNotice.style.display = 'none';
+        });
+    }
+
+    if (replayNoticeBtn) {
+        replayNoticeBtn.addEventListener('click', () => {
+            chrome.tabs.create({ url: cachedMarksUrl || 'https://flexstudent.nu.edu.pk/' });
+            window.close();
+        });
+    }
+
     if (replayBtn) {
         replayBtn.addEventListener('click', () => {
-            chrome.tabs.query({active: true, currentWindow: true}, function(tabs) {
-                if (tabs[0]) {
-                    chrome.tabs.sendMessage(tabs[0].id, { action: 'REPLAY_TUTORIAL' })
-                        .then(() => {
-                            window.close(); // Close the popup if successful
-                        })
-                        .catch(() => {
-                            // The receiving end doesn't exist (e.g. not on the Flex portal)
-                            replayBtn.style.color = 'var(--danger-color)';
-                            setTimeout(() => replayBtn.style.color = 'var(--text-secondary)', 2000);
-                        });
+            if (replayNotice) replayNotice.style.display = 'none';
+            chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+                if (!tabs || !tabs[0]) {
+                    showReplayNotice('Open the Flex Marks page to replay the tutorial.', { isWarn: true, showOpenMarks: true });
+                    return;
                 }
+
+                chrome.tabs.sendMessage(tabs[0].id, { action: 'REPLAY_TUTORIAL' })
+                    .then((res) => {
+                        if (res && res.ok) {
+                            window.close();
+                            return;
+                        }
+                        const reason = res?.reason || 'not_on_marks';
+                        if (reason === 'not_logged_in') {
+                            showReplayNotice('Please log in to Flex and open the Marks page to start the tutorial.', { isWarn: true });
+                        } else if (reason === 'cloudflare') {
+                            showReplayNotice('Complete the Flex security check and open the Marks page to start the tutorial.', { isWarn: true });
+                        } else if (reason === 'ui_disabled') {
+                            showReplayNotice('ReFlex UI is turned off. Enable the ReFlex toggle in the Flex top bar to replay the tutorial.', { isWarn: true });
+                        } else if (reason === 'no_marks') {
+                            showReplayNotice('No assessments are loaded in this semester yet. Open a semester with marks to start the tutorial.', { isWarn: true });
+                        } else if (reason === 'marks_loading') {
+                            showReplayNotice('Marks are still loading. Wait a moment and try again.');
+                        } else {
+                            showReplayNotice('Open the Flex Marks page to replay the tutorial.', { isWarn: true, showOpenMarks: true });
+                        }
+                    })
+                    .catch(() => {
+                        // Receiving end does not exist (e.g., not on flexstudent.nu.edu.pk or page needs refresh)
+                        showReplayNotice('Open the Flex Marks page to replay the tutorial.', { isWarn: true, showOpenMarks: true });
+                    });
             });
         });
-        
+
         // Add hover effect
         replayBtn.addEventListener('mouseover', () => replayBtn.style.color = '#fff');
         replayBtn.addEventListener('mouseout', () => replayBtn.style.color = 'var(--text-secondary)');

@@ -124,8 +124,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const res = await fetch(url, options);
                 if (!res.ok) throw new Error('Fetch failed');
                 const html = await res.text();
+                if (isAuthOrChallengeHtml(res, html)) {
+                    throw new Error('Session expired or verification required');
+                }
                 const result = await parseHtmlOffscreen(html);
-                const marksData = result?.marksData || result || [];
+                if (!result) {
+                    throw new Error('Offscreen HTML parse failed');
+                }
+                const marksData = result.marksData || [];
+                const hasValidPortalMarkers = /no record found|id=["']?m_header["']?|id=["']?m_aside_left["']?|name=["']?semid["']?/i.test(html);
+                if (marksData.length === 0 && !hasValidPortalMarkers) {
+                    throw new Error('Unexpected empty marks response');
+                }
                 
                 diffQueue = diffQueue.then(() => {
                     return new Promise((resolveNext) => {
@@ -143,6 +153,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     });
                 }).catch(e => {
                     console.error('ReFlex Background: diffQueue recovered from syncSpecificSemester error:', e);
+                    if (sender && sender.tab) {
+                        chrome.tabs.sendMessage(sender.tab.id, { action: 'SYNC_COMPLETED', error: true }).catch(() => {});
+                    }
                     self.isManualSyncing = false;
                 });
             } catch(e) {
@@ -194,6 +207,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             console.error('ReFlex Background: Semester HTML parse failed', e);
             sendResponse({ marksData: null, semesterInfo: null });
         });
+        return true;
+    } else if (request.action === 'GENERATE_TRANSCRIPT_PDF') {
+        sendToOffscreen({ type: 'GENERATE_TRANSCRIPT_PDF', payload: request.payload })
+            .then(result => {
+                sendResponse(result || { success: false, error: 'Offscreen PDF generation failed' });
+            })
+            .catch(e => {
+                console.error('ReFlex Background: Transcript PDF generation failed', e);
+                sendResponse({ success: false, error: e.message || String(e) });
+            });
         return true;
     }
 });
@@ -445,6 +468,29 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent) {
     }
 }
 
+function isAuthOrChallengeHtml(res, html) {
+    try {
+        if (res && res.redirected && res.url && res.url.toLowerCase().includes('/login')) {
+            return true;
+        }
+        const raw = typeof html === 'string' ? html : '';
+        const lowerHtml = raw.toLowerCase();
+        if (
+            lowerHtml.includes('<title>login</title>') ||
+            lowerHtml.includes('class="m-login') ||
+            lowerHtml.includes("class='m-login") ||
+            lowerHtml.includes('recaptcha') ||
+            lowerHtml.includes('challenge-platform') ||
+            lowerHtml.includes('cf-chl') ||
+            lowerHtml.includes('challenges.cloudflare.com') ||
+            /<title>\s*(just a moment|attention required)/i.test(raw)
+        ) {
+            return true;
+        }
+    } catch (e) {}
+    return false;
+}
+
 async function checkGradesInBackground() {
     try {
         const res = await fetch('https://flexstudent.nu.edu.pk/Student/Marks');
@@ -458,9 +504,9 @@ async function checkGradesInBackground() {
             requestToken = tokenMatch[1];
         }
         
-        // If the session expired, it redirects to the login page (or shows recaptcha)
-        if (html.toLowerCase().includes('<title>login</title>') || html.toLowerCase().includes('recaptcha')) {
-            console.log("ReFlex Background: Session expired. Waiting for user to log in again.");
+        // If the session expired, it redirects to the login page (or shows recaptcha / Cloudflare challenge)
+        if (isAuthOrChallengeHtml(res, html)) {
+            console.log("ReFlex Background: Session expired or challenge active. Waiting for user to log in again.");
             return;
         }
 
@@ -515,9 +561,11 @@ async function checkGradesInBackground() {
                     
                     if (oldRes.ok) {
                         const oldHtml = await oldRes.text();
-                        const oldResult = await parseHtmlOffscreen(oldHtml);
-                        const oldMarksData = oldResult?.marksData || oldResult;
-                        processSemester(oldMarksData, prevSemOpt.id, prevSemOpt.name);
+                        if (!isAuthOrChallengeHtml(oldRes, oldHtml)) {
+                            const oldResult = await parseHtmlOffscreen(oldHtml);
+                            const oldMarksData = oldResult?.marksData || oldResult;
+                            processSemester(oldMarksData, prevSemOpt.id, prevSemOpt.name);
+                        }
                     }
                 } catch (err) {
                     console.error("ReFlex Background: Failed fetching older semester", prevSemOpt.id, err);
@@ -532,53 +580,81 @@ async function checkGradesInBackground() {
 // Expose to global scope for manual debugging in the console
 self.checkGradesInBackground = checkGradesInBackground;
 
-let offscreenSetupPromise = null;
+let offscreenLifecycleChain = Promise.resolve();
 let offscreenLockCount = 0;
+let offscreenIdleTimer = null;
+
+function runOffscreenLifecycle(task) {
+    const next = offscreenLifecycleChain.catch(() => {}).then(task);
+    offscreenLifecycleChain = next.catch(() => {});
+    return next;
+}
 
 async function ensureOffscreenDocument() {
-    if (offscreenSetupPromise) {
-        return offscreenSetupPromise;
+    if (offscreenIdleTimer) {
+        clearTimeout(offscreenIdleTimer);
+        offscreenIdleTimer = null;
     }
-    const existingContexts = await chrome.runtime.getContexts({
-        contextTypes: ['OFFSCREEN_DOCUMENT']
+    return runOffscreenLifecycle(async () => {
+        const existingContexts = await chrome.runtime.getContexts({
+            contextTypes: ['OFFSCREEN_DOCUMENT']
+        });
+        if (existingContexts.length > 0) {
+            return;
+        }
+        await chrome.offscreen.createDocument({
+            url: 'offscreen.html',
+            reasons: ['DOM_PARSER'],
+            justification: 'Parse university marks HTML string and generate transcript PDFs in the background'
+        });
     });
-    if (existingContexts.length > 0) {
-        return;
+}
+
+function scheduleOffscreenClose() {
+    if (offscreenIdleTimer) clearTimeout(offscreenIdleTimer);
+    offscreenIdleTimer = setTimeout(() => {
+        offscreenIdleTimer = null;
+        if (offscreenLockCount > 0) return;
+        runOffscreenLifecycle(async () => {
+            if (offscreenLockCount > 0) return;
+            try {
+                const existingContexts = await chrome.runtime.getContexts({
+                    contextTypes: ['OFFSCREEN_DOCUMENT']
+                });
+                if (existingContexts.length > 0) {
+                    await chrome.offscreen.closeDocument();
+                }
+            } catch (e) {}
+        });
+    }, 5000);
+}
+
+async function sendToOffscreen(message) {
+    offscreenLockCount++;
+    try {
+        await ensureOffscreenDocument();
+        return await new Promise((resolve) => {
+            chrome.runtime.sendMessage(message, (response) => {
+                if (chrome.runtime.lastError) {
+                    console.warn("ReFlex Background: offscreen error", chrome.runtime.lastError.message);
+                }
+                resolve(response || null);
+            });
+        });
+    } finally {
+        offscreenLockCount = Math.max(0, offscreenLockCount - 1);
+        if (offscreenLockCount === 0) {
+            scheduleOffscreenClose();
+        }
     }
-    offscreenSetupPromise = chrome.offscreen.createDocument({
-        url: 'offscreen.html',
-        reasons: ['DOM_PARSER'],
-        justification: 'Parse university marks HTML string in the background'
-    }).finally(() => {
-        offscreenSetupPromise = null;
-    });
-    return offscreenSetupPromise;
 }
 
 async function parseHtmlOffscreen(html) {
-    await ensureOffscreenDocument();
-    offscreenLockCount++;
-    return new Promise((resolve) => {
-        chrome.runtime.sendMessage({ type: 'PARSE_MARKS', html: html }, (response) => {
-            if (chrome.runtime.lastError) {
-                console.warn("ReFlex Background: parseHtmlOffscreen error", chrome.runtime.lastError.message);
-            }
-            
-            offscreenLockCount--;
-            if (offscreenLockCount <= 0) {
-                offscreenLockCount = 0;
-                try {
-                    chrome.offscreen.closeDocument();
-                } catch (e) {}
-            }
-            
-            if (response && response.success) {
-                resolve({ marksData: response.marksData, semesterInfo: response.semesterInfo || null });
-            } else {
-                resolve(null);
-            }
-        });
-    });
+    const response = await sendToOffscreen({ type: 'PARSE_MARKS', html: html });
+    if (response && response.success) {
+        return { marksData: response.marksData, semesterInfo: response.semesterInfo || null };
+    }
+    return null;
 }
 
 const SCHEMA_VERSION = 3;
@@ -607,11 +683,19 @@ function _readStorage(callback) {
 }
 
 function _migrateSnapsFromSync(localStored, onDone) {
+    if (localStored && localStored.ff_sync_migrated_v3 === true && localStored.ff_schema_version === SCHEMA_VERSION) {
+        onDone(localStored);
+        return;
+    }
     try {
         chrome.storage.sync.get(null, syncStored => {
             if (chrome.runtime.lastError || !syncStored) { onDone(localStored); return; }
             const snapKeys = Object.keys(syncStored).filter(k => k.startsWith(SNAP_PREFIX) || k === 'ff_schema_version');
-            if (snapKeys.length === 0) { onDone(localStored); return; }
+            if (snapKeys.length === 0) {
+                chrome.storage.local.set({ ff_sync_migrated_v3: true }, () => { if (chrome.runtime.lastError) {} });
+                onDone(localStored);
+                return;
+            }
             
             const keysToRemove = [...snapKeys];
             if (syncStored.ff_badge_timestamps) keysToRemove.push('ff_badge_timestamps');
@@ -623,9 +707,10 @@ function _migrateSnapsFromSync(localStored, onDone) {
             
             const merged = { ...localStored };
             Object.assign(merged, toLocal);
+            merged.ff_sync_migrated_v3 = true;
             delete merged.ff_badge_timestamps;
             
-            if (Object.keys(toLocal).length > 0) chrome.storage.local.set(toLocal);
+            chrome.storage.local.set({ ...toLocal, ff_sync_migrated_v3: true }, () => { if (chrome.runtime.lastError) {} });
             onDone(merged);
         });
     } catch (e) {
@@ -688,6 +773,9 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
             const keysToRemove = Object.keys(allStored).filter(k => k.startsWith(semPrefix) && !activeKeys.has(k));
             if (keysToRemove.length > 0) chrome.storage.local.remove(keysToRemove);
 
+            const prevSyncBadgesJson = allStored.ff_badge_timestamps
+                ? JSON.stringify(_trimForSync(allStored.ff_badge_timestamps))
+                : '{}';
             const badgeTimestamps = allStored.ff_badge_timestamps || {};
             const now = Date.now();
 
@@ -823,21 +911,25 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, callback) {
             });
 
             const syncBadges = _trimForSync(badgeTimestamps);
-            try {
-                chrome.storage.sync.set({ ff_badge_timestamps: syncBadges }, () => {
-                    try {
-                        if (chrome.runtime.lastError) {
-                            chrome.storage.local.set({ ff_badge_timestamps: badgeTimestamps });
-                        }
-                    } catch (err) {} finally {
-                        callback(changed, allUpdates, newUpdates.length > 0);
-                    }
-                });
-            } catch (e) {
-                try {
-                    chrome.storage.local.set({ ff_badge_timestamps: badgeTimestamps });
-                } catch(err){}
+            if (JSON.stringify(syncBadges) === prevSyncBadgesJson) {
                 callback(changed, allUpdates, newUpdates.length > 0);
+            } else {
+                try {
+                    chrome.storage.sync.set({ ff_badge_timestamps: syncBadges }, () => {
+                        try {
+                            if (chrome.runtime.lastError) {
+                                chrome.storage.local.set({ ff_badge_timestamps: badgeTimestamps });
+                            }
+                        } catch (err) {} finally {
+                            callback(changed, allUpdates, newUpdates.length > 0);
+                        }
+                    });
+                } catch (e) {
+                    try {
+                        chrome.storage.local.set({ ff_badge_timestamps: badgeTimestamps });
+                    } catch(err){}
+                    callback(changed, allUpdates, newUpdates.length > 0);
+                }
             }
             } catch (syncError) {
                 console.error("ReFlex Background: Ghost freeze caught in _robustDiffAndSave", syncError);

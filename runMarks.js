@@ -47,10 +47,13 @@
         const gtRow = gtRows.find(r => r.textContent.trim().match(/\d/)) || gtRows[0];
         
         if (gtRow) {
-            // Track the exact text so we can re-extract if staggered lazy loading updates the rest of the cells
-            if (gtRow.textContent.trim().match(/\d/)) {
-                gtRow.dataset.ffLastText = gtRow.textContent.trim();
-            }
+            // Stamp all populated responsive rows so staggered loading or duplicates don't re-trigger inspectGrandTotalRows()
+            gtRows.forEach(r => {
+                const txt = r.textContent.trim();
+                if (txt.match(/\d/)) {
+                    r.dataset.ffLastText = txt;
+                }
+            });
 
             let targetCourse = lastCourseData || (marksData.length > 0 ? marksData[marksData.length - 1] : null);
             
@@ -299,11 +302,15 @@
     // Also cleared by tearDown() — must be restarted here for the same reason.
     if (window.ffStartVisibilityAwarePolling) window.ffStartVisibilityAwarePolling();
     
-    // Trigger a silent background sync for older semesters
+    // Trigger a silent background sync for older semesters or when viewing a non-default semester
     if (!isSilent) {
-        try {
-            chrome.runtime.sendMessage({ action: 'silentBackgroundSync' }).catch(() => {});
-        } catch (e) {}
+        const firstOptId = semesterInfo?.options?.[0]?.id;
+        const isViewingDefaultSem = !firstOptId || semId === firstOptId;
+        if (marksData.length === 0 || !isViewingDefaultSem) {
+            try {
+                chrome.runtime.sendMessage({ action: 'silentBackgroundSync' }).catch(() => {});
+            } catch (e) {}
+        }
     }
 
         } catch (e) {
@@ -322,100 +329,204 @@
     window.runMarks = runMarks;
     // --- END OF runMarks FUNCTION ---
 
-    // ── FALLBACK POLLER FOR ANGULAR'S GRAND TOTAL LAZY LOADING ──
-    // Extracted into a named function so runMarks() can re-start it after
-    // tearDown() clears the interval during SPA navigation.
-    function startGtPoller() {
-        if (window.ffGtPoller) return; // already running
+    // ── SCOPED OBSERVER + BOUNDED FALLBACK FOR ANGULAR'S GRAND TOTAL LAZY LOADING ──
+    // Watches native Flex content outside #ff-root so late-loaded Grand Total rows
+    // are always detected without endlessly polling the entire document DOM.
+    const GT_SKIP_SELECTOR = '#ff-root, #m_aside_left, #m_header, #m_header_topbar, #ff-update-note, #ff-topbar-controls';
+    const GT_POLL_MAX_MS = 45000;
+    let gtDebounceTimer = null;
+    let pendingNewGtContainer = false;
 
-        // Reset timing state so the 2.5s Angular-ready wait starts fresh
+    function isIgnoredGtNode(node) {
+        const el = node && node.nodeType === 1 ? node : node?.parentElement;
+        return Boolean(el && el.closest && el.closest(GT_SKIP_SELECTOR));
+    }
+
+    function getNativeGtContainers() {
+        const contentRoot = document.querySelector('.m-content, #m-content, .m-body');
+        if (contentRoot) {
+            const children = Array.from(contentRoot.children).filter(ch => !isIgnoredGtNode(ch));
+            if (children.length > 0) return children;
+            return [contentRoot];
+        }
+        return document.body ? [document.body] : [];
+    }
+
+    function clickNativeGrandTotalToggles() {
+        const containers = getNativeGtContainers();
+
+        // STRATEGY 1: Text-based heuristic scoped strictly to native containers outside #ff-root
+        containers.forEach(container => {
+            const possibleToggles = container.querySelectorAll('a, button, h3, h4, h5, span, div.m-portlet__head-text, .m-portlet__head, .accordion-toggle');
+            possibleToggles.forEach(el => {
+                if (isIgnoredGtNode(el)) return;
+                if (el.dataset.ffAutoClicked) return;
+                const text = el.textContent.trim().toLowerCase();
+                if (text.includes('grand total') && text.length < 40) {
+                    el.dataset.ffAutoClicked = 'true';
+                    try {
+                        el.click();
+                        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+                        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                        if (typeof window.$ !== 'undefined') window.$(el).trigger('click');
+                    } catch(e) {}
+                }
+            });
+        });
+
+        // STRATEGY 2: Container-based DOM traversal (fallback)
+        document.querySelectorAll('[id$="-Grand_Total_Marks"]').forEach(container => {
+            if (isIgnoredGtNode(container)) return;
+            const hasPopulatedGt = Array.from(container.querySelectorAll('tr.GrandtotalColumn'))
+                .some(r => /\d/.test(r.textContent));
+            if (hasPopulatedGt) return;
+            const portlet = container.closest('.m-portlet') || container;
+            if (portlet && portlet.dataset && !portlet.dataset.ffAutoClickedFallback) {
+                portlet.dataset.ffAutoClickedFallback = 'true';
+
+                const toggles = [
+                    portlet.querySelector('[data-portlet-tool="toggle"]'),
+                    portlet.querySelector('a.m-portlet__nav-link'),
+                    portlet.previousElementSibling
+                ];
+
+                toggles.forEach(t => {
+                    if (t && !isIgnoredGtNode(t)) {
+                        try {
+                            t.click();
+                            t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+                            t.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                            if (typeof window.$ !== 'undefined') window.$(t).trigger('click');
+                        } catch(e) {}
+                    }
+                });
+            }
+        });
+    }
+
+    function inspectGrandTotalRows() {
+        if (!location.href.toLowerCase().includes('marks')) return false;
+
+        const gtRows = document.querySelectorAll('tr.GrandtotalColumn');
+        let foundNewData = false;
+
+        gtRows.forEach(row => {
+            if (isIgnoredGtNode(row)) return;
+            const currentText = row.textContent.trim();
+            if (currentText.match(/\d/) && row.dataset.ffLastText !== currentText) {
+                foundNewData = true;
+            }
+        });
+
+        if (foundNewData && window.ffRunMarks) {
+            window.ffRunMarks(true);
+        }
+
+        // In sync mode, forcibly run after 4.5 seconds to guarantee transmission even if no data changed
+        if (location.search.includes('ff_sync=1') && !window.ffSyncSent && window.ffStartTime) {
+            if (Date.now() - window.ffStartTime > 4500) {
+                window.ffSyncSent = true;
+                if (window.ffRunMarks) window.ffRunMarks(true);
+            }
+        }
+
+        const gtContainers = Array.from(document.querySelectorAll('[id$="-Grand_Total_Marks"]')).filter(c => !isIgnoredGtNode(c));
+        if (gtContainers.length === 0 || foundNewData) return false;
+
+        return gtContainers.every(c =>
+            Array.from(c.querySelectorAll('tr.GrandtotalColumn')).some(r => /\d/.test(r.textContent))
+        );
+    }
+
+    function stopGtPoller() {
+        clearTimeout(gtDebounceTimer);
+        gtDebounceTimer = null;
+        pendingNewGtContainer = false;
+        if (window.ffGtPoller) {
+            clearInterval(window.ffGtPoller);
+            window.ffGtPoller = null;
+        }
+        if (window.ffGtObserver) {
+            window.ffGtObserver.disconnect();
+            window.ffGtObserver = null;
+        }
+        window.ffGtActive = false;
+        window.ffAngularReady = false;
+        window.ffStartTime = null;
+    }
+    window.ffStopGtPoller = stopGtPoller;
+
+    function startGtPoller() {
+        try { if (localStorage.getItem('ff_ui_enabled') === 'false') return; } catch (e) {}
+        if (window.ffGtActive) return; // already active for this Marks view
+        if (!location.href.toLowerCase().includes('marks')) return;
+
+        window.ffGtActive = true;
         window.ffAngularReady = false;
         window.ffStartTime = Date.now();
+        let initialTogglesClicked = false;
 
+        // Long-lived native-only MutationObserver catches ultra-late Flex Grand Total uploads
+        // without polling or firing on #ff-root interactions.
+        const observeRoot = document.querySelector('.m-content, #m-content, .m-body') || document.body;
+        if (observeRoot && !window.ffGtObserver) {
+            window.ffGtObserver = new MutationObserver((mutations) => {
+                if (!location.href.toLowerCase().includes('marks')) return;
+                let hasNativeMutation = false;
+                for (const m of mutations) {
+                    if (isIgnoredGtNode(m.target)) continue;
+                    hasNativeMutation = true;
+                    if (m.addedNodes) {
+                        for (const n of m.addedNodes) {
+                            if (n.nodeType === 1 && !isIgnoredGtNode(n)) {
+                                if ((n.id && n.id.endsWith('-Grand_Total_Marks')) || (n.querySelector && n.querySelector('[id$="-Grand_Total_Marks"]'))) {
+                                    pendingNewGtContainer = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!hasNativeMutation) return;
+                clearTimeout(gtDebounceTimer);
+                gtDebounceTimer = setTimeout(() => {
+                    const shouldClickToggles = window.ffAngularReady && pendingNewGtContainer;
+                    pendingNewGtContainer = false;
+                    if (shouldClickToggles) {
+                        clickNativeGrandTotalToggles();
+                    }
+                    inspectGrandTotalRows();
+                }, 150);
+            });
+            window.ffGtObserver.observe(observeRoot, { childList: true, subtree: true, characterData: true });
+        }
+
+        // Bounded 800ms fallback interval for the initial 2.5s Angular settle & slow initial responses
         window.ffGtPoller = setInterval(() => {
             if (!location.href.toLowerCase().includes('marks')) return;
-            
-            // ── FORCE LAZY LOAD: Automatically click the native accordion to fetch data ──
-            // Angular takes a moment to bind click listeners. Give it 2.5 seconds to settle.
+            if (document.visibilityState !== 'visible') return;
+
             if (!window.ffAngularReady) {
                 if (Date.now() - window.ffStartTime > 2500) {
                     window.ffAngularReady = true;
                 } else {
-                    return; // Wait for it...
+                    return; // Wait for Angular click bindings to settle
                 }
             }
 
-            // STRATEGY 1: Text-based heuristic (highly reliable for custom UI structures)
-            const possibleToggles = Array.from(document.querySelectorAll('a, button, h3, h4, h5, span, div.m-portlet__head-text, .m-portlet__head, .accordion-toggle'));
-            possibleToggles.forEach(el => {
-                const text = el.textContent.trim().toLowerCase();
-                // If the element says "Grand Total Marks" and isn't a massive container
-                if (text.includes('grand total') && text.length < 40) {
-                    if (!el.dataset.ffAutoClicked) {
-                        el.dataset.ffAutoClicked = 'true';
-                        try {
-                            el.click();
-                            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-                            el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-                            if (typeof window.$ !== 'undefined') window.$(el).trigger('click');
-                        } catch(e) {}
-                    }
-                }
-            });
-
-            // STRATEGY 2: Container-based DOM traversal (fallback)
-            document.querySelectorAll('[id$="-Grand_Total_Marks"]').forEach(container => {
-                const portlet = container.closest('.m-portlet') || container;
-                if (!portlet.dataset.ffAutoClickedFallback) {
-                    portlet.dataset.ffAutoClickedFallback = 'true';
-                    
-                    const toggles = [
-                        portlet.querySelector('[data-portlet-tool="toggle"]'),
-                        portlet.querySelector('a.m-portlet__nav-link'),
-                        portlet.previousElementSibling
-                    ];
-                                   
-                    toggles.forEach(t => {
-                        if (t) {
-                            try { 
-                                t.click(); 
-                                t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-                                t.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-                                if (typeof window.$ !== 'undefined') window.$(t).trigger('click');
-                            } catch(e) {}
-                        }
-                    });
-                }
-            });
-
-            // Strategy 3 (Inline Script Injection) removed due to strict CSP blocking inline scripts.
-            // Strategies 1 and 2 are sufficient for triggering Angular clicks.
-
-            const gtRows = document.querySelectorAll('tr.GrandtotalColumn');
-            let foundNewData = false;
-            
-            gtRows.forEach(row => {
-                const currentText = row.textContent.trim();
-                if (currentText.match(/\d/) && row.dataset.ffLastText !== currentText) {
-                    foundNewData = true;
-                }
-            });
-            
-            if (foundNewData) {
-                if (window.ffRunMarks) window.ffRunMarks(true);
+            if (!initialTogglesClicked) {
+                clickNativeGrandTotalToggles();
+                initialTogglesClicked = true;
             }
 
-            // In sync mode, forcibly run after 4.5 seconds to guarantee transmission even if no data changed
-            if (location.search.includes('ff_sync=1') && !window.ffSyncSent) {
-                if (Date.now() - window.ffStartTime > 4500) {
-                    window.ffSyncSent = true;
-                    if (window.ffRunMarks) window.ffRunMarks(true);
-                }
+            const allPopulated = inspectGrandTotalRows();
+            const elapsed = Date.now() - window.ffStartTime;
+            const syncPending = location.search.includes('ff_sync=1') && !window.ffSyncSent;
+
+            if ((allPopulated || elapsed > GT_POLL_MAX_MS) && !syncPending) {
+                clearInterval(window.ffGtPoller);
+                window.ffGtPoller = null;
             }
-        }, 800); // Check every 800ms 
+        }, 800);
     }
-
-    // Start the poller immediately on first load too
-    startGtPoller();
 
 })();

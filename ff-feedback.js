@@ -132,18 +132,48 @@
         });
     }
 
-    // Since Flex is an SPA and might render asynchronously, we use a MutationObserver
-    // to detect when the user navigates to the page or when the container renders.
-    const observer = new MutationObserver(() => {
+    let feedbackObserver = null;
+
+    function runFeedback() {
+        if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+        if (!location.href.toLowerCase().includes('feedbackquestions')) {
+            tearDownFeedback();
+            return;
+        }
+
         initAutoFill();
-    });
-    
-    // Start observing the body for changes
-    if (document.body) {
-        observer.observe(document.body, { childList: true, subtree: true });
-    } else {
-        document.addEventListener('DOMContentLoaded', () => {
-            observer.observe(document.body, { childList: true, subtree: true });
+        if (feedbackObserver) return;
+
+        const target = document.querySelector('.m-content, #m-content, .m-body') || document.body;
+        if (!target) return;
+
+        // Scope observer strictly to feedbackquestions pages and container so other pages pay zero cost
+        feedbackObserver = new MutationObserver(() => {
+            if (!location.href.toLowerCase().includes('feedbackquestions')) {
+                tearDownFeedback();
+                return;
+            }
+            if (document.getElementById('ff-autofill-panel')) return;
+            initAutoFill();
         });
+        feedbackObserver.observe(target, { childList: true, subtree: true });
+    }
+
+    function tearDownFeedback() {
+        if (feedbackObserver) {
+            feedbackObserver.disconnect();
+            feedbackObserver = null;
+        }
+    }
+
+    window.ffRunFeedback = runFeedback;
+    window.ffTearDownFeedback = tearDownFeedback;
+
+    if (!(window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) && location.href.toLowerCase().includes('feedbackquestions')) {
+        if (document.body) {
+            runFeedback();
+        } else {
+            document.addEventListener('DOMContentLoaded', runFeedback);
+        }
     }
 })();

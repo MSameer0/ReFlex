@@ -195,6 +195,63 @@
             background: rgba(99, 102, 241, 0.2);
             color: #fff;
         }
+
+        .replay-notice {
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            background: rgba(37, 99, 235, 0.12);
+            border: 1px solid rgba(59, 130, 246, 0.35);
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 14px;
+            font-size: 0.8rem;
+            line-height: 1.4;
+            color: var(--text-primary);
+        }
+
+        .replay-notice.is-warn {
+            background: rgba(239, 68, 68, 0.1);
+            border-color: rgba(239, 68, 68, 0.35);
+        }
+
+        .replay-notice-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .replay-notice-close {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            padding: 0 2px;
+            font-size: 1rem;
+            line-height: 1;
+        }
+
+        .replay-notice-close:hover {
+            color: var(--text-primary);
+        }
+
+        .replay-notice-btn {
+            align-self: flex-start;
+            background: var(--accent-color);
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 0.78rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .replay-notice-btn:hover {
+            background: var(--accent-hover);
+        }
     </style>
 </head>
 <body>
@@ -209,6 +266,13 @@
         <img src="reflex-icon-128.png" alt="ReFlex Logo" />
     </div>
     <div class="container">
+        <div id="replayNotice" class="replay-notice" role="status">
+            <div class="replay-notice-row">
+                <span id="replayNoticeText"></span>
+                <button type="button" id="replayNoticeClose" class="replay-notice-close" title="Dismiss">&times;</button>
+            </div>
+            <button type="button" id="replayNoticeBtn" class="replay-notice-btn" style="display: none;">Open Flex Marks</button>
+        </div>
         <p class="desc">ReFlex Dashboard</p>
         <a href="https://tally.so/r/5BJ0lv" target="_blank" style="text-decoration: none; color: inherit;">
             <div class="toggle-container feedback-btn" style="cursor: pointer;">

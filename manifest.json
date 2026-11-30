@@ -22,9 +22,16 @@
   "content_scripts": [
     {
       "matches": ["*://flexstudent.nu.edu.pk/*"],
+      "exclude_matches": ["*://flexstudent.nu.edu.pk/cdn-cgi/*"],
       "css": ["styles.css"],
-      "js": ["jspdf.umd.min.js", "jspdf.plugin.autotable.min.js", "ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "content.js", "ff-feedback.js"],
+      "js": ["ff-preload.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": ["*://flexstudent.nu.edu.pk/*"],
+      "exclude_matches": ["*://flexstudent.nu.edu.pk/cdn-cgi/*"],
+      "js": ["ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "content.js", "ff-feedback.js"],
+      "run_at": "document_end"
     }
   ],
   "icons": {

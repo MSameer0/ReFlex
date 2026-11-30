@@ -1,15 +1,27 @@
 (function() {
+    function markRenderedTheme(container, theme) {
+        try {
+            const el = typeof container === 'string' ? document.getElementById(container) : container;
+            if (el && el.dataset) {
+                el.dataset.ffRenderedTheme = theme;
+            }
+        } catch (e) {}
+    }
+
     // Monkey-patch grecaptcha.render
     function patchRecaptcha() {
         if (window.grecaptcha && window.grecaptcha.render && !window.grecaptcha._ffPatched) {
             const originalRender = window.grecaptcha.render;
             window.grecaptcha.render = function(container, options, inherit) {
                 const isDark = document.documentElement.classList.contains('ff-dark');
+                const targetTheme = isDark ? 'dark' : ((options && options.theme) || 'light');
                 if (isDark) {
                     options = options || {};
                     options.theme = 'dark';
                 }
-                return originalRender.call(this, container, options, inherit);
+                const widgetId = originalRender.call(this, container, options, inherit);
+                markRenderedTheme(container, targetTheme);
+                return widgetId;
             };
             window.grecaptcha._ffPatched = true;
         }
@@ -32,15 +44,21 @@
         const isDark = e.detail.isDark;
         document.querySelectorAll('.g-recaptcha').forEach(el => {
             const targetTheme = isDark ? 'dark' : 'light';
-            
-            if (window.grecaptcha && window.grecaptcha.render) {
+
+            // Avoid redundant tear-down/re-render when widget is already rendered in targetTheme
+            if (el.dataset && el.dataset.ffRenderedTheme === targetTheme && el.childElementCount > 0) {
+                return;
+            }
+
+            if (window.grecaptcha && window.grecaptcha.render && el.childElementCount > 0) {
                 const sitekey = el.getAttribute('data-sitekey');
                 if (sitekey) {
                     try {
                         const newEl = el.cloneNode(false);
                         newEl.setAttribute('data-theme', targetTheme);
+                        if (newEl.dataset) newEl.dataset.ffRenderedTheme = targetTheme;
                         el.parentNode.replaceChild(newEl, el);
-                        
+
                         window.grecaptcha.render(newEl, {
                             sitekey: sitekey,
                             theme: targetTheme
@@ -51,6 +69,7 @@
                 }
             } else {
                 el.setAttribute('data-theme', targetTheme);
+                if (el.dataset) el.dataset.ffRenderedTheme = targetTheme;
             }
         });
     });

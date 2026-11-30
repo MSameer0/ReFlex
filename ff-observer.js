@@ -3,18 +3,24 @@
 (function() {
     'use strict';
 
-    // ── Immediate Veil ────────────────────────────────────────────────────────
-    // Apply SYNCHRONOUSLY at document_start, before any paint, to prevent the
-    // 200–300ms flash of the native (Original) UI on marks/transcript pages.
-    // The veil is removed later by triggerOverhaul() once ReFlex UI is ready,
-    // or by handleNavChange() when navigating to a non-ReFlex page.
-    (function immediateVeil() {
-        if (localStorage.getItem('ff_ui_enabled') === 'false') return;
-        const url = location.href.toLowerCase();
-        if (url.includes('marks') || url.includes('transcript')) {
-            document.documentElement.classList.add('ff-veil-native');
-        }
-    })();
+    function isCloudflareChallenge() {
+        try {
+            const path = location.pathname.toLowerCase();
+            if (path.startsWith('/cdn-cgi/')) return true;
+            if (document.querySelector('.m-login, .m-page, #m_header, #m_aside_left')) return false;
+            if (document.querySelector('#challenge-running, #challenge-form, #cf-please-wait, #cf-wrapper, script[src*="/cdn-cgi/challenge-platform/"], script[src*="challenges.cloudflare.com/turnstile"]')) {
+                return true;
+            }
+            if (/^just a moment/i.test(document.title) && document.querySelector('meta[http-equiv="refresh"], .cf-turnstile')) {
+                return true;
+            }
+            if (/^attention required!?\s*\|\s*cloudflare/i.test(document.title)) {
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+    window.ffIsCloudflareChallenge = isCloudflareChallenge;
 
     let lastUrl      = location.href;
     let lastRunKey   = null;
@@ -22,6 +28,17 @@
     let guardObserver = null;   // watches for #ff-root being removed
     let scanObserver  = null;   // watches for tables to appear (debounced)
     let failSafeTimer = null;   // fallback to remove veil if tables never appear
+    let syncSidebarTimers = [];
+
+    function isUiEnabled() {
+        try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
+        catch (e) { return true; }
+    }
+
+    function clearSyncSidebarTimers() {
+        syncSidebarTimers.forEach(id => clearTimeout(id));
+        syncSidebarTimers = [];
+    }
 
 // ── Debounced DOM watcher ─────────────────────────────────────────────────
 /**
@@ -42,7 +59,26 @@ function startScanWatcher() {
         document.documentElement.classList.remove('ff-veil-native');
     }, 5000);
 
-    scanObserver = new MutationObserver(() => {
+    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle']);
+    const isReFlexSelfMutation = (mutations) => {
+        for (const m of mutations) {
+            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle')) {
+                continue;
+            }
+            const totalNodes = (m.addedNodes ? m.addedNodes.length : 0) + (m.removedNodes ? m.removedNodes.length : 0);
+            if (totalNodes === 0) return false;
+            for (const n of m.addedNodes) {
+                if (n.nodeType !== 1 || !selfUiIds.has(n.id)) return false;
+            }
+            for (const n of m.removedNodes) {
+                if (n.nodeType !== 1 || !selfUiIds.has(n.id)) return false;
+            }
+        }
+        return true;
+    };
+
+    scanObserver = new MutationObserver((mutations) => {
+        if (isReFlexSelfMutation(mutations)) return;
         // Reset the debounce timer on every mutation
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
@@ -133,6 +169,10 @@ function checkTablesReady(url) {
 
 function triggerOverhaul(url) {
     clearTimeout(failSafeTimer);
+    if (!isUiEnabled()) {
+        document.documentElement.classList.remove('ff-veil-native');
+        return;
+    }
     if (url.includes('marks'))           window.ffRunMarks      && window.ffRunMarks();
     else if (url.includes('transcript')) window.ffRunTranscript && window.ffRunTranscript();
     else if (url.includes('attendance')) window.ffRunAttendance && window.ffRunAttendance();
@@ -152,28 +192,27 @@ function triggerOverhaul(url) {
  */
 function startGuardWatcher(url) {
     if (guardObserver) guardObserver.disconnect();
+    if (!isUiEnabled()) return;
 
     guardObserver = new MutationObserver(() => {
         guardObserver.takeRecords(); // Prevent mutation queue memory bloat
+        if (!isUiEnabled()) return;
         const root = document.getElementById('ff-root');
 
         if (!root) {
             // Our UI was wiped — re-inject after a short settle
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(() => {
-                if (!document.getElementById('ff-root') && checkTablesReady(location.href.toLowerCase())) {
+                if (isUiEnabled() && !document.getElementById('ff-root') && checkTablesReady(location.href.toLowerCase())) {
                     triggerOverhaul(location.href.toLowerCase());
                 }
             }, 400);
         }
     });
 
-    // We MUST observe document.body with subtree: true because Angular can 
-    // completely destroy and recreate the parent containers during internal 
-    // re-renders (without URL changes). The callback is highly optimized 
-    // (O(1) getElementById check) so it will not cause performance drops.
-    const guardTarget = document.body; 
-    
+    const guardTarget = document.querySelector('.m-body, .m-page') || document.body;
+    if (!guardTarget) return;
+
     guardObserver.observe(guardTarget, { 
         childList: true, 
         subtree: true 
@@ -217,15 +256,27 @@ function syncSidebar() {
         });
     };
     
+    clearSyncSidebarTimers();
     doSync();
     // Angular router can sometimes wipe our classes during its digest cycle moments after navigation.
     // Staggered timeouts ensure our highlights stick permanently.
-    setTimeout(doSync, 50);
-    setTimeout(doSync, 200);
-    setTimeout(doSync, 600);
+    syncSidebarTimers.push(setTimeout(doSync, 50));
+    syncSidebarTimers.push(setTimeout(doSync, 200));
+    syncSidebarTimers.push(setTimeout(doSync, 600));
 }
 
 function handleNavChange() {
+    if (isCloudflareChallenge()) {
+        try { sessionStorage.removeItem('ff_pending_tutorial_replay'); } catch (e) {}
+        document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled');
+        tearDown();
+        return;
+    }
+
+    if (location.pathname.toLowerCase().includes('/login') || location.hash.toLowerCase().includes('/login')) {
+        try { sessionStorage.removeItem('ff_pending_tutorial_replay'); } catch (e) {}
+    }
+
     syncSidebar();
 
     const url = location.href.toLowerCase();
@@ -239,6 +290,7 @@ function handleNavChange() {
     if (samePageAlreadyDone) {
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
 
@@ -248,6 +300,16 @@ function handleNavChange() {
 
     if (key !== 'marks') {
         sessionStorage.removeItem('ff_manual_sem');
+        try { sessionStorage.removeItem('ff_pending_tutorial_replay'); } catch (e) {}
+    }
+
+    if (!isUiEnabled()) {
+        document.documentElement.classList.remove('ff-veil-native', 'ff-enabled');
+        if (changed) tearDown();
+        window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
+        window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
+        return;
     }
 
     if (!key) {
@@ -256,38 +318,51 @@ function handleNavChange() {
         tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
 
     if (changed) {
         // Drop the veil immediately to prevent flash of ugly native UI!
-        if (localStorage.getItem('ff_ui_enabled') !== 'false') {
-            if (key === 'marks' || key === 'transcript') {
-                document.documentElement.classList.add('ff-veil-native');
-            } else {
-                document.documentElement.classList.remove('ff-veil-native');
-            }
+        if (key === 'marks' || key === 'transcript') {
+            document.documentElement.classList.add('ff-veil-native');
+        } else {
+            document.documentElement.classList.remove('ff-veil-native');
         }
 
         tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
 
-        startScanWatcher();
         // Immediate check — page may already be fully loaded with no pending mutations
         const curUrl = location.href.toLowerCase();
         if (checkTablesReady(curUrl)) {
-            if (scanObserver) { scanObserver.disconnect(); scanObserver = null; }
             triggerOverhaul(curUrl);
+        } else {
+            startScanWatcher();
         }
     }
+}
+
+function setUiEnabled(enabled) {
+    if (!enabled) {
+        document.documentElement.classList.remove('ff-veil-native', 'ff-enabled');
+        tearDown();
+        return;
+    }
+    document.documentElement.classList.add('ff-enabled');
+    lastUrl = null;
+    lastRunKey = null;
+    handleNavChange();
 }
 
 function tearDown() {
     clearTimeout(debounceTimer);
     clearTimeout(failSafeTimer);
+    clearSyncSidebarTimers();
     if (window.ffTopbarRetry) { clearInterval(window.ffTopbarRetry); window.ffTopbarRetry = null; }
-    if (window.ffGtPoller) { clearInterval(window.ffGtPoller); window.ffGtPoller = null; window.ffAngularReady = false; window.ffStartTime = null; }
+    if (window.ffStopGtPoller) { window.ffStopGtPoller(); }
+    else if (window.ffGtPoller) { clearInterval(window.ffGtPoller); window.ffGtPoller = null; window.ffAngularReady = false; window.ffStartTime = null; }
     if (window.ffSyncPoller) { clearInterval(window.ffSyncPoller); window.ffSyncPoller = null; }
     if (scanObserver)  { scanObserver.disconnect();  scanObserver  = null; }
     if (guardObserver) { guardObserver.disconnect(); guardObserver = null; }
@@ -300,9 +375,16 @@ function tearDown() {
     // Clean up overlays and event listeners
     window.ffTearDownMarks && window.ffTearDownMarks();
     window.ffTearDownAttendance && window.ffTearDownAttendance();
+    window.ffTearDownFeedback && window.ffTearDownFeedback();
 }
 
 function watchNavigation() {
+    if (isCloudflareChallenge()) {
+        document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled');
+        tearDown();
+        return;
+    }
+
     window.addEventListener('popstate',   handleNavChange);
     window.addEventListener('hashchange', handleNavChange);
 
@@ -337,4 +419,5 @@ function diffAndSave(marksData, semesterId, callback) {
     window.ffDiffAndSave  = diffAndSave;
     window.ffBuildKey     = buildSnapshotKey;
     window.ffWatch        = watchNavigation;
+    window.ffSetUiEnabled = setUiEnabled;
 })();

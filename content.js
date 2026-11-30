@@ -7,30 +7,49 @@
     // 1. STATE INIT — Apply persisted theme & UI preference before any render
     // ══════════════════════════════════════════════════════════════════════════
 
-    let ffUIEnabled = true; // Default: ReFlex UI on
+    let ffUIEnabled = (() => {
+        try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
+        catch (e) { return true; }
+    })(); // Default: ReFlex UI on
     let _outsideClickHandler = null; // Hoisted ref for drawer outside-click listener
     let _semDropdownCloseHandler = null; // Hoisted ref for semester dropdown listener
 
-(function initState() {
+function initState() {
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
     try {
         chrome.storage.sync.get(['ffTheme', 'flexUiEnabled'], data => {
             if (chrome.runtime.lastError) {
                 console.warn('ReFlex: Could not load settings.', chrome.runtime.lastError.message);
                 return;
             }
-            // Theme — apply immediately to avoid flash
-            if (data.ffTheme === 'dark') {
+            if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+
+            // Theme — sync with cached localStorage and only notify if state actually changed
+            const prevDark = document.documentElement.classList.contains('ff-dark');
+            const wantDark = data.ffTheme === 'dark';
+            try { localStorage.setItem('ff_theme', wantDark ? 'dark' : 'light'); } catch (e) {}
+
+            if (wantDark) {
                 document.documentElement.classList.add('ff-dark');
-                window.dispatchEvent(new CustomEvent('ff-theme-changed', { detail: { isDark: true } }));
             } else {
                 document.documentElement.classList.remove('ff-dark');
-                window.dispatchEvent(new CustomEvent('ff-theme-changed', { detail: { isDark: false } }));
             }
+            if (wantDark !== prevDark) {
+                window.dispatchEvent(new CustomEvent('ff-theme-changed', { detail: { isDark: wantDark } }));
+            }
+
             // UI enabled state
+            const prevUiEnabled = ffUIEnabled;
             ffUIEnabled = data.flexUiEnabled !== false;
-            localStorage.setItem('ff_ui_enabled', ffUIEnabled);
-            // Apply sidebar class so CSS selectors work
-            if (ffUIEnabled) {
+            try { localStorage.setItem('ff_ui_enabled', ffUIEnabled); } catch (e) {}
+            const uiSwitch = document.querySelector('#ff-topbar-controls .ff-switch');
+            if (uiSwitch) {
+                uiSwitch.classList.toggle('on', ffUIEnabled);
+                uiSwitch.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+            }
+            if (ffUIEnabled !== prevUiEnabled && window.ffSetUiEnabled) {
+                window.ffSetUiEnabled(ffUIEnabled);
+            } else if (ffUIEnabled) {
                 document.documentElement.classList.add('ff-enabled');
             } else {
                 document.documentElement.classList.remove('ff-enabled');
@@ -39,20 +58,158 @@
     } catch (e) {
         console.warn('ReFlex: Extension context invalidated. Please refresh the page.');
     }
-})();
+}
 
+
+const FF_PENDING_TUTORIAL_KEY = 'ff_pending_tutorial_replay';
+const FF_PENDING_TUTORIAL_TTL_MS = 20000;
+let _cachedMarksUrl = null;
+
+function normalizeFlexRoute(url) {
+    try {
+        const u = new URL(url, location.origin);
+        let path = u.pathname + u.hash;
+        path = path.replace(/#/g, '').replace(/^\/+/, '').replace(/\/+$/, '').split('?')[0].toLowerCase();
+        if (path === '' || path === 'student') return 'student/home';
+        return path;
+    } catch (e) {
+        return '';
+    }
+}
+
+function findSidebarMarksLink() {
+    let found = null;
+    document.querySelectorAll('.m-menu__item a[href], #m_aside_left a[href]').forEach(a => {
+        if (found) return;
+        const rawHref = a.getAttribute('href') || '';
+        if (!rawHref || rawHref === '#' || rawHref.startsWith('javascript:')) return;
+        const r = normalizeFlexRoute(a.href);
+        if (r === 'student/marks' || r === 'student/studentmarks') {
+            found = a;
+        }
+    });
+    return found;
+}
+
+function cacheSidebarMarksUrl() {
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (isLoginOrLoggedOutPage()) return;
+    const marksLink = findSidebarMarksLink();
+    if (marksLink && marksLink.href && marksLink.href.startsWith('https://flexstudent.nu.edu.pk/')) {
+        if (_cachedMarksUrl === marksLink.href) return;
+        _cachedMarksUrl = marksLink.href;
+        try {
+            chrome.storage.local.set({ ff_marks_url: marksLink.href });
+        } catch (e) {}
+    }
+}
+
+function isMarksPageRoute() {
+    const route = normalizeFlexRoute(location.href);
+    return route === 'student/marks' || route === 'student/studentmarks' || route === 'marks';
+}
+
+function isLoginOrLoggedOutPage() {
+    const path = (location.pathname + location.hash).toLowerCase();
+    if (path.includes('/login')) return true;
+    if (document.querySelector('.m-login')) return true;
+    if (!document.querySelector('#m_aside_left, #m_header, #ff-root') && document.querySelector('form[action*="login" i], input[type="password"]')) {
+        return true;
+    }
+    return false;
+}
+
+function clearPendingTutorialReplay() {
+    try { sessionStorage.removeItem(FF_PENDING_TUTORIAL_KEY); } catch (e) {}
+    window._ffReplayPending = false;
+    if (window._ffPendingTutorialTimer) {
+        clearTimeout(window._ffPendingTutorialTimer);
+        window._ffPendingTutorialTimer = null;
+    }
+}
 
 // Listener for messages from popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'REPLAY_TUTORIAL') {
-        const url = location.href.toLowerCase();
-        if (url.includes('marks') && window.ffRunTutorial) {
-            // Reset the state so it doesn't immediately exit
-            chrome.storage.local.set({ ff_tutorial_v2_status: 'in_progress' }, () => {
-                window.ffRunTutorial();
-            });
+        if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) {
+            clearPendingTutorialReplay();
+            sendResponse({ ok: false, reason: 'cloudflare' });
+            return;
         }
-        sendResponse({ success: true });
+
+        if (isLoginOrLoggedOutPage()) {
+            clearPendingTutorialReplay();
+            sendResponse({ ok: false, reason: 'not_logged_in' });
+            return;
+        }
+
+        if (!ffUIEnabled) {
+            clearPendingTutorialReplay();
+            sendResponse({ ok: false, reason: 'ui_disabled' });
+            return;
+        }
+
+        if (isMarksPageRoute()) {
+            if (document.querySelector('#ff-root .ff-marks-empty-state')) {
+                clearPendingTutorialReplay();
+                sendResponse({ ok: false, reason: 'no_marks' });
+                return;
+            }
+
+            const hasCoursePanels = Boolean(document.querySelector('#ff-root .ff-course-panel'));
+            if (!hasCoursePanels) {
+                const emptyAlert = document.querySelector('.m-alert--outline.alert-danger');
+                if (emptyAlert && emptyAlert.textContent.includes('No Record Found')) {
+                    sendResponse({ ok: false, reason: 'no_marks' });
+                } else {
+                    sendResponse({ ok: false, reason: 'marks_loading' });
+                }
+                return;
+            }
+
+            if (document.getElementById('ff-tutorial-overlay')) {
+                sendResponse({ ok: true, status: 'already_open' });
+                return;
+            }
+
+            clearPendingTutorialReplay();
+            try {
+                chrome.storage.local.set({ ff_tutorial_v2_status: 'in_progress' });
+            } catch (e) {}
+            if (window.ffRunTutorial) {
+                window.ffRunTutorial();
+                sendResponse({ ok: true, status: 'started' });
+            } else {
+                sendResponse({ ok: false, reason: 'not_on_marks' });
+            }
+            return;
+        }
+
+        // Not on Marks: if user is on an authenticated Flex portal page, navigate to Marks and auto-start
+        const isAuthenticatedPortal = Boolean(document.querySelector('#m_aside_left, .m-page'));
+        if (!isAuthenticatedPortal) {
+            clearPendingTutorialReplay();
+            sendResponse({ ok: false, reason: 'not_on_marks' });
+            return;
+        }
+
+        try {
+            sessionStorage.setItem(FF_PENDING_TUTORIAL_KEY, String(Date.now()));
+        } catch (e) {}
+
+        const marksLink = findSidebarMarksLink();
+        if (marksLink && marksLink.href) {
+            _cachedMarksUrl = marksLink.href;
+        }
+
+        sendResponse({ ok: true, status: 'navigating_to_marks' });
+        setTimeout(() => {
+            if (marksLink) {
+                marksLink.click();
+            } else {
+                window.location.assign(_cachedMarksUrl || 'https://flexstudent.nu.edu.pk/');
+            }
+        }, 50);
     } else if (request.action === 'NEW_MARKS_DATA' || request.action === 'SYNC_COMPLETED') {
         if (request.action === 'SYNC_COMPLETED') {
             const syncBtnSvg = document.querySelector('#ff-sync-marks-btn svg');
@@ -62,6 +219,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 syncBtn.style.pointerEvents = 'auto';
                 syncBtn.style.opacity = '1';
             }
+            if (request.error) return;
         }
         const url = location.href.toLowerCase();
         if (url.includes('marks')) {
@@ -104,6 +262,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 window.ffSyncPoller = null;
 function startVisibilityAwarePolling() {
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
     if (window.ffSyncPoller) clearInterval(window.ffSyncPoller);
     window.ffSyncPoller = setInterval(() => {
         if (document.visibilityState === 'visible' && location.href.toLowerCase().includes('marks')) {
@@ -114,7 +273,6 @@ function startVisibilityAwarePolling() {
     }, 4 * 60 * 1000); // 4 minutes
 }
 window.ffStartVisibilityAwarePolling = startVisibilityAwarePolling;
-startVisibilityAwarePolling();
 
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -183,6 +341,7 @@ function ffToggleTheme() {
     _themeTransitionTimeout = setTimeout(removeLock, 200);
 
     // Persist theme state
+    try { localStorage.setItem('ff_theme', nowDark ? 'dark' : 'light'); } catch (e) {}
     try {
         chrome.storage.sync.set({ ffTheme: nowDark ? 'dark' : 'light' }, () => {
             if (chrome.runtime.lastError) { /* ignore */ }
@@ -197,6 +356,9 @@ function ffToggleTheme() {
 window.ffToggleTheme = ffToggleTheme;
 
 function ffInjectTopbarToggle() {
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (isLoginOrLoggedOutPage()) return;
+    cacheSidebarMarksUrl();
     if (document.getElementById('ff-topbar-controls')) return;
 
     // Try multiple topbar nav selectors in priority order
@@ -213,7 +375,7 @@ function ffInjectTopbarToggle() {
             let retryCount = 0;
             window.ffTopbarRetry = setInterval(() => {
                 retryCount++;
-                if (retryCount > 30) { // 15 seconds max
+                if (retryCount > 30 || isLoginOrLoggedOutPage()) { // 15 seconds max or logged out
                     clearInterval(window.ffTopbarRetry);
                     window.ffTopbarRetry = null;
                     return;
@@ -260,21 +422,26 @@ function ffInjectTopbarToggle() {
             console.warn('ReFlex: Could not save UI state (Extension context invalidated). Please refresh the page.');
         }
         if (!ffUIEnabled) {
-            // Show original UI: remove our root, reveal hidden native elements
-            document.getElementById('ff-root')?.remove();
-            document.documentElement.classList.remove('ff-veil-native');
-            document.documentElement.classList.remove('ff-enabled'); // Remove sidebar aesthetic
-            document.querySelectorAll('[data-ff-hidden]').forEach(el => {
-                el.style.display = '';
-                delete el.dataset.ffHidden;
-            });
+            if (window.ffSetUiEnabled) {
+                window.ffSetUiEnabled(false);
+            } else {
+                document.getElementById('ff-root')?.remove();
+                document.documentElement.classList.remove('ff-veil-native', 'ff-enabled');
+                document.querySelectorAll('[data-ff-hidden]').forEach(el => {
+                    el.style.display = '';
+                    delete el.dataset.ffHidden;
+                });
+            }
         } else {
-            // Restore ReFlex UI: re-run the appropriate renderer
-            document.documentElement.classList.add('ff-enabled'); // Restore sidebar aesthetic
-            const url = location.href.toLowerCase();
-            if (url.includes('marks'))      window.ffRunMarks      && window.ffRunMarks();
-            else if (url.includes('transcript')) window.ffRunTranscript && window.ffRunTranscript();
-            else if (url.includes('attendance')) window.ffRunAttendance && window.ffRunAttendance();
+            document.documentElement.classList.add('ff-enabled');
+            if (window.ffSetUiEnabled) {
+                window.ffSetUiEnabled(true);
+            } else {
+                const url = location.href.toLowerCase();
+                if (url.includes('marks'))      window.ffRunMarks      && window.ffRunMarks();
+                else if (url.includes('transcript')) window.ffRunTranscript && window.ffRunTranscript();
+                else if (url.includes('attendance')) window.ffRunAttendance && window.ffRunAttendance();
+            }
         }
     });
 
@@ -333,6 +500,7 @@ function ffInjectRecaptchaThemer() {
         
         let shouldReset = false;
         mutations.forEach(m => {
+            if (m.target && m.target.nodeType === 1 && m.target.closest && m.target.closest('.g-recaptcha')) return;
             m.addedNodes.forEach(n => {
                 if (n.nodeType === 1) {
                     if (n.classList && n.classList.contains('g-recaptcha')) {
@@ -380,7 +548,8 @@ const FF_UPDATE_CONFIG = {
 };
 
 function ffInjectUpdateNote() {
-    if (window.location.pathname.toLowerCase().includes('/login')) return;
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (isLoginOrLoggedOutPage()) return;
     if (document.getElementById('ff-update-note')) return;
 
     const showNote = () => {
@@ -595,22 +764,39 @@ function hideNative() {
 const _crCache = {};
 window.ffGetCreditHours = (code) => _crCache[code] ?? null;
 
-try {
-    chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache'], (res) => {
-        if (res.ff_credit_cache) {
-            Object.assign(_crCache, res.ff_credit_cache);
-        }
-        if (res.ff_nc_cache) {
-            Object.assign(_ncCache, res.ff_nc_cache);
-        }
-    });
-} catch(e) {}
+function loadCreditAndNcCaches() {
+    try {
+        chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_marks_url'], (res) => {
+            if (res && res.ff_credit_cache) {
+                Object.assign(_crCache, res.ff_credit_cache);
+            }
+            if (res && res.ff_nc_cache) {
+                Object.assign(_ncCache, res.ff_nc_cache);
+            }
+            if (res && typeof res.ff_marks_url === 'string' && res.ff_marks_url.startsWith('https://flexstudent.nu.edu.pk/')) {
+                _cachedMarksUrl = res.ff_marks_url;
+            }
+        });
+    } catch(e) {}
+}
 
 window.ffTearDownMarks = function() {
     if (_outsideClickHandler) {
         document.removeEventListener('click', _outsideClickHandler);
         _outsideClickHandler = null;
     }
+    if (_semDropdownCloseHandler) {
+        document.removeEventListener('click', _semDropdownCloseHandler);
+        _semDropdownCloseHandler = null;
+    }
+    if (window.ffTearDownTutorial) {
+        window.ffTearDownTutorial();
+    }
+    if (window._ffPendingTutorialTimer) {
+        clearTimeout(window._ffPendingTutorialTimer);
+        window._ffPendingTutorialTimer = null;
+    }
+    window._ffReplayPending = false;
 };
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -681,6 +867,10 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     if (!ffUIEnabled) return;
     applyBestOfNPreprocessing(marksData);
     
+    if (window.ffTearDownTutorial) {
+        window.ffTearDownTutorial();
+    }
+
     // Clear old click handler BEFORE wiping DOM to prevent detached closure leaks
     if (_outsideClickHandler) {
         document.removeEventListener('click', _outsideClickHandler);
@@ -1149,6 +1339,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         }
         
         // Show the empty state.
+        clearPendingTutorialReplay();
         showMarksEmptyState(root, semesterInfo?.selectedName);
         return;
     }
@@ -1205,6 +1396,8 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
         // ─ Panel for this course ─────────────────────────────────────
         const panel = document.createElement('div');
+        panel.className = 'ff-course-panel';
+        panel.dataset.courseIdx = String(idx);
         panel.style.display = idx === activeCourse ? '' : 'none';
         root.appendChild(panel);
         panels.push(panel);
@@ -1519,17 +1712,42 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         }
     });
 
-    // ── TRIGGER FIRST-TIME TUTORIAL ──
+    // ── TRIGGER FIRST-TIME OR PENDING REPLAY TUTORIAL ──
     try {
-        chrome.storage.local.get(['ff_tutorial_v2_status'], (res) => {
-            if (!res.ff_tutorial_v2_status || res.ff_tutorial_v2_status === 'unseen') {
-                chrome.storage.local.set({ ff_tutorial_v2_status: 'in_progress' });
-                setTimeout(() => {
-                    if (window.ffRunTutorial) window.ffRunTutorial();
-                }, 800); // Wait for DOM injection and CSS animations to settle
+        const rawPending = sessionStorage.getItem(FF_PENDING_TUTORIAL_KEY);
+        if (rawPending) {
+            sessionStorage.removeItem(FF_PENDING_TUTORIAL_KEY);
+            const ts = parseInt(rawPending, 10);
+            if (!isNaN(ts) && Date.now() - ts < FF_PENDING_TUTORIAL_TTL_MS) {
+                window._ffReplayPending = true;
             }
-        });
-    } catch(e) {}
+        }
+    } catch (e) {}
+
+    const scheduleTutorialLaunch = () => {
+        clearTimeout(window._ffPendingTutorialTimer);
+        window._ffPendingTutorialTimer = setTimeout(() => {
+            window._ffReplayPending = false;
+            window._ffPendingTutorialTimer = null;
+            if (ffUIEnabled && window.ffRunTutorial && document.querySelector('#ff-root .ff-course-panel')) {
+                window.ffRunTutorial();
+            }
+        }, 800); // Wait for DOM injection and CSS animations to settle
+    };
+
+    if (window._ffReplayPending) {
+        try { chrome.storage.local.set({ ff_tutorial_v2_status: 'in_progress' }); } catch (e) {}
+        scheduleTutorialLaunch();
+    } else {
+        try {
+            chrome.storage.local.get(['ff_tutorial_v2_status'], (res) => {
+                if (!res.ff_tutorial_v2_status || res.ff_tutorial_v2_status === 'unseen') {
+                    chrome.storage.local.set({ ff_tutorial_v2_status: 'in_progress' });
+                    scheduleTutorialLaunch();
+                }
+            });
+        } catch(e) {}
+    }
 }
 window.ffRunMarks = (isSilent) => { if (typeof runMarks === 'function') runMarks(isSilent); };
 
@@ -1537,7 +1755,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
     applyBestOfNPreprocessing(marksData);
     marksData.forEach(course => {
         if (!course.grandTotal) return;
-        let gtCard = document.querySelector(`.ff-grand-total-card[data-course-name="${course.courseName.replace(/"/g, '\\"')}"]`);
+        let gtCard = Array.from(document.querySelectorAll('.ff-grand-total-card')).find(el => el.dataset.courseName === course.courseName);
         if (!gtCard) {
             const panels = Array.from(document.querySelectorAll('#ff-root > div')).filter(div => !div.classList.contains('ff-header') && !div.classList.contains('ff-updates-drawer') && div.querySelector('.ff-progress-card'));
             const panel = panels[marksData.indexOf(course)];
@@ -1772,183 +1990,75 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
 // 5. TRANSCRIPT DASHBOARD
 // ══════════════════════════════════════════════════════════════════════════
 
-function triggerTranscriptPrint(sems) {
+let _pdfGenerating = false;
+
+async function triggerTranscriptPrint(sems) {
     if (!sems || !Array.isArray(sems) || sems.length === 0) return;
+    if (_pdfGenerating) return;
+    _pdfGenerating = true;
 
     try {
-        if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("jsPDF not loaded properly. Please reload the page.");
-        const { jsPDF } = window.jspdf;
-
-        const doc = new jsPDF({ format: 'letter', unit: 'pt' });
-
-        // Calculate File Name
-        let filename = 'transcript';
-        const validSems = sems.filter(s => s && s.name);
-        if (validSems.length === 1) {
-            const safeName = validSems[0].name.toString().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-            filename = 'transcript' + (safeName ? '_' + safeName : '');
-        } else if (validSems.length > 1) {
-            filename = 'transcript_all_semesters';
-        }
-
         const userName = document.querySelector('.m-topbar .username, .m-topbar [class*="name"]')?.textContent?.trim() || 'Student';
-        const margin = 40;
-        let currentY = margin + 20;
-
-        // Document Header (Only on Page 1)
-        doc.setFontSize(26);
-        doc.setFont("helvetica", "bold");
-        const titleWidth = doc.getTextWidth("Transcript Report");
-        doc.text("Transcript Report", (doc.internal.pageSize.width - titleWidth) / 2, currentY);
-        currentY += 20;
-
-        doc.setFontSize(11);
-        doc.setFont("helvetica", "normal");
-        doc.setTextColor(120);
-        const subText = `Student: ${userName} | Generated by ReFlex`;
-        const subWidth = doc.getTextWidth(subText);
-        doc.text(subText, (doc.internal.pageSize.width - subWidth) / 2, currentY);
-        currentY += 25;
-
-        doc.setDrawColor(220); // thin light gray line
-        doc.setLineWidth(1);
-        doc.line(margin, currentY, doc.internal.pageSize.width - margin, currentY);
-        currentY += 35; // space after header
-
-        // Iterate through semesters
-        // Track which semesters actually have renderable data so page numbering is correct
-        let renderedCount = 0;
-        sems.forEach((sem) => {
-            if (!sem) return;
-
-            // Pre-build table body first so we can skip the whole block if empty
-            const body = sem.courses && Array.isArray(sem.courses) ? sem.courses.map(c => {
-                const cr = parseFloat(c.crhrs) || 0;
+        const preparedSems = sems.map(sem => {
+            if (!sem) return null;
+            const courses = Array.isArray(sem.courses) ? sem.courses.map(c => {
                 const pts = parseFloat(c.points) || 0;
-                let gpaText = 'N/A';
-                const gradeUpper = (c.grade || '').trim().toUpperCase();
-                if (isGpaGrade(c.grade, c.remarks, c.type, c)) {
-                    gpaText = pts.toFixed(2);
-                }
-                return [
-                    c.code || '',
-                    c.name || '',
-                    cr.toString(),
-                    (cr * pts).toFixed(2),
-                    c.grade || '—',
+                const gpaText = isGpaGrade(c.grade, c.remarks, c.type, c) ? pts.toFixed(2) : 'N/A';
+                return {
+                    code: c.code || '',
+                    name: c.name || '',
+                    crhrs: c.crhrs,
+                    points: c.points,
+                    grade: c.grade || '—',
                     gpaText
-                ];
+                };
             }) : [];
-
-            // Skip this semester entirely if it has no courses to render
-            if (body.length === 0) return;
-
-            // Force a new page for every semester EXCEPT the very first rendered one
-            if (renderedCount > 0) {
-                doc.addPage();
-                currentY = margin + 30; // start slightly lower on new pages
-            }
-            renderedCount++;
-
-            // Semester Header
-            doc.setFontSize(16);
-            doc.setFont("helvetica", "bold");
-            doc.setTextColor(0);
-            doc.text(sem.name || 'Unknown Semester', margin, currentY);
-            
-            const sgpa = sem.sgpa || 'N/A';
-            const cgpa = sem.cgpa || 'N/A';
-            const statsText = `SGPA: ${sgpa}    CGPA: ${cgpa}`;
-            doc.setFontSize(12); // Reverted back to previous size
-            doc.text(statsText, doc.internal.pageSize.width - margin, currentY, { align: 'right' });
-            currentY += 8;
-
-            // Thick black line under semester title
-            doc.setDrawColor(0);
-            doc.setLineWidth(1.5);
-            doc.line(margin, currentY, doc.internal.pageSize.width - margin, currentY);
-            currentY += 10;
-
-            if (body.length > 0) {
-                doc.autoTable({
-                    startY: currentY,
-                    margin: { left: margin, right: margin },
-                    head: [['COURSE CODE', 'COURSE NAME', 'CR. HRS', 'POINTS', 'GRADE', 'GPA']],
-                    body: body,
-                    theme: 'plain',
-                    headStyles: { 
-                        fillColor: false, 
-                        textColor: [120, 120, 120],
-                        fontSize: 9, 
-                        fontStyle: 'bold',
-                        lineWidth: 0,
-                        cellPadding: { top: 6, bottom: 6, left: 5, right: 5 }
-                    },
-                    bodyStyles: { 
-                        fontSize: 9, 
-                        textColor: [50, 50, 50],
-                        cellPadding: { top: 8, bottom: 8, left: 5, right: 5 },
-                        fillColor: [255, 255, 255]
-                    },
-                    didParseCell: function (data) {
-                        if (data.section === 'head' && data.column.index >= 2) {
-                            data.cell.styles.halign = 'center';
-                        }
-                        if (data.section === 'body' && data.row.index % 2 !== 0) {
-                            data.cell.styles.fillColor = [241, 243, 246]; // Perfectly balanced subtle slate gray
-                        }
-                    },
-                    columnStyles: {
-                        0: { cellWidth: 80 },
-                        1: { cellWidth: 'auto' },
-                        2: { cellWidth: 55, halign: 'center' },
-                        3: { cellWidth: 55, halign: 'center' },
-                        4: { cellWidth: 55, halign: 'center', fontStyle: 'bold' },
-                        5: { cellWidth: 55, halign: 'center' }
-                    },
-                    willDrawCell: function (data) {
-                        // Draw a thin gray line exactly beneath the headers
-                        if (data.row.section === 'head') {
-                            doc.setDrawColor(220);
-                            doc.setLineWidth(1);
-                            doc.line(data.cell.x, data.cell.y + data.cell.height, data.cell.x + data.cell.width, data.cell.y + data.cell.height);
-                        }
-                    }
-                });
-                currentY = doc.autoTable.previous.finalY + 30;
-            }
+            return {
+                name: sem.name,
+                sgpa: sem.sgpa,
+                cgpa: sem.cgpa,
+                courses
+            };
         });
 
-        // Add Global Footer to all pages
-        const totalPages = doc.internal.getNumberOfPages();
-        for (let i = 1; i <= totalPages; i++) {
-            doc.setPage(i);
-            const str = "Disclaimer: This document is generated by ReFlex for informational purposes only and is not for official use. Official transcripts are strictly issued by the FAST-NUCES administration.";
-            
-            const pageHeight = doc.internal.pageSize.height || doc.internal.pageSize.getHeight();
-            
-            // Draw a dashed line above disclaimer
-            doc.setDrawColor(210);
-            doc.setLineWidth(0.5);
-            doc.setLineDash([2, 2], 0);
-            doc.line(margin, pageHeight - 40, doc.internal.pageSize.width - margin, pageHeight - 40);
-            doc.setLineDash([]); // Reset line dash
+        const response = await chrome.runtime.sendMessage({
+            action: 'GENERATE_TRANSCRIPT_PDF',
+            payload: { sems: preparedSems, userName }
+        });
 
-            doc.setFontSize(7);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(150);
-            const textLines = doc.splitTextToSize(str, doc.internal.pageSize.width - margin * 2);
-            textLines.forEach((line, idx) => {
-                const w = doc.getTextWidth(line);
-                doc.text(line, (doc.internal.pageSize.width - w) / 2, pageHeight - 30 + (idx * 10));
-            });
+        if (!response || !response.success || !response.dataUri) {
+            throw new Error(response?.error || 'Offscreen PDF generation failed');
         }
 
-        doc.save(filename + '.pdf');
+        const commaIdx = response.dataUri.indexOf(',');
+        const base64 = commaIdx !== -1 ? response.dataUri.slice(commaIdx + 1) : response.dataUri;
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
 
+        const blob = new Blob([bytes], { type: 'application/pdf' });
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = (response.filename || 'transcript') + '.pdf';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            a.remove();
+            URL.revokeObjectURL(blobUrl);
+        }, 10000);
     } catch (e) {
+        if (e?.message && e.message.includes('Extension context invalidated')) {
+            alert("ReFlex was updated in the background. Please refresh the page and try again.");
+            return;
+        }
         console.error("jsPDF generation failed:", e);
         alert("PDF generation failed. Check the console for details.");
+    } finally {
+        _pdfGenerating = false;
     }
 }
 
@@ -2239,9 +2349,23 @@ window.ffRunTutorial = function() {
         }
     }
 
+    const isPanelElementVisible = (el) => {
+        if (!el || !el.isConnected) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0;
+    };
+
+    const tabs = Array.from(document.querySelectorAll('#ff-root .ff-course-tabs .ff-tab'));
+    const activeTabIdx = tabs.findIndex(t => t.classList.contains('active'));
+    const panels = Array.from(document.querySelectorAll('#ff-root .ff-course-panel'));
+    const tabMatchedPanel = (activeTabIdx >= 0 && panels[activeTabIdx]) ? panels[activeTabIdx] : null;
+    const activePanel = isPanelElementVisible(tabMatchedPanel)
+        ? tabMatchedPanel
+        : (panels.find(isPanelElementVisible) || tabMatchedPanel || panels[0] || null);
+
     // Step 4: Progress Bar
-    const progCard = document.querySelector('.ff-progress-card');
-    if (progCard) {
+    const progCard = activePanel ? activePanel.querySelector('.ff-progress-card') : null;
+    if (isPanelElementVisible(progCard)) {
         steps.push({
             el: progCard,
             title: 'Your Overall Performance',
@@ -2251,8 +2375,8 @@ window.ffRunTutorial = function() {
     }
 
     // Step 5: Target Grade Toggle
-    const targetRow = document.querySelector('.ff-gpa-row');
-    if (targetRow) {
+    const targetRow = activePanel ? activePanel.querySelector('.ff-gpa-row') : null;
+    if (isPanelElementVisible(targetRow)) {
         steps.push({
             el: targetRow,
             title: 'Target Grade Calculator',
@@ -2262,8 +2386,8 @@ window.ffRunTutorial = function() {
     }
 
     // Step 6: Marks Card
-    const catCard = document.querySelector('.ff-card');
-    if (catCard) {
+    const catCard = activePanel ? activePanel.querySelector('.ff-card') : null;
+    if (isPanelElementVisible(catCard)) {
         steps.push({
             el: catCard,
             title: 'Interactive Marks Cards',
@@ -2342,6 +2466,10 @@ window.ffRunTutorial = function() {
 
     const tutorialInterval = setInterval(() => {
         if (!activeEl) return;
+        if (!activeEl.isConnected) {
+            cleanup(true);
+            return;
+        }
         
         // Dynamically hot-swap activeEl for GPA Planner if user toggles it during the tutorial
         const currentTitle = steps[currentStep]?.title;
@@ -2454,11 +2582,23 @@ window.ffRunTutorial = function() {
     };
     window.addEventListener('resize', resizeHandler);
 
-    function cleanup() {
+    let isCleanedUp = false;
+    function cleanup(immediate = false) {
+        if (isCleanedUp) return;
+        isCleanedUp = true;
         clearInterval(tutorialInterval);
+        window.removeEventListener('resize', resizeHandler);
+        if (window.ffTearDownTutorial === forceTeardown) {
+            window.ffTearDownTutorial = null;
+        }
         if (activeEl) {
             activeEl.style.zIndex = activeOrigZ;
             activeEl.style.position = activeOrigPos;
+        }
+        if (immediate) {
+            overlay.remove();
+            tooltip.remove();
+            return;
         }
         overlay.style.opacity = '0';
         tooltip.style.opacity = '0';
@@ -2466,7 +2606,6 @@ window.ffRunTutorial = function() {
         setTimeout(() => {
             overlay.remove();
             tooltip.remove();
-            window.removeEventListener('resize', resizeHandler);
         }, 300);
         try {
             chrome.storage.local.set({ ff_tutorial_v2_status: 'completed' });
@@ -2475,12 +2614,17 @@ window.ffRunTutorial = function() {
         }
     }
 
+    function forceTeardown() {
+        cleanup(true);
+    }
+    window.ffTearDownTutorial = forceTeardown;
+
     nextBtn.onclick = () => {
         currentStep++;
         renderStep();
     };
 
-    skipBtn.onclick = cleanup;
+    skipBtn.onclick = () => cleanup(false);
 
     renderStep();
 };
@@ -2493,9 +2637,22 @@ window.ffRunTutorial = function() {
     }
     
     function initReFlex() {
+        if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) {
+            clearPendingTutorialReplay();
+            document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled');
+            return;
+        }
+        if (isLoginOrLoggedOutPage()) {
+            clearPendingTutorialReplay();
+        }
+        initState();
+        loadCreditAndNcCaches();
+        startVisibilityAwarePolling();
         startWatch();
         
         const injectPortalFeatures = () => {
+            if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+            cacheSidebarMarksUrl();
             if (window.ffInjectLoginToggle) window.ffInjectLoginToggle();
             if (window.ffInjectRecaptchaThemer) window.ffInjectRecaptchaThemer();
             if (window.ffInjectUpdateNote) window.ffInjectUpdateNote();

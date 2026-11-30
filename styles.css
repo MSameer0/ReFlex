@@ -1208,10 +1208,10 @@ html.ff-dark table td[class*="grandtotal"],
 html.ff-dark table.sum_table tfoot td,
 html.ff-dark table.sum_table tfoot th,
 html.ff-dark table.sum_table tr[class*="totalColumn"] td,
-html.ff-dark table tfoot tr td *,
-html.ff-dark table tr[class*="totalColumn"] td *,
-html.ff-dark table td[class*="totalCol"] *,
-html.ff-dark table tr.GrandtotalColumn td * {
+html.ff-dark table tfoot tr td :is(span, div, p, small, label, font, strong, b, i, em, u),
+html.ff-dark table tr[class*="totalColumn"] td :is(span, div, p, small, label, font, strong, b, i, em, u),
+html.ff-dark table td[class*="totalCol"] :is(span, div, p, small, label, font, strong, b, i, em, u),
+html.ff-dark table tr.GrandtotalColumn td :is(span, div, p, small, label, font, strong, b, i, em, u) {
     background-color: #162544 !important;
     color: #F4EDE0 !important;
     font-weight: 700 !important;
@@ -1558,8 +1558,7 @@ html.ff-dark .m-datatable__cell {
     border: 1px solid #1E2F4D !important;
 }
 html.ff-dark table tr th,
-html.ff-dark table thead tr,
-html.ff-dark table tr:first-child:has(th) {
+html.ff-dark table thead tr {
     background-color: #111D33 !important;
     color: #F4EDE0 !important;
     font-weight: 700 !important;
@@ -1597,23 +1596,23 @@ html.ff-dark .m-portlet__head-text b {
     color: inherit !important;
 }
 html.ff-dark table th,
-html.ff-dark table th *,
+html.ff-dark table th :is(span, div, p, small, label, font, strong, b, i, em, u),
 html.ff-dark table thead th,
-html.ff-dark table thead th * {
+html.ff-dark table thead th :is(span, div, p, small, label, font, strong, b, i, em, u) {
     color: #F4EDE0 !important;
     font-weight: 700 !important;
 }
-html.ff-dark table td:not([class*="total"]):not([class*="Total"]) * {
+html.ff-dark table td:not([class*="total"]):not([class*="Total"]) :is(span, div, p, small, label, font, strong, b, i, em, u) {
     color: #CBD5E1 !important;
 }
 html.ff-dark table tfoot tr td,
 html.ff-dark table tr[class*="totalColumn"] td,
 html.ff-dark table td[class*="totalCol"],
 html.ff-dark table tr.GrandtotalColumn td,
-html.ff-dark table tfoot tr td *,
-html.ff-dark table tr[class*="totalColumn"] td *,
-html.ff-dark table td[class*="totalCol"] *,
-html.ff-dark table tr.GrandtotalColumn td * {
+html.ff-dark table tfoot tr td :is(span, div, p, small, label, font, strong, b, i, em, u),
+html.ff-dark table tr[class*="totalColumn"] td :is(span, div, p, small, label, font, strong, b, i, em, u),
+html.ff-dark table td[class*="totalCol"] :is(span, div, p, small, label, font, strong, b, i, em, u),
+html.ff-dark table tr.GrandtotalColumn td :is(span, div, p, small, label, font, strong, b, i, em, u) {
     background-color: #162544 !important;
     color: #F4EDE0 !important;
     font-weight: 700 !important;
@@ -2770,15 +2769,30 @@ html.ff-dark .ff-tutorial-tooltip button {
 .ff-update-note.ff-pill-collapsed {
     cursor: pointer;
     background: #ffffff;
-    border: 1.5px solid #e2e8f0;
-    border-radius: 30px;
-    padding: 7px 16px;
     --ff-pill-border-idle: #e2e8f0;
     --ff-pill-border-glow: rgba(37, 99, 235, 0.5);
     --ff-pill-shadow-idle: 0 4px 14px rgba(15, 23, 42, 0.08);
     --ff-pill-shadow-glow: 0 6px 20px rgba(37, 99, 235, 0.18), 0 0 10px rgba(37, 99, 235, 0.15);
+    border: 1.5px solid var(--ff-pill-border-idle);
+    border-radius: 30px;
+    padding: 7px 16px;
     box-shadow: var(--ff-pill-shadow-idle);
+    will-change: transform;
     animation: ff-note-in 0.3s ease-out, ff-pill-float 3s ease-in-out infinite 0.3s;
+}
+
+/* Composited glow overlay: animates opacity only to avoid per-frame box-shadow repaints */
+.ff-update-note.ff-pill-collapsed::before {
+    content: '';
+    position: absolute;
+    inset: -1.5px;
+    border-radius: inherit;
+    border: 1.5px solid var(--ff-pill-border-glow);
+    box-shadow: var(--ff-pill-shadow-glow);
+    opacity: 0;
+    pointer-events: none;
+    will-change: opacity;
+    animation: ff-pill-glow 3s ease-in-out infinite 0.3s;
 }
 
 .ff-update-note.ff-pill-collapsed:hover {
@@ -2788,16 +2802,26 @@ html.ff-dark .ff-tutorial-tooltip button {
     animation-play-state: paused !important;
 }
 
+.ff-update-note.ff-pill-collapsed:hover::before {
+    animation-play-state: paused !important;
+    opacity: 0 !important;
+}
+
 @keyframes ff-pill-float {
     0%, 100% {
         transform: translateY(0);
-        border-color: var(--ff-pill-border-idle);
-        box-shadow: var(--ff-pill-shadow-idle);
     }
     50% {
         transform: translateY(-3.5px);
-        border-color: var(--ff-pill-border-glow);
-        box-shadow: var(--ff-pill-shadow-glow);
+    }
+}
+
+@keyframes ff-pill-glow {
+    0%, 100% {
+        opacity: 0;
+    }
+    50% {
+        opacity: 1;
     }
 }
 

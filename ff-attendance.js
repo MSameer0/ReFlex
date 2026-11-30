@@ -5,13 +5,24 @@
     'use strict';
     let attTimer    = null;
     let attObserver = null;
-    let _attThemeObs = null;
-    const _processedTables = new WeakSet();
+    let _attThemeListener = null;
+    let _lastAttIsDark = null;
+    let _processedTables = new WeakSet();
+
+    function isUiEnabled() {
+        try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
+        catch (e) { return true; }
+    }
 
 // ── Entry point called by ff-observer ─────────────────────────────────────
 function runAttendance() {
+    if (!isUiEnabled()) {
+        tearDownAttendance();
+        return;
+    }
     if (attObserver) { attObserver.disconnect(); attObserver = null; }
 
+    _lastAttIsDark = document.documentElement.classList.contains('ff-dark');
     enhanceAttendanceTables();
 
     // Watch for inner-page tab switches (same URL, new table content)
@@ -19,6 +30,10 @@ function runAttendance() {
     attObserver = new MutationObserver(() => {
         clearTimeout(attTimer);
         attTimer = setTimeout(() => {
+            if (!isUiEnabled()) {
+                tearDownAttendance();
+                return;
+            }
             if (attObserver) attObserver.disconnect();
             enhanceAttendanceTables();
             if (attObserver) attObserver.observe(area, { childList: true, subtree: true });
@@ -26,17 +41,26 @@ function runAttendance() {
     });
     attObserver.observe(area, { childList: true, subtree: true });
 
-    // Re-render bars whenever the user toggles dark/light so colours update live
-    if (!_attThemeObs) {
-        _attThemeObs = new MutationObserver(() => {
+    // Re-render bars ONLY when ReFlex dark/light theme actually flips
+    if (!_attThemeListener) {
+        _attThemeListener = (e) => {
+            if (!isUiEnabled()) return;
+            const nowDark = e && e.detail && typeof e.detail.isDark === 'boolean'
+                ? e.detail.isDark
+                : document.documentElement.classList.contains('ff-dark');
+            if (nowDark === _lastAttIsDark) return;
+            _lastAttIsDark = nowDark;
+
             document.querySelectorAll('.ff-att-bar').forEach(el => el.remove());
             // Unhide any rows that were previously hidden by the "Show Absents Only" filter
-            document.querySelectorAll('table tr').forEach(row => row.style.display = '');
+            document.querySelectorAll('table tr').forEach(row => {
+                if (row.style.display === 'none') row.style.display = '';
+            });
             // Clear processed cache so bars are rebuilt with new theme colours
-            document.querySelectorAll('table').forEach(t => _processedTables.delete(t));
+            _processedTables = new WeakSet();
             enhanceAttendanceTables();
-        });
-        _attThemeObs.observe(document.documentElement, { attributeFilter: ['class'] });
+        };
+        window.addEventListener('ff-theme-changed', _attThemeListener);
     }
 }
 
@@ -321,9 +345,20 @@ function detectCreditHours(table) {
 // ── Cleanup (called by ff-observer tearDown) ───────────────────────────────
 function tearDownAttendance() {
     if (attObserver) { attObserver.disconnect(); attObserver = null; }
-    if (_attThemeObs) { _attThemeObs.disconnect(); _attThemeObs = null; }
+    if (_attThemeListener) {
+        window.removeEventListener('ff-theme-changed', _attThemeListener);
+        _attThemeListener = null;
+    }
+    _lastAttIsDark = null;
     clearTimeout(attTimer);
-    document.querySelectorAll('.ff-att-bar').forEach(el => el.remove());
+    const bars = document.querySelectorAll('.ff-att-bar');
+    if (bars.length > 0) {
+        document.querySelectorAll('table tr').forEach(row => {
+            if (row.style.display === 'none') row.style.display = '';
+        });
+    }
+    bars.forEach(el => el.remove());
+    _processedTables = new WeakSet();
 }
 
     window.ffRunAttendance      = runAttendance;
