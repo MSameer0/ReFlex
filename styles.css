@@ -797,6 +797,14 @@ html.ff-dark.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_d
     background-color: #38BDF8 !important;
 }
 
+/* ── Footer Override (Remove native upward white glow) ───────────────────── */
+html.ff-enabled .m-footer,
+html.ff-enabled footer.m-footer,
+html.ff-enabled .m-grid__item.m-footer {
+    box-shadow: none !important;
+    -webkit-box-shadow: none !important;
+}
+
 /* ── Topbar Toggle Switch ────────────────────────────────────────────────── */
 #ff-topbar-toggle {
     display: flex;
@@ -971,6 +979,8 @@ html.ff-dark footer,
 html.ff-dark .m-grid__item.m-footer {
     background: #0E182A !important;
     border-top: 1px solid #1E2F4D !important;
+    box-shadow: none !important;
+    -webkit-box-shadow: none !important;
     color: #94A3B8 !important;
 }
 html.ff-dark .m-footer .m-container {
