@@ -529,20 +529,20 @@ function ffInjectRecaptchaThemer() {
 window.ffInjectRecaptchaThemer = ffInjectRecaptchaThemer;
 
 // ══════════════════════════════════════════════════════════════════════════
-// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v2.5)
+// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v2.6)
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v250',
-    storageKey: 'ff_update_v250_note_dismissed',
-    pillText: "🎉 What's New in v2.5",
+    versionKey: 'v260',
+    storageKey: 'ff_update_v260_note_dismissed',
+    pillText: "🎉 What's New in v2.6",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v2.5",
-    subtitle: "ReFlex has been updated to v2.5!",
+    badgeText: "🎉 WHAT'S NEW IN v2.6",
+    subtitle: "ReFlex has been updated to v2.6!",
     highlights: [
-        { title: "All-new Deep Navy Dark Mode:", desc: "upgraded with rich contrast across all Flex pages." },
-        { title: "Desi attendance warnings:", desc: "hilarious alerts on your bunks (click to re-roll)." },
-        { title: "Refreshed Light Mode:", desc: "an updated theme with clean, modern styling." }
+        { title: "Faster, lighter Flex:", desc: "lower memory usage, eliminated lag loops, and smoother Cloudflare handling." },
+        { title: "Safer sync & Transcript upgrades:", desc: "protected marks sync, semester credit totals on Transcript, and cleaner PDF exports." },
+        { title: "Smarter Attendance & Tutorial:", desc: "absent filter stays intact on sidebar toggles, plus reliable tutorial replay." }
     ],
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
