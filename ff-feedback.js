@@ -57,9 +57,10 @@
 
         targetContainer.insertBefore(panel, targetContainer.firstChild);
 
-        // Helper to select radios
+        // Helper to select radios (scoped to the feedback form rather than full document)
         function autoFillOption(choiceFunc) {
-            const questions = document.querySelectorAll('.m-list-timeline__item');
+            const root = form.isConnected ? form : document;
+            const questions = root.querySelectorAll('.m-list-timeline__item');
             
             questions.forEach(q => {
                 const radios = q.querySelectorAll('input[type="radio"]');
@@ -109,7 +110,8 @@
 
         // Clear
         document.getElementById('ff-btn-clear').addEventListener('click', () => {
-            const questions = document.querySelectorAll('.m-list-timeline__item');
+            const root = form.isConnected ? form : document;
+            const questions = root.querySelectorAll('.m-list-timeline__item');
             questions.forEach(q => {
                 const radios = q.querySelectorAll('input[type="radio"]');
                 if (radios.length === 5) {
@@ -123,11 +125,11 @@
 
         // Submit
         document.getElementById('ff-btn-submit').addEventListener('click', () => {
-            const form = document.querySelector('form[action*="SubmitFeedback" i]');
-            if (form) {
-                const submitBtn = form.querySelector('button[type="submit"]');
+            const activeForm = form.isConnected ? form : document.querySelector('form[action*="SubmitFeedback" i]');
+            if (activeForm) {
+                const submitBtn = activeForm.querySelector('button[type="submit"]');
                 if (submitBtn) submitBtn.click();
-                else form.submit();
+                else activeForm.submit();
             }
         });
     }
