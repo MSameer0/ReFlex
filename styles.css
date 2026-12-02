@@ -899,6 +899,8 @@ html.ff-enabled .m-grid__item.m-footer {
 /* ══════════════════════════════════════════════════════════════════════════ */
 
 html.ff-dark {
+    color-scheme: dark;
+    accent-color: #38BDF8;
     --ff-bg-canvas: #0A1120;
     --ff-bg-shell: #0E182A;
     --ff-bg-card: #0D182B;
@@ -914,6 +916,9 @@ html.ff-dark {
     --ff-accent-hover: #7DD3FC;
     --ff-accent-tint: rgba(56, 189, 248, 0.08);
     --ff-card-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    --ff-scrollbar-thumb: #4B6A9B;
+    --ff-scrollbar-track: #0E182A;
+    scrollbar-color: var(--ff-scrollbar-thumb) var(--ff-scrollbar-track);
 }
 
 /* ── Page Canvas & Wrappers ──────────────────────────────────────────────── */
@@ -1283,9 +1288,11 @@ html.ff-dark .alert, html.ff-dark .m-alert {
     color: #CBD5E1 !important;
 }
 
-html.ff-dark ::-webkit-scrollbar-track { background: #0E182A !important; }
-html.ff-dark ::-webkit-scrollbar-thumb { background: #1E2F4D !important; border-radius: 4px; }
-html.ff-dark ::-webkit-scrollbar-thumb:hover { background: #38BDF8 !important; }
+@supports not (scrollbar-color: auto) {
+    html.ff-dark ::-webkit-scrollbar-track { background: var(--ff-scrollbar-track) !important; }
+    html.ff-dark ::-webkit-scrollbar-thumb { background: var(--ff-scrollbar-thumb) !important; border-radius: 4px; }
+    html.ff-dark ::-webkit-scrollbar-thumb:hover { background: #38BDF8 !important; }
+}
 
 /* ── ReFlex Dashboard — Dark Overrides ───────────────────────────────────── */
 html.ff-dark #ff-root { color: #CBD5E1 !important; }
@@ -1804,18 +1811,32 @@ html.ff-dark .ff-subject-gpa { color: #F4EDE0 !important; }
     overflow-y: auto;
 }
 /* Sleek custom scrollbar for the updates drawer */
-.ff-updates-drawer-content::-webkit-scrollbar {
-    width: 6px;
+.ff-updates-drawer-content {
+    --ff-drawer-scrollbar-thumb: #94a3b8;
+    --ff-drawer-scrollbar-track: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ff-drawer-scrollbar-thumb) var(--ff-drawer-scrollbar-track);
 }
-.ff-updates-drawer-content::-webkit-scrollbar-track {
-    background: transparent;
+html.ff-dark .ff-updates-drawer-content {
+    --ff-drawer-scrollbar-thumb: #4B6A9B;
 }
-.ff-updates-drawer-content::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 6px;
-}
-.ff-updates-drawer-content::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+@supports not (scrollbar-color: auto) {
+    .ff-updates-drawer-content {
+        scrollbar-width: auto;
+    }
+    .ff-updates-drawer-content::-webkit-scrollbar {
+        width: 6px;
+    }
+    .ff-updates-drawer-content::-webkit-scrollbar-track {
+        background: var(--ff-drawer-scrollbar-track);
+    }
+    .ff-updates-drawer-content::-webkit-scrollbar-thumb {
+        background: var(--ff-drawer-scrollbar-thumb);
+        border-radius: 6px;
+    }
+    .ff-updates-drawer-content::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+    }
 }
 .ff-updates-drawer-content h4 {
     margin: 0 0 12px 0;
@@ -2319,18 +2340,29 @@ html.ff-dark .ff-gpa-select:focus {
 }
 
 /* Sleek scrollbar for dropdown */
-.ff-semester-dropdown::-webkit-scrollbar {
-    width: 6px;
+.ff-semester-dropdown {
+    --ff-dropdown-scrollbar-thumb: #94a3b8;
+    --ff-dropdown-scrollbar-track: transparent;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ff-dropdown-scrollbar-thumb) var(--ff-dropdown-scrollbar-track);
 }
-.ff-semester-dropdown::-webkit-scrollbar-track {
-    background: transparent;
-}
-.ff-semester-dropdown::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 6px;
-}
-.ff-semester-dropdown::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+@supports not (scrollbar-color: auto) {
+    .ff-semester-dropdown {
+        scrollbar-width: auto;
+    }
+    .ff-semester-dropdown::-webkit-scrollbar {
+        width: 6px;
+    }
+    .ff-semester-dropdown::-webkit-scrollbar-track {
+        background: var(--ff-dropdown-scrollbar-track);
+    }
+    .ff-semester-dropdown::-webkit-scrollbar-thumb {
+        background: var(--ff-dropdown-scrollbar-thumb);
+        border-radius: 6px;
+    }
+    .ff-semester-dropdown::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+    }
 }
 
 /* ── Semester Option Items ─────────────────────────────── */
@@ -2514,12 +2546,15 @@ html.ff-dark .ff-semester-dropdown {
     background: #0D182B !important;
     border: 1px solid #1E2F4D !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+    --ff-dropdown-scrollbar-thumb: #4B6A9B;
 }
-html.ff-dark .ff-semester-dropdown::-webkit-scrollbar-thumb {
-    background: #1E2F4D !important;
-}
-html.ff-dark .ff-semester-dropdown::-webkit-scrollbar-thumb:hover {
-    background: #38BDF8 !important;
+@supports not (scrollbar-color: auto) {
+    html.ff-dark .ff-semester-dropdown::-webkit-scrollbar-thumb {
+        background: var(--ff-dropdown-scrollbar-thumb) !important;
+    }
+    html.ff-dark .ff-semester-dropdown::-webkit-scrollbar-thumb:hover {
+        background: #38BDF8 !important;
+    }
 }
 
 html.ff-dark .ff-semester-option {
@@ -3118,5 +3153,51 @@ html.ff-dark .ff-note-btn-gotit:hover {
 @media print {
     .ff-update-note {
         display: none !important;
+    }
+}
+
+/* ── Modern Web Accessibility & Platform Polish ─────────────────────────── */
+html.ff-enabled {
+    accent-color: #2563EB;
+}
+
+/* Clear keyboard focus rings for ReFlex interactive controls */
+:where(
+    .ff-tab,
+    .ff-switch,
+    .ff-note-btn-primary,
+    .ff-note-btn-gotit,
+    .ff-note-close,
+    .ff-update-note.ff-pill-collapsed
+):focus-visible {
+    outline: 2px solid #2563EB !important;
+    outline-offset: 2px !important;
+}
+
+html.ff-dark :where(
+    .ff-tab,
+    .ff-switch,
+    .ff-note-btn-primary,
+    .ff-note-btn-gotit,
+    .ff-note-close,
+    .ff-update-note.ff-pill-collapsed
+):focus-visible {
+    outline-color: #38BDF8 !important;
+}
+
+/* Respect user reduced-motion preference on spatial/looping animations
+   while keeping non-motion color/background transitions enabled */
+@media (prefers-reduced-motion: reduce) {
+    #ff-root,
+    .ff-skeleton-bar,
+    .ff-update-note.ff-pill-collapsed,
+    .ff-update-note.ff-pill-collapsed::before,
+    .ff-update-note.ff-pill-expanded {
+        animation: none !important;
+        will-change: auto;
+    }
+
+    .ff-update-note.ff-pill-collapsed:hover {
+        transform: none !important;
     }
 }

@@ -1977,7 +1977,7 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
     } else {
         // Pre-select the tier just above current (accounting for rounding)
         const roundedCurrent = Math.round(currentPct);
-        const nextTier = [...availableTiers].reverse().find(t => t.pct > roundedCurrent);
+        const nextTier = availableTiers.findLast(t => t.pct > roundedCurrent);
         if (nextTier) sel.value = nextTier.pct;
         else sel.value = availableTiers[0].pct;
     }
