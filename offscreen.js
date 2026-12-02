@@ -295,9 +295,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 let currentCat = null;
                 let nameCounts = {};
 
-                const getNumOrNull = (names, cells) => {
-                    if (!Array.isArray(names)) names = [names];
-                    const idx = hCells.findIndex(c => names.some(n => c.includes(n)));
+                // Pre-compute column indices once per table instead of scanning hCells on every row
+                const findColIdx = (names) => {
+                    const list = Array.isArray(names) ? names : [names];
+                    return hCells.findIndex(c => list.some(n => c.includes(n)));
+                };
+                const colWeight   = findColIdx('weightage');
+                const colObtained = findColIdx(['obtained marks', 'obtained']);
+                const colTotal    = findColIdx(['total marks', 'total']);
+                const colAverage  = findColIdx('average');
+                const colMin      = findColIdx(['min', 'minimum']);
+                const colMax      = findColIdx(['max', 'maximum']);
+
+                const getNumAt = (idx, cells) => {
                     if (idx === -1) return null;
                     const text = cells[idx]?.textContent.trim();
                     if (!text || text === '-') return null;
@@ -306,11 +316,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     const val = parseFloat(match[0]);
                     return isNaN(val) ? null : val;
                 };
-                const getText = (names, cells) => {
-                    if (!Array.isArray(names)) names = [names];
-                    const idx = hCells.findIndex(c => names.some(n => c.includes(n)));
-                    return idx !== -1 ? (cells[idx]?.textContent.trim() || null) : null;
-                };
+                const getTextAt = (idx, cells) =>
+                    idx !== -1 ? (cells[idx]?.textContent.trim() || null) : null;
 
                 for (let i = headerRowIdx + 1; i < rows.length; i++) {
                     const row = rows[i];
@@ -323,7 +330,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     // Category header row (colspan or very few cells with no numbers)
                     if (cells.length === 1 ||
                         (cells[0].hasAttribute('colspan') && cells.length < 4) ||
-                        !row.textContent.match(/\d/)) {
+                        !/\d/.test(rowText)) {
                         const catName = cells[0].textContent.trim();
                         if (catName.toLowerCase() !== 'total') {
                             let existing = courseData.categories.find(c => c.name.toLowerCase() === catName.toLowerCase());
@@ -365,8 +372,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     // Check for category Total row to extract given weightage
                     if (label.toLowerCase() === 'total' || rowText === 'total') {
                         if (currentCat) {
-                            const cellsArr = Array.from(cells);
-                            const totalWt = getNumOrNull('weightage', cellsArr);
+                            const totalWt = getNumAt(colWeight, cells);
                             if (totalWt > 0 && !currentCat.givenWeightage) {
                                 currentCat.givenWeightage = totalWt;
                             }
@@ -382,13 +388,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         nameCounts[label] = 1;
                     }
 
-                    const cellsArr = Array.from(cells);
-                    const weight   = getNumOrNull('weightage', cellsArr) || 0;
-                    const obtained = getNumOrNull(['obtained marks', 'obtained'], cellsArr);
-                    const total    = getNumOrNull(['total marks', 'total'], cellsArr);
-                    const avg      = getNumOrNull('average', cellsArr);
-                    const minMarks = getText(['min', 'minimum'], cellsArr);
-                    const maxMarks = getText(['max', 'maximum'], cellsArr);
+                    const weight   = getNumAt(colWeight, cells) || 0;
+                    const obtained = getNumAt(colObtained, cells);
+                    const total    = getNumAt(colTotal, cells);
+                    const avg      = getNumAt(colAverage, cells);
+                    const minMarks = getTextAt(colMin, cells);
+                    const maxMarks = getTextAt(colMax, cells);
 
                     currentCat.items.push({ label, weight, obtained, total, avg, min: minMarks, max: maxMarks });
                 }

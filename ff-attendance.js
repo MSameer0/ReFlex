@@ -11,6 +11,12 @@
     let _processedTables = new WeakSet();
     let _activeTables = new Map();
 
+    const TAB_LINK_SELECTOR = '.nav-tabs a, .nav-tabs .nav-link, .m-tabs-line a, .m-tabs-line .m-tabs__link, [role="tablist"] [role="tab"], [data-toggle="tab"], [data-bs-toggle="tab"]';
+
+    function getSubjectTabLinks() {
+        return Array.from(document.querySelectorAll(TAB_LINK_SELECTOR));
+    }
+
     function isUiEnabled() {
         try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
         catch (e) { return true; }
@@ -59,7 +65,10 @@ function runAttendance() {
             document.querySelectorAll('table tr').forEach(row => {
                 if (row.style.display === 'none') row.style.display = '';
             });
-            _activeTables.forEach((_, tbl) => { tbl._ffAttFiltered = false; });
+            _activeTables.forEach((_, tbl) => {
+        tbl._ffAttFiltered = false;
+        delete tbl._ffCourseHeading;
+    });
             // Clear processed cache so bars are rebuilt with new theme colours
             _processedTables = new WeakSet();
             _activeTables.clear();
@@ -74,6 +83,7 @@ function runAttendance() {
             if (!isUiEnabled()) return;
             if (attObserver) attObserver.disconnect();
             try {
+                const tabLinks = getSubjectTabLinks();
                 _activeTables.forEach((meta, table) => {
                     if (!table.isConnected) {
                         _activeTables.delete(table);
@@ -81,7 +91,7 @@ function runAttendance() {
                     }
                     const latestCr = Math.max(1, detectCreditHours(table));
                     if (latestCr !== table._ffCreditHours) {
-                        buildBar(table, meta.presenceIdx, meta.durationIdx);
+                        buildBar(table, meta.presenceIdx, meta.durationIdx, tabLinks);
                     }
                 });
             } finally {
@@ -95,6 +105,7 @@ function runAttendance() {
 // ── Find & process every attendance table on the visible page ─────────────
 function enhanceAttendanceTables() {
     const missingCodes = [];
+    let cachedTabLinks = null;
     document.querySelectorAll('table').forEach(table => {
         // Skip if already processed
         if (_processedTables.has(table)) return;
@@ -108,9 +119,13 @@ function enhanceAttendanceTables() {
             return;
         }
 
+        if (!cachedTabLinks) {
+            cachedTabLinks = getSubjectTabLinks();
+        }
+
         const presenceIdx = hCells.findIndex(h => h.includes('presence'));
         const durationIdx = hCells.findIndex(h => h.includes('duration'));
-        buildBar(table, presenceIdx, durationIdx);
+        buildBar(table, presenceIdx, durationIdx, cachedTabLinks);
         _processedTables.add(table);
         _activeTables.set(table, { presenceIdx, durationIdx });
 
@@ -224,7 +239,7 @@ function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false)
 }
 
 // ── Build and inject the info bar ─────────────────────────────────────────
-function buildBar(table, presenceIdx, durationIdx) {
+function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // ─ detect credit hours from nearby heading ─
     const creditHours = Math.max(1, detectCreditHours(table));
     table._ffCreditHours = creditHours;
@@ -335,7 +350,7 @@ function buildBar(table, presenceIdx, durationIdx) {
     }
     table.parentNode.insertBefore(bar, table);
 
-    syncTabWarningDot(table, tier, dataRows.length, isDark);
+    syncTabWarningDot(table, tier, dataRows.length, isDark, cachedTabLinks);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -354,6 +369,7 @@ function extractCourseCode(text) {
 }
 
 function findCourseHeading(table) {
+    if (table._ffCourseHeading) return table._ffCourseHeading;
     let heading = '';
     let node = table.parentElement;
     for (let i = 0; i < 6 && node; i++) {
@@ -380,6 +396,7 @@ function findCourseHeading(table) {
         const paneId = table.closest('.tab-pane')?.id || '';
         if (/[A-Z]{2,4}[\s-]?\d{4}/i.test(paneId)) heading = paneId;
     }
+    if (heading) table._ffCourseHeading = heading;
     return heading;
 }
 
@@ -402,10 +419,8 @@ function detectCreditHours(table) {
     return 3;
 }
 
-function findSubjectTabForTable(table) {
-    const tabLinks = Array.from(document.querySelectorAll(
-        '.nav-tabs a, .nav-tabs .nav-link, .m-tabs-line a, .m-tabs-line .m-tabs__link, [role="tablist"] [role="tab"], [data-toggle="tab"], [data-bs-toggle="tab"]'
-    ));
+function findSubjectTabForTable(table, cachedTabLinks) {
+    const tabLinks = cachedTabLinks || getSubjectTabLinks();
     if (tabLinks.length === 0) return null;
 
     const portlet = table.closest('.m-portlet, .card');
@@ -445,8 +460,8 @@ function findSubjectTabForTable(table) {
 /**
  * Adds or clears a color-coded warning dot in the subject tab without altering tab dimensions.
  */
-function syncTabWarningDot(table, tier, rowCount, isDark) {
-    const tabLink = findSubjectTabForTable(table);
+function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
+    const tabLink = findSubjectTabForTable(table, cachedTabLinks);
     if (!tabLink || tabLink.tagName === 'INPUT') return;
 
     // Never let a 0-row duplicate/placeholder table erase an active dot on the same tab
@@ -495,7 +510,10 @@ function tearDownAttendance() {
             if (row.style.display === 'none') row.style.display = '';
         });
     }
-    _activeTables.forEach((_, tbl) => { tbl._ffAttFiltered = false; });
+    _activeTables.forEach((_, tbl) => {
+        tbl._ffAttFiltered = false;
+        delete tbl._ffCourseHeading;
+    });
     bars.forEach(el => el.remove());
     clearTabWarningDots();
     _processedTables = new WeakSet();

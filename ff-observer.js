@@ -119,7 +119,7 @@ function checkTablesReady(url) {
     // Optimization: Short-circuit loop instead of mapping all cells to a new array
     if (url.includes('marks')) {
         for (const t of tables) {
-            const cells = Array.from(t.querySelectorAll('th, td'));
+            const cells = t.querySelectorAll('th, td');
             let hasWeightage = false;
             let hasObtained = false;
             for (const c of cells) {
@@ -138,7 +138,7 @@ function checkTablesReady(url) {
 
     if (url.includes('transcript')) {
         for (const t of tables) {
-            const cells = Array.from(t.querySelectorAll('th, td'));
+            const cells = t.querySelectorAll('th, td');
             let hasCode = false;
             let hasCourse = false;
             for (const c of cells) {
@@ -220,23 +220,21 @@ function startGuardWatcher(url) {
 }
 
 // ── SPA Navigation Observer ───────────────────────────────────────────────
+// Flex uses both hash routes (#/Student/Home) and standard routes (/Student/Home).
+// This normalizes them to extract just the meaningful path (student/home).
+function extractRoute(url) {
+    try {
+        const u = new URL(url);
+        let path = u.pathname + u.hash;
+        path = path.replace(/#/g, '').replace(/^\/+/, '').replace(/\/+$/, '').split('?')[0].toLowerCase();
+        if (path === '' || path === 'student') return 'student/home';
+        return path;
+    } catch (e) { return ''; }
+}
+
 function syncSidebar() {
     const doSync = () => {
-        const currentUrl = location.href.toLowerCase();
-        
-        // Flex uses both hash routes (#/Student/Home) and standard routes (/Student/Home).
-        // This perfectly normalizes them to extract just the meaningful path (student/home).
-        const extractRoute = (url) => {
-            try {
-                const u = new URL(url);
-                let path = u.pathname + u.hash;
-                path = path.replace(/#/g, '').replace(/^\/+/, '').replace(/\/+$/, '').split('?')[0].toLowerCase();
-                if (path === '' || path === 'student') return 'student/home';
-                return path;
-            } catch (e) { return ''; }
-        };
-
-        const currentRoute = extractRoute(currentUrl);
+        const currentRoute = extractRoute(location.href.toLowerCase());
 
         document.querySelectorAll('.m-menu__item').forEach(li => {
             li.classList.remove('m-menu__item--active', 'm-menu__item--open');
