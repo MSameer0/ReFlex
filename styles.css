@@ -1661,6 +1661,26 @@ html.ff-dark .ff-att-bar button:hover {
     background: #7DD3FC !important;
 }
 
+/* ── Attendance Subject Tab Warning Dot (ff-attendance.js) ─────────────── */
+.ff-att-tab-host {
+    position: relative !important;
+}
+
+.ff-att-tab-dot {
+    position: absolute;
+    left: 50%;
+    bottom: 5px;
+    transform: translateX(-50%);
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    pointer-events: none;
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
 /* ── Dark Mode: Dropdowns & Profile Menu ─────────────────────────────────── */
 html.ff-dark .dropdown-menu,
 html.ff-dark .m-dropdown__wrapper,
@@ -3149,9 +3169,10 @@ html.ff-dark .ff-note-btn-gotit:hover {
     background: #162544 !important;
 }
 
-/* Hide update note during print/PDF export */
+/* Hide update note and tab warning dots during print/PDF export */
 @media print {
-    .ff-update-note {
+    .ff-update-note,
+    .ff-att-tab-dot {
         display: none !important;
     }
 }
@@ -3185,19 +3206,12 @@ html.ff-dark :where(
     outline-color: #38BDF8 !important;
 }
 
-/* Respect user reduced-motion preference on spatial/looping animations
-   while keeping non-motion color/background transitions enabled */
+/* Respect user reduced-motion preference on page/skeleton animations
+   while preserving the floating update pill animation */
 @media (prefers-reduced-motion: reduce) {
     #ff-root,
-    .ff-skeleton-bar,
-    .ff-update-note.ff-pill-collapsed,
-    .ff-update-note.ff-pill-collapsed::before,
-    .ff-update-note.ff-pill-expanded {
+    .ff-skeleton-bar {
         animation: none !important;
         will-change: auto;
-    }
-
-    .ff-update-note.ff-pill-collapsed:hover {
-        transform: none !important;
     }
 }

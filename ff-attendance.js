@@ -6,8 +6,10 @@
     let attTimer    = null;
     let attObserver = null;
     let _attThemeListener = null;
+    let _attCreditListener = null;
     let _lastAttIsDark = null;
     let _processedTables = new WeakSet();
+    let _activeTables = new Map();
 
     function isUiEnabled() {
         try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
@@ -52,20 +54,47 @@ function runAttendance() {
             _lastAttIsDark = nowDark;
 
             document.querySelectorAll('.ff-att-bar').forEach(el => el.remove());
+            clearTabWarningDots();
             // Unhide any rows that were previously hidden by the "Show Absents Only" filter
             document.querySelectorAll('table tr').forEach(row => {
                 if (row.style.display === 'none') row.style.display = '';
             });
+            _activeTables.forEach((_, tbl) => { tbl._ffAttFiltered = false; });
             // Clear processed cache so bars are rebuilt with new theme colours
             _processedTables = new WeakSet();
+            _activeTables.clear();
             enhanceAttendanceTables();
         };
         window.addEventListener('ff-theme-changed', _attThemeListener);
+    }
+
+    // Re-evaluate bars & tab dots when credit-hour cache loads or ghost-sync finishes
+    if (!_attCreditListener) {
+        _attCreditListener = () => {
+            if (!isUiEnabled()) return;
+            if (attObserver) attObserver.disconnect();
+            try {
+                _activeTables.forEach((meta, table) => {
+                    if (!table.isConnected) {
+                        _activeTables.delete(table);
+                        return;
+                    }
+                    const latestCr = Math.max(1, detectCreditHours(table));
+                    if (latestCr !== table._ffCreditHours) {
+                        buildBar(table, meta.presenceIdx, meta.durationIdx);
+                    }
+                });
+            } finally {
+                if (attObserver) attObserver.observe(area, { childList: true, subtree: true });
+            }
+        };
+        window.addEventListener('ff-credit-cache-updated', _attCreditListener);
     }
 }
 
 // ── Find & process every attendance table on the visible page ─────────────
 function enhanceAttendanceTables() {
+    const missingCodes = [];
     document.querySelectorAll('table').forEach(table => {
         // Skip if already processed
         if (_processedTables.has(table)) return;
@@ -83,7 +112,17 @@ function enhanceAttendanceTables() {
         const durationIdx = hCells.findIndex(h => h.includes('duration'));
         buildBar(table, presenceIdx, durationIdx);
         _processedTables.add(table);
+        _activeTables.set(table, { presenceIdx, durationIdx });
+
+        const code = extractCourseCode(findCourseHeading(table));
+        if (code && (!window.ffGetCreditHours || window.ffGetCreditHours(code) === null)) {
+            missingCodes.push(code);
+        }
     });
+
+    if (missingCodes.length > 0 && typeof window.ffEnsureCreditHoursForCodes === 'function') {
+        window.ffEnsureCreditHoursForCodes(missingCodes);
+    }
 }
 
 // ─ Universal English + Desi student warning message pools ─
@@ -126,21 +165,36 @@ const DESI_WARNS = {
     ]
 };
 
-function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false) {
-    const rawRemaining = maxAbsents - absents;
-    const remaining = Math.round(rawRemaining * 10) / 10;
+const TIER_COLORS = {
+    drop: { dark: '#f87171', light: '#b91c1c' }, // Deep Velvet Red (Exceeded limit)
+    0:    { dark: '#ef4444', light: '#dc2626' }, // Bright Crimson (0 offs left)
+    1:    { dark: '#f43f5e', light: '#e11d48' }, // Vivid Rose (1 off left)
+    2:    { dark: '#fb923c', light: '#ea580c' }, // Warm Peach / Coral (2 offs left)
+    3:    { dark: '#38bdf8', light: '#0284c7' }  // Sky Blue (3+ offs left)
+};
+
+/**
+ * Computes warning tier, remaining offs, and theme-appropriate color for a subject.
+ */
+function getAttendanceTier(absents, warnAt, maxAbsents, isDark) {
+    const remaining = Math.round((maxAbsents - absents) * 10) / 10;
     let tierKey;
-    if (remaining < 0) {
-        tierKey = 'drop';
-    } else if (remaining <= 0) {
-        tierKey = 0;
-    } else if (remaining <= 1) {
-        tierKey = 1;
-    } else if (remaining <= 2) {
-        tierKey = 2;
-    } else {
-        tierKey = 3;
-    }
+    if (remaining < 0)       tierKey = 'drop';
+    else if (remaining <= 0) tierKey = 0;
+    else if (remaining <= 1) tierKey = 1;
+    else if (remaining <= 2) tierKey = 2;
+    else                     tierKey = 3;
+
+    const danger = absents >= warnAt;
+    const activeColor = danger
+        ? (isDark ? TIER_COLORS[tierKey].dark : TIER_COLORS[tierKey].light)
+        : (isDark ? '#94a3b8' : '#2c3e50');
+
+    return { remaining, tierKey, danger, activeColor };
+}
+
+function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false) {
+    const { remaining, tierKey } = getAttendanceTier(absents, warnAt, maxAbsents, false);
 
     // Return cached message if not forced, same tier, AND absents haven't changed
     if (!forceNew && table._ffCachedWarnKey === tierKey && table._ffCachedAbsents === absents && table._ffCachedWarnMsg) {
@@ -173,6 +227,7 @@ function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false)
 function buildBar(table, presenceIdx, durationIdx) {
     // ─ detect credit hours from nearby heading ─
     const creditHours = Math.max(1, detectCreditHours(table));
+    table._ffCreditHours = creditHours;
     const maxAbsents  = creditHours * 3;   // 1cr→3h, 2cr→6h, 3cr→9h
     const warnAt      = creditHours * 2;   // 1cr→2h, 2cr→4h, 3cr→6h
 
@@ -189,10 +244,11 @@ function buildBar(table, presenceIdx, durationIdx) {
     });
 
     const absents = absentHours; // alias for readability below
-    const danger  = absents >= warnAt;
 
     // ─ detect current theme ─
     const isDark = document.documentElement.classList.contains('ff-dark');
+    const tier   = getAttendanceTier(absents, warnAt, maxAbsents, isDark);
+    const { danger, activeColor } = tier;
 
     // ─ build bar ─
     const bar = document.createElement('div');
@@ -204,27 +260,6 @@ function buildBar(table, presenceIdx, durationIdx) {
         isDark ? 'border:1px solid rgba(255,255,255,0.08)' : 'border:1px solid #c8d6f0',
         'border-radius:5px', 'font-size:0.875rem', 'font-family:inherit'
     ].join(';');
-
-    // ─ Modern Heatmap Tier Color Palette ─
-    const remaining = maxAbsents - absents;
-    let tierKey;
-    if (remaining < 0)       tierKey = 'drop';
-    else if (remaining <= 0) tierKey = 0;
-    else if (remaining <= 1) tierKey = 1;
-    else if (remaining <= 2) tierKey = 2;
-    else                     tierKey = 3;
-
-    const TIER_COLORS = {
-        drop: { dark: '#f87171', light: '#b91c1c' }, // Deep Velvet Red (Exceeded limit)
-        0:    { dark: '#ef4444', light: '#dc2626' }, // Bright Crimson (0 offs left)
-        1:    { dark: '#f43f5e', light: '#e11d48' }, // Vivid Rose (1 off left)
-        2:    { dark: '#fb923c', light: '#ea580c' }, // Warm Peach / Coral (2 offs left)
-        3:    { dark: '#38bdf8', light: '#0284c7' }  // Sky Blue (3+ offs left)
-    };
-
-    const activeColor = danger
-        ? (isDark ? TIER_COLORS[tierKey].dark : TIER_COLORS[tierKey].light)
-        : (isDark ? '#94a3b8' : '#2c3e50');
 
     // Counter pill
     const counter = document.createElement('span');
@@ -262,8 +297,9 @@ function buildBar(table, presenceIdx, durationIdx) {
     }
 
     // Filter button
+    let filtered = Boolean(table._ffAttFiltered);
     const sortBtn = document.createElement('button');
-    sortBtn.textContent = 'Show Absents Only';
+    sortBtn.textContent = filtered ? 'Show All' : 'Show Absents Only';
     sortBtn.style.cssText = [
         'margin-left:auto', 'padding:4px 13px',
         isDark ? 'background:#3b4fd8' : 'background:#2980b9',
@@ -272,7 +308,6 @@ function buildBar(table, presenceIdx, durationIdx) {
         'cursor:pointer', 'font-size:0.8rem', 'font-weight:600'
     ].join(';');
 
-    let filtered = false;
     sortBtn.addEventListener('click', () => {
         const rows = getDataRows(table);
         if (!filtered) {
@@ -288,6 +323,7 @@ function buildBar(table, presenceIdx, durationIdx) {
             sortBtn.textContent = 'Show Absents Only';
             filtered = false;
         }
+        table._ffAttFiltered = filtered;
     });
 
     bar.appendChild(counter);
@@ -298,6 +334,8 @@ function buildBar(table, presenceIdx, durationIdx) {
         table.previousElementSibling.remove();
     }
     table.parentNode.insertBefore(bar, table);
+
+    syncTabWarningDot(table, tier, dataRows.length, isDark);
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -309,25 +347,47 @@ function getDataRows(table) {
     return Array.from(table.querySelectorAll('tr')).slice(1);
 }
 
-function detectCreditHours(table) {
-    // Walk up to find a nearby heading with course code
+function extractCourseCode(text) {
+    const cleaned = String(text || '').replace(/[\s-]+/g, '').trim();
+    const match = cleaned.match(/([A-Z]{2,4}\d{4})/i);
+    return match ? match[1].toUpperCase() : '';
+}
+
+function findCourseHeading(table) {
     let heading = '';
     let node = table.parentElement;
     for (let i = 0; i < 6 && node; i++) {
-        const h = node.querySelector('h2,h3,h4,h5,h6,[class*="title"],[class*="heading"]');
-        if (h) { heading = h.textContent.trim(); break; }
+        const headings = node.querySelectorAll('h2,h3,h4,h5,h6,[class*="title"],[class*="heading"]');
+        for (const h of headings) {
+            const txt = h.textContent.trim();
+            if (/[A-Z]{2,4}[\s-]?\d{4}/i.test(txt)) {
+                heading = txt;
+                break;
+            }
+        }
+        if (heading) break;
+
         let sib = node.previousElementSibling;
         for (let j = 0; j < 4 && sib; j++) {
             const txt = sib.textContent?.trim() || '';
-            if (/[A-Z]{2,4}\d{4}/.test(txt)) { heading = txt; break; }
+            if (/[A-Z]{2,4}[\s-]?\d{4}/i.test(txt)) { heading = txt; break; }
             sib = sib.previousElementSibling;
         }
         if (heading) break;
         node = node.parentElement;
     }
+    if (!heading) {
+        const paneId = table.closest('.tab-pane')?.id || '';
+        if (/[A-Z]{2,4}[\s-]?\d{4}/i.test(paneId)) heading = paneId;
+    }
+    return heading;
+}
+
+function detectCreditHours(table) {
+    const heading = findCourseHeading(table);
 
     // ── Strategy 1: look up exact credit hours from transcript data ──────
-    const courseCode = (heading.match(/([A-Z]{2,4}\d{4})/i) || [])[1];
+    const courseCode = extractCourseCode(heading);
     if (courseCode && typeof window.ffGetCreditHours === 'function') {
         const fromTranscript = window.ffGetCreditHours(courseCode);
         if (fromTranscript !== null && fromTranscript > 0) return fromTranscript;
@@ -335,11 +395,85 @@ function detectCreditHours(table) {
 
     // ── Strategy 2: name-based heuristic (fallback) ──────────────────────
     const text = heading.toLowerCase();
-    const code = (heading.match(/^([A-Z]{2,3})\d{4}/i) || [])[1]?.toUpperCase() || '';
+    const prefix = (courseCode.match(/^([A-Z]{2,4})\d{4}/) || [])[1] || '';
 
-    if (['CL','EL','SL'].includes(code) || text.includes(' lab')) return 1;
-    if (code === 'SS') return 2;
+    if (['CL','EL','SL'].includes(prefix) || text.includes(' lab')) return 1;
+    if (prefix === 'SS') return 2;
     return 3;
+}
+
+function findSubjectTabForTable(table) {
+    const tabLinks = Array.from(document.querySelectorAll(
+        '.nav-tabs a, .nav-tabs .nav-link, .m-tabs-line a, .m-tabs-line .m-tabs__link, [role="tablist"] [role="tab"], [data-toggle="tab"], [data-bs-toggle="tab"]'
+    ));
+    if (tabLinks.length === 0) return null;
+
+    const portlet = table.closest('.m-portlet, .card');
+    const pickPreferred = (matches) => {
+        if (matches.length === 0) return null;
+        if (matches.length === 1 || !portlet) return matches[0];
+        return matches.find(el => portlet.contains(el)) || matches[0];
+    };
+
+    // ── Primary: match Bootstrap/Metronic .tab-pane id to tab target ─────
+    const pane = table.closest('.tab-pane');
+    if (pane && pane.id) {
+        const paneId = pane.id;
+        const paneMatches = tabLinks.filter(link => {
+            const href = link.getAttribute('href') || '';
+            const hashIdx = href.indexOf('#');
+            const hrefId = hashIdx >= 0 ? href.slice(hashIdx + 1) : '';
+            const target = link.getAttribute('data-target') || link.getAttribute('data-bs-target') || '';
+            const targetId = target.startsWith('#') ? target.slice(1) : '';
+            const controls = link.getAttribute('aria-controls') || '';
+            return hrefId === paneId || targetId === paneId || controls === paneId;
+        });
+        const matched = pickPreferred(paneMatches);
+        if (matched) return matched;
+    }
+
+    // ── Fallback: match extracted course code against tab text ───────────
+    const heading = findCourseHeading(table);
+    const courseCode = extractCourseCode(heading) || extractCourseCode(pane?.id || '');
+    if (!courseCode) return null;
+
+    const codeRegex = new RegExp(`(?:^|[^A-Z0-9])${courseCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^A-Z0-9])`, 'i');
+    const textMatches = tabLinks.filter(link => codeRegex.test(link.textContent.trim()));
+    return pickPreferred(textMatches);
+}
+
+/**
+ * Adds or clears a color-coded warning dot in the subject tab without altering tab dimensions.
+ */
+function syncTabWarningDot(table, tier, rowCount, isDark) {
+    const tabLink = findSubjectTabForTable(table);
+    if (!tabLink || tabLink.tagName === 'INPUT') return;
+
+    // Never let a 0-row duplicate/placeholder table erase an active dot on the same tab
+    if (rowCount === 0 && tabLink.querySelector('.ff-att-tab-dot')) return;
+
+    tabLink.querySelectorAll('.ff-att-tab-dot').forEach(el => el.remove());
+
+    if (!tier.danger) {
+        tabLink.classList.remove('ff-att-tab-host');
+        return;
+    }
+
+    tabLink.classList.add('ff-att-tab-host');
+    const dot = document.createElement('span');
+    dot.className = 'ff-att-tab-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.dataset.ffAttTier = String(tier.tierKey);
+    dot.style.setProperty('background-color', tier.activeColor, 'important');
+    if (isDark) {
+        dot.style.setProperty('box-shadow', `0 0 6px ${tier.activeColor}80`, 'important');
+    }
+    tabLink.appendChild(dot);
+}
+
+function clearTabWarningDots() {
+    document.querySelectorAll('.ff-att-tab-dot').forEach(el => el.remove());
+    document.querySelectorAll('.ff-att-tab-host').forEach(el => el.classList.remove('ff-att-tab-host'));
 }
 
 // ── Cleanup (called by ff-observer tearDown) ───────────────────────────────
@@ -349,6 +483,10 @@ function tearDownAttendance() {
         window.removeEventListener('ff-theme-changed', _attThemeListener);
         _attThemeListener = null;
     }
+    if (_attCreditListener) {
+        window.removeEventListener('ff-credit-cache-updated', _attCreditListener);
+        _attCreditListener = null;
+    }
     _lastAttIsDark = null;
     clearTimeout(attTimer);
     const bars = document.querySelectorAll('.ff-att-bar');
@@ -357,8 +495,11 @@ function tearDownAttendance() {
             if (row.style.display === 'none') row.style.display = '';
         });
     }
+    _activeTables.forEach((_, tbl) => { tbl._ffAttFiltered = false; });
     bars.forEach(el => el.remove());
+    clearTabWarningDots();
     _processedTables = new WeakSet();
+    _activeTables.clear();
 }
 
     window.ffRunAttendance      = runAttendance;

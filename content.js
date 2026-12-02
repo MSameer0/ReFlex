@@ -760,25 +760,219 @@ function hideNative() {
     });
 }
 
-// Credit-hour cache for attendance fallback
+// Credit-hour cache for attendance & GPA planner
 const _crCache = {};
-window.ffGetCreditHours = (code) => _crCache[code] ?? null;
+let _crCacheLoaded = false;
+let _crCacheLoadPromise = null;
+let _ghostTranscriptPromise = null;
+const _ghostFetchedUrls = new Set();
+
+function normalizeCourseCode(raw) {
+    const cleaned = String(raw || '').replace(/[\s-]+/g, '').trim().toUpperCase();
+    const m = cleaned.match(/([A-Z]{2,4}\d{4})/);
+    return m ? m[1] : '';
+}
+
+window.ffGetCreditHours = (code) => {
+    const key = normalizeCourseCode(code);
+    return key && _crCache[key] !== undefined ? _crCache[key] : null;
+};
+
+function dispatchCreditCacheUpdated() {
+    try {
+        window.dispatchEvent(new CustomEvent('ff-credit-cache-updated'));
+    } catch (e) {}
+}
+
+function persistCreditAndNcCaches() {
+    try {
+        chrome.storage.local.set({ ff_credit_cache: _crCache, ff_nc_cache: _ncCache });
+    } catch (e) {}
+}
+
+function applyCourseCreditEntry(c) {
+    if (!c) return false;
+    const upperCode = normalizeCourseCode(c.code || c.name || c.courseName);
+    if (!upperCode) return false;
+
+    const cr = parseFloat(c.crhrs);
+    const grade = (c.grade || '').trim().toUpperCase();
+    const isNC = isNonCreditCourse({ ...c, code: upperCode });
+
+    if (isNC) {
+        _crCache[upperCode] = (!isNaN(cr) && cr > 0) ? cr : 0;
+        _ncCache[upperCode] = true;
+        return true;
+    }
+    if (!isNaN(cr) && cr > 0 && cr <= 12 && grade !== 'NC' && grade !== 'S' && grade !== 'U') {
+        _crCache[upperCode] = cr;
+        _ncCache[upperCode] = false;
+        return true;
+    }
+    return false;
+}
+
+function extractCreditHoursFromDoc(doc) {
+    if (!doc) return 0;
+    let updatedCount = 0;
+    const tables = doc.querySelectorAll('table');
+    tables.forEach(table => {
+        const rows = Array.from(table.querySelectorAll('tr'));
+        let headerRowIdx = -1;
+        let hCells = [];
+        let codeIdx = -1;
+        let crIdx = -1;
+
+        for (let i = 0; i < Math.min(rows.length, 5); i++) {
+            const cells = Array.from(rows[i].querySelectorAll('th, td'))
+                .map(cell => cell.textContent.replace(/\s+/g, ' ').trim().toLowerCase());
+            const cIdx = cells.findIndex(h => h === 'code' || h === 'course code');
+            const hCrIdx = cells.findIndex(h =>
+                h === 'crdhrs' || h === 'credit hours' || h === 'credits' ||
+                h.includes('cr.') || h.includes('crd') || h.includes('credit') || /\bcr\b/.test(h)
+            );
+            if (cIdx !== -1 && hCrIdx !== -1) {
+                headerRowIdx = i;
+                hCells = cells;
+                codeIdx = cIdx;
+                crIdx = hCrIdx;
+                break;
+            }
+        }
+        if (headerRowIdx === -1) return;
+
+        const exactNameIdx = hCells.findIndex(h => h === 'course name' || h === 'course title' || h === 'course');
+        const nameIdx = exactNameIdx !== -1 ? exactNameIdx : hCells.findIndex((h, idx) => idx !== codeIdx && h.includes('course'));
+        const gradeIdx = hCells.indexOf('grade');
+        const typeIdx = hCells.findIndex(h => h === 'type' || h.includes('type'));
+        const remarksIdx = hCells.findIndex(h => h === 'remarks' || h.includes('remark'));
+
+        const readCell = (tds, idx) => (idx >= 0 && tds[idx])
+            ? tds[idx].textContent.replace(/\s+/g, ' ').trim()
+            : '';
+
+        for (let i = headerRowIdx + 1; i < rows.length; i++) {
+            const tds = rows[i].querySelectorAll('td');
+            if (tds.length <= Math.max(codeIdx, crIdx)) continue;
+            const code = readCell(tds, codeIdx);
+            const crhrs = readCell(tds, crIdx);
+            if (!code || !crhrs) continue;
+
+            const ok = applyCourseCreditEntry({
+                code,
+                name: readCell(tds, nameIdx),
+                grade: readCell(tds, gradeIdx),
+                crhrs,
+                type: readCell(tds, typeIdx),
+                remarks: readCell(tds, remarksIdx)
+            });
+            if (ok) updatedCount++;
+        }
+    });
+    return updatedCount;
+}
+
+function findPortalMenuUrl(matcher) {
+    let found = '';
+    document.querySelectorAll('.m-menu__item a').forEach(a => {
+        if (found) return;
+        const rawHref = a.getAttribute('href');
+        if (!rawHref || rawHref === '#' || rawHref.startsWith('javascript:')) return;
+        if (!a.href || !a.href.startsWith('https://flexstudent.nu.edu.pk/')) return;
+        const r = normalizeFlexRoute(a.href);
+        if (matcher(r)) found = a.href;
+    });
+    return found;
+}
+
+async function fetchAndExtractCreditHours(url) {
+    if (!url || _ghostFetchedUrls.has(url)) return 0;
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return 0;
+    if (isLoginOrLoggedOutPage()) return 0;
+    _ghostFetchedUrls.add(url);
+
+    try {
+        const res = await fetch(url, { credentials: 'same-origin' });
+        if (!res.ok) return 0;
+        const finalUrl = (res.url || '').toLowerCase();
+        if (finalUrl.includes('/login') || finalUrl.includes('/cdn-cgi/')) return 0;
+        const html = await res.text();
+        if (!html || /\/cdn-cgi\/challenge-platform\/|id=["']challenge-form["']|class=["'][^"']*m-login|type=["']password["']/i.test(html)) {
+            return 0;
+        }
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        return extractCreditHoursFromDoc(doc);
+    } catch (e) {
+        return 0;
+    }
+}
 
 function loadCreditAndNcCaches() {
-    try {
-        chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_marks_url'], (res) => {
-            if (res && res.ff_credit_cache) {
-                Object.assign(_crCache, res.ff_credit_cache);
-            }
-            if (res && res.ff_nc_cache) {
-                Object.assign(_ncCache, res.ff_nc_cache);
-            }
-            if (res && typeof res.ff_marks_url === 'string' && res.ff_marks_url.startsWith('https://flexstudent.nu.edu.pk/')) {
-                _cachedMarksUrl = res.ff_marks_url;
-            }
-        });
-    } catch(e) {}
+    if (_crCacheLoadPromise) return _crCacheLoadPromise;
+    _crCacheLoadPromise = new Promise((resolve) => {
+        try {
+            chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_marks_url'], (res) => {
+                if (res && res.ff_credit_cache) {
+                    Object.entries(res.ff_credit_cache).forEach(([k, v]) => {
+                        const norm = normalizeCourseCode(k) || k.toUpperCase();
+                        if (_crCache[norm] === undefined) _crCache[norm] = v;
+                    });
+                }
+                if (res && res.ff_nc_cache) {
+                    Object.entries(res.ff_nc_cache).forEach(([k, v]) => {
+                        const norm = normalizeCourseCode(k) || k.toUpperCase();
+                        if (_ncCache[norm] === undefined) _ncCache[norm] = v;
+                    });
+                }
+                if (res && typeof res.ff_marks_url === 'string' && res.ff_marks_url.startsWith('https://flexstudent.nu.edu.pk/')) {
+                    _cachedMarksUrl = res.ff_marks_url;
+                }
+                _crCacheLoaded = true;
+                dispatchCreditCacheUpdated();
+                resolve();
+            });
+        } catch (e) {
+            _crCacheLoaded = true;
+            resolve();
+        }
+    });
+    return _crCacheLoadPromise;
 }
+
+window.ffEnsureCreditHoursForCodes = async function(codes = []) {
+    await loadCreditAndNcCaches();
+
+    const normalized = (Array.isArray(codes) ? codes : [])
+        .map(normalizeCourseCode)
+        .filter(Boolean);
+    const hasMissing = normalized.length > 0
+        ? normalized.some(c => _crCache[c] === undefined)
+        : Object.keys(_crCache).length === 0;
+
+    if (!hasMissing) return false;
+
+    if (_ghostTranscriptPromise) {
+        return await _ghostTranscriptPromise;
+    }
+
+    _ghostTranscriptPromise = (async () => {
+        const transcriptUrl = findPortalMenuUrl(r => r === 'student/transcript' || r === 'transcript')
+            || `${location.origin}/Student/Transcript`;
+        const added = await fetchAndExtractCreditHours(transcriptUrl);
+
+        if (added > 0) {
+            persistCreditAndNcCaches();
+            dispatchCreditCacheUpdated();
+        }
+        return added > 0;
+    })();
+
+    try {
+        return await _ghostTranscriptPromise;
+    } finally {
+        _ghostTranscriptPromise = null;
+    }
+};
 
 window.ffTearDownMarks = function() {
     if (_outsideClickHandler) {
@@ -1692,25 +1886,20 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         }
     });
 
-    // Expose credit-hour lookup for attendance module
+    // Record explicit non-credit courses from Marks and background-sync missing credit hours from Transcript
+    const marksCodes = [];
     marksData.forEach(course => {
-        const codeMatch = course.courseName.match(/^([A-Z]{2,4}\d{4})/i);
-        if (codeMatch) {
-            const upperCode = codeMatch[1].toUpperCase();
-            if (_crCache[upperCode] !== undefined) return; // Keep authoritative transcript data
-
-            if (isNonCreditCourse({ code: upperCode, courseName: course.courseName })) {
-                _crCache[upperCode] = 0;
-                _ncCache[upperCode] = true;
-            } else {
-                let hrs = 3;
-                const lower = course.courseName.toLowerCase();
-                if (lower.includes(' lab') || /^(cl|el|sl)\d/i.test(course.courseName)) hrs = 1;
-                else if (/^ss\d/i.test(course.courseName)) hrs = 2;
-                _crCache[upperCode] = hrs;
-            }
+        const upperCode = normalizeCourseCode(course.courseName);
+        if (!upperCode) return;
+        marksCodes.push(upperCode);
+        if (_crCache[upperCode] === undefined && isNonCreditCourse({ code: upperCode, courseName: course.courseName })) {
+            _crCache[upperCode] = 0;
+            _ncCache[upperCode] = true;
         }
     });
+    if (marksCodes.length > 0 && typeof window.ffEnsureCreditHoursForCodes === 'function') {
+        window.ffEnsureCreditHoursForCodes(marksCodes);
+    }
 
     // ── TRIGGER FIRST-TIME OR PENDING REPLAY TUTORIAL ──
     try {
@@ -2133,17 +2322,7 @@ function renderTranscriptDashboard(semesters) {
             const isWithdrawn = grade === 'W';
 
             // Cache credit hours and register non-credit courses
-            const codeMatch = c.code.match(/^([A-Z]{2,4}\d{4})/i);
-            if (codeMatch) {
-                const upperCode = codeMatch[1].toUpperCase();
-                if (isNC) {
-                    _crCache[upperCode] = cr > 0 ? cr : 0;
-                    _ncCache[upperCode] = true;
-                } else if (cr > 0 && grade !== 'NC' && grade !== 'S' && grade !== 'U') {
-                    _crCache[upperCode] = cr;
-                    _ncCache[upperCode] = false;
-                }
-            }
+            applyCourseCreditEntry(c);
 
             // Academic Attempted Credit Hours (all enrolled credit-bearing courses, excluding non-credit & withdrawn)
             if (cr > 0 && !isNC && !isWithdrawn) {
@@ -2181,10 +2360,9 @@ function renderTranscriptDashboard(semesters) {
         sem.cumEarnedCrHrs = (sem.portalCrErnd !== null && sem.portalCrErnd !== undefined) ? sem.portalCrErnd : runningCalcEarned;
     });
 
-    // Persist credit-hour cache to storage for GPA Planner
-    try {
-        chrome.storage.local.set({ ff_credit_cache: _crCache, ff_nc_cache: _ncCache });
-    } catch(e) {}
+    // Persist credit-hour cache to storage for Attendance & GPA Planner
+    persistCreditAndNcCaches();
+    dispatchCreditCacheUpdated();
 
     // Create Semester Tabs
     const tabsRow = document.createElement('div');
@@ -2730,40 +2908,64 @@ window.ffToggleGpaPlanner = function(marksData) {
     
     // Read async data
     chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
-        _gpaCreditCache = res.ff_credit_cache || {};
-        _gpaNcCache = res.ff_nc_cache || {};
+        _gpaCreditCache = { ...(res.ff_credit_cache || {}), ..._crCache };
+        _gpaNcCache = { ...(res.ff_nc_cache || {}), ..._ncCache };
         _gpaSelections = res.ff_gpa_planner_selections || {};
         _gpaUnlocked = res.ff_gpa_planner_unlocked || {};
-        
-        // Clean ghost data (selections for courses not in marksData)
+
         const currentCodes = new Set();
         marksData.forEach(c => {
-            const m = c.courseName.match(/^([A-Z]{2,4}\d{4})/i);
-            if (m) currentCodes.add(m[1].toUpperCase());
+            const norm = normalizeCourseCode(c.courseName);
+            if (norm) currentCodes.add(norm);
         });
-        Object.keys(_gpaSelections).forEach(k => {
-            if (!currentCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) delete _gpaSelections[k];
-        });
-        Object.keys(_gpaUnlocked).forEach(k => {
-            if (!currentCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) delete _gpaUnlocked[k];
-        });
-        debounceSaveSelections();
 
-        renderGpaPlannerUI(marksData, sidebar);
-        
+        const cleanSelections = () => {
+            Object.keys(_gpaSelections).forEach(k => {
+                if (!currentCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) delete _gpaSelections[k];
+            });
+            Object.keys(_gpaUnlocked).forEach(k => {
+                if (!currentCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) delete _gpaUnlocked[k];
+            });
+            debounceSaveSelections();
+        };
+        cleanSelections();
+
+        const currentCodesArr = Array.from(currentCodes);
+        const needsSync = currentCodesArr.length > 0 && (
+            Object.keys(_gpaCreditCache).length === 0 ||
+            currentCodesArr.some(code => _gpaCreditCache[code] === undefined)
+        );
+        const showSyncState = needsSync && Object.keys(_gpaCreditCache).length === 0;
+
+        renderGpaPlannerUI(marksData, sidebar, { isSyncing: showSyncState });
+
         // Slide in
         setTimeout(() => {
             sidebar.style.transform = 'translateX(0)';
             _gpaSidebarOpen = true;
         }, 10);
+
+        if (needsSync && typeof window.ffEnsureCreditHoursForCodes === 'function') {
+            window.ffEnsureCreditHoursForCodes(currentCodesArr).then(() => {
+                if (!sidebar.isConnected) return;
+                _gpaCreditCache = { ..._gpaCreditCache, ..._crCache };
+                _gpaNcCache = { ..._gpaNcCache, ..._ncCache };
+                cleanSelections();
+                renderGpaPlannerUI(marksData, sidebar, { isSyncing: false });
+            });
+        }
     });
 };
 
-function renderGpaPlannerUI(marksData, sidebar) {
+function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     const gpaList = sidebar.querySelector('.ff-gpa-list');
     const savedScrollTop = gpaList ? gpaList.scrollTop : sidebar.scrollTop;
 
     if (Object.keys(_gpaCreditCache).length === 0) {
+        const emptyTitle = opts.isSyncing ? 'Syncing credit hours...' : 'Credit-hour data unavailable.';
+        const emptyDesc = opts.isSyncing
+            ? 'Fetching your course credit hours from <b>Transcript</b> in the background.'
+            : 'Visit the <b>Transcript</b> page once (or wait until courses appear on your Transcript) to load credit hours and enable the GPA Planner.';
         sidebar.innerHTML = `
             <div class="ff-gpa-header">
                 <h3>GPA Planner</h3>
@@ -2771,8 +2973,8 @@ function renderGpaPlannerUI(marksData, sidebar) {
             </div>
             <div class="ff-gpa-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                <p style="font-weight: 600; margin-top: 16px;">Credit-hour data unavailable.</p>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">Visit the <b>Transcript</b> page once to load credit hours and enable the GPA Planner.</p>
+                <p style="font-weight: 600; margin-top: 16px;">${emptyTitle}</p>
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">${emptyDesc}</p>
             </div>
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');

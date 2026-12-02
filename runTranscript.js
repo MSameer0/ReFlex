@@ -12,7 +12,7 @@
         let hCells = [];
         for (let i = 0; i < rows.length; i++) {
             const cells = Array.from(rows[i].querySelectorAll('th, td')).map(c => c.textContent.trim().toLowerCase());
-            if (cells.includes('code') && (cells.includes('course name') || cells.includes('course'))) {
+            if (cells.some(c => c === 'code' || c === 'course code') && (cells.includes('course name') || cells.includes('course'))) {
                 headerRowIdx = i;
                 hCells = cells;
                 break;
@@ -82,16 +82,18 @@
         
         for (let i = headerRowIdx + 1; i < rows.length; i++) {
             const cells = rows[i].querySelectorAll('td');
-            if (cells.length < 5) continue;
+            if (cells.length < 3) continue;
 
             const getCell = (name) => {
-                let idx = hCells.indexOf(name);
+                let idx = name === 'code'
+                    ? hCells.findIndex(h => h === 'code' || h === 'course code')
+                    : hCells.indexOf(name);
                 if (idx === -1) {
                     // Fallbacks if exactly "course name", "crdhrs", "type", or "remarks" aren't found
                     if (name === 'course name') {
                         idx = hCells.findIndex(h => h.includes('course'));
                     } else if (name === 'crdhrs') {
-                        idx = hCells.findIndex(h => h.includes('cr'));
+                        idx = hCells.findIndex(h => h.includes('cr.') || h.includes('crd') || h.includes('credit') || /\bcr\b/.test(h));
                     } else if (name === 'type') {
                         idx = hCells.findIndex(h => h.includes('type'));
                     } else if (name === 'remarks') {
