@@ -33,10 +33,8 @@
             const style = document.createElement('style');
             style.id = 'ff-letter-fonts';
             style.textContent = [
-                `@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('${chrome.runtime.getURL('fonts/PlaypenSans-Regular.woff2')}') format('woff2'); }`,
-                `@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url('${chrome.runtime.getURL('fonts/PlaypenSans-SemiBold.woff2')}') format('woff2'); }`,
-                `@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 600; font-display: swap; src: url('${chrome.runtime.getURL('fonts/Fredoka-SemiBold.woff2')}') format('woff2'); }`,
-                `@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 700; font-display: swap; src: url('${chrome.runtime.getURL('fonts/Fredoka-Bold.woff2')}') format('woff2'); }`
+                `@font-face { font-family: 'Playpen Sans'; font-style: normal; font-weight: 400 600; font-display: swap; src: url('${chrome.runtime.getURL('fonts/PlaypenSans-Variable.woff2')}') format('woff2'); }`,
+                `@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 600 700; font-display: swap; src: url('${chrome.runtime.getURL('fonts/Fredoka-Variable.woff2')}') format('woff2'); }`
             ].join('\n');
             const target = document.head || document.documentElement || document.body;
             if (target) target.appendChild(style);
@@ -641,7 +639,6 @@
 
     function attachTranscriptLetter(mainCard, sem) {
         const token = ++_renderToken;
-        ensureLetterFontsInjected();
         clearFlyArtifacts();
         clearCardLetterDecorations(mainCard);
 
