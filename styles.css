@@ -2249,6 +2249,21 @@ html.ff-dark .ff-grand-total-card {
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
 }
 
+.ff-unlock-btn {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    user-select: none;
+    opacity: 0.4;
+    transition: opacity 0.2s;
+}
+.ff-unlock-btn.ff-unlocked {
+    opacity: 0.6;
+}
+.ff-unlock-btn:hover {
+    opacity: 1;
+}
+
 /* ── GPA Planner Sidebar Dark Mode ──────────────────────── */
 html.ff-dark .ff-gpa-sidebar {
     background: #0D182B !important;
