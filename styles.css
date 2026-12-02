@@ -3157,7 +3157,7 @@ html.ff-dark .ff-note-btn-gotit:hover {
 }
 
 /* ── Modern Web Accessibility & Platform Polish ─────────────────────────── */
-html.ff-enabled {
+html.ff-enabled:not(.ff-dark) {
     accent-color: #2563EB;
 }
 
