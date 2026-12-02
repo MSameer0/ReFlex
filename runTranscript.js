@@ -29,7 +29,7 @@
         for (let i = 0; i < headerRowIdx; i++) {
             const text = rows[i].textContent || '';
             const m = text.match(semPattern);
-            if (m) { semName = m[0]; break; }
+            if (m) { semName = m[0].replace(/\s+/g, ' ').trim(); break; }
             else {
                 const cleaned = text.split(/Cr\.?\s*Att/i)[0].trim().split('\n')[0].trim();
                 if (cleaned && cleaned.length > 3 && cleaned.length < 30) {
@@ -46,7 +46,7 @@
                 while (sibling && !semName) {
                     const text = sibling.textContent || '';
                     const m = text.match(semPattern);
-                    if (m) { semName = m[0]; break; }
+                    if (m) { semName = m[0].replace(/\s+/g, ' ').trim(); break; }
                     if (sibling.tagName === 'TABLE' || sibling.querySelector('table')) break;
                     sibling = sibling.previousElementSibling;
                 }

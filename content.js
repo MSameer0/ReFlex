@@ -2244,7 +2244,7 @@ async function triggerTranscriptPrint(sems) {
             alert("ReFlex was updated in the background. Please refresh the page and try again.");
             return;
         }
-        console.error("jsPDF generation failed:", e);
+        console.error("PDF generation failed:", e);
         alert("PDF generation failed. Check the console for details.");
     } finally {
         _pdfGenerating = false;

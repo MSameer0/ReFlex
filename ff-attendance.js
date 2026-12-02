@@ -66,9 +66,9 @@ function runAttendance() {
                 if (row.style.display === 'none') row.style.display = '';
             });
             _activeTables.forEach((_, tbl) => {
-        tbl._ffAttFiltered = false;
-        delete tbl._ffCourseHeading;
-    });
+                tbl._ffAttFiltered = false;
+                delete tbl._ffCourseHeading;
+            });
             // Clear processed cache so bars are rebuilt with new theme colours
             _processedTables = new WeakSet();
             _activeTables.clear();
@@ -83,7 +83,7 @@ function runAttendance() {
             if (!isUiEnabled()) return;
             if (attObserver) attObserver.disconnect();
             try {
-                const tabLinks = getSubjectTabLinks();
+                let tabLinks = null;
                 _activeTables.forEach((meta, table) => {
                     if (!table.isConnected) {
                         _activeTables.delete(table);
@@ -91,6 +91,7 @@ function runAttendance() {
                     }
                     const latestCr = Math.max(1, detectCreditHours(table));
                     if (latestCr !== table._ffCreditHours) {
+                        if (!tabLinks) tabLinks = getSubjectTabLinks();
                         buildBar(table, meta.presenceIdx, meta.durationIdx, tabLinks);
                     }
                 });

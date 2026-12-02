@@ -27,8 +27,8 @@
             .replace(/[\u2013\u2014]/g, '-')
             .replace(/[\u2018\u2019]/g, "'")
             .replace(/[\u201C\u201D]/g, '"')
-            .replace(/\u00A0/g, ' ')
-            .replace(/[^\x20-\xFF\r\n]/g, '?');
+            .replace(/[\t\u00A0]/g, ' ')
+            .replace(/[^\x20-\x7E\xA0-\xFF\r\n]/g, '?');
     }
 
     function escapePdfString(str) {
@@ -155,7 +155,7 @@
         }
 
         text(str, x, y, { fontSize = 10, bold = false, rgb = [0, 0, 0], align = 'left' } = {}) {
-            const clean = sanitizeWinAnsi(str);
+            const clean = sanitizeWinAnsi(str).replace(/[\r\n]+/g, ' ');
             let drawX = x;
             if (align === 'center') {
                 drawX = x - measureText(clean, fontSize, bold) / 2;
