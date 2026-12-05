@@ -1546,6 +1546,19 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         });
     }
 
+    // ─ Inline Updates Anchor & Popover ────────────────────────────────
+    const updatesAnchor = document.createElement('div');
+    updatesAnchor.className = 'ff-updates-anchor';
+
+    const updatesBtn = document.createElement('button');
+    updatesBtn.type = 'button';
+    updatesBtn.id = 'ff-updates-trigger-btn';
+    updatesBtn.className = 'ff-header-action-btn ff-updates-trigger-btn';
+    updatesBtn.setAttribute('aria-expanded', options.drawerOpen ? 'true' : 'false');
+    updatesBtn.setAttribute('aria-haspopup', 'true');
+    updatesBtn.title = 'Recent Marks Updates';
+    updatesBtn.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg><span>Updates</span><span class="ff-updates-count-badge${recentUpdates.length === 0 ? ' is-zero' : ''}">${recentUpdates.length}</span>`;
+
     const drawer = document.createElement('div');
     drawer.className = 'ff-updates-drawer';
     
@@ -1597,28 +1610,20 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         `;
     }
 
-    const tabText = recentUpdates.length > 0 
-        ? `${recentUpdates.length} Update${recentUpdates.length > 1 ? 's' : ''}`
-        : 'No Updates';
-
     drawer.innerHTML = `
         <div class="ff-updates-drawer-content">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <h4 style="margin: 0;">🔔 Recent Updates</h4>
+                <h4 style="margin: 0;"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg> Recent Updates</h4>
                 ${recentUpdates.length > 0 ? `<button type="button" id="ff-mark-all-read">Mark All ✓</button>` : ''}
             </div>
             <div class="ff-updates-list">
                 ${updatesHtml}
             </div>
         </div>
-        <div class="ff-updates-pull-tab">
-            <span class="ff-pull-tab-icon">🔔</span>
-            <span class="ff-pull-tab-text">${tabText}</span>
-            <span class="ff-pull-tab-arrow">▼</span>
-        </div>
     `;
 
-    root.appendChild(drawer);
+    updatesAnchor.appendChild(updatesBtn);
+    updatesAnchor.appendChild(drawer);
 
     // ─ Mark As Read Listeners ──────────────────────────────────────────
     const markAllBtn = drawer.querySelector('#ff-mark-all-read');
@@ -1646,7 +1651,11 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     <span>No new updates. All your grades are up-to-date!</span>
                 </div>
             `;
-            drawer.querySelector('.ff-pull-tab-text').textContent = 'No Updates';
+            const badgeEl = updatesBtn.querySelector('.ff-updates-count-badge');
+            if (badgeEl) {
+                badgeEl.textContent = '0';
+                badgeEl.classList.add('is-zero');
+            }
             markAllBtn.remove(); // hide the Mark All button
         });
     }
@@ -1676,6 +1685,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             const list = drawer.querySelector('.ff-updates-list');
             const remainingRows = list.querySelectorAll('.ff-updates-drawer-row').length;
             
+            const badgeEl = updatesBtn.querySelector('.ff-updates-count-badge');
             if (remainingRows === 0) {
                 list.innerHTML = `
                     <div class="ff-updates-empty">
@@ -1683,28 +1693,36 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         <span>No new updates. All your grades are up-to-date!</span>
                     </div>
                 `;
-                drawer.querySelector('.ff-pull-tab-text').textContent = 'No Updates';
+                if (badgeEl) {
+                    badgeEl.textContent = '0';
+                    badgeEl.classList.add('is-zero');
+                }
                 if (markAllBtn) markAllBtn.remove();
-            } else {
-                drawer.querySelector('.ff-pull-tab-text').textContent = remainingRows + (remainingRows > 1 ? ' Updates' : ' Update');
+            } else if (badgeEl) {
+                badgeEl.textContent = String(remainingRows);
+                badgeEl.classList.remove('is-zero');
             }
         });
     });
 
-    // Toggle drawer open/close
-    const pullTab = drawer.querySelector('.ff-updates-pull-tab');
-    pullTab.addEventListener('click', (e) => {
+    // Toggle updates popover open/close
+    const syncUpdatesOpen = (isOpen) => {
+        drawer.classList.toggle('open', isOpen);
+        updatesBtn.classList.toggle('open', isOpen);
+        updatesBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    };
+    updatesBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        drawer.classList.toggle('open');
+        syncUpdatesOpen(!drawer.classList.contains('open'));
     });
     
     // Restore preserved state
-    if (options.drawerOpen) drawer.classList.add('open');
+    if (options.drawerOpen) syncUpdatesOpen(true);
 
     // Click outside closes drawer
     _outsideClickHandler = (e) => {
-        if (!drawer.contains(e.target) && drawer.classList.contains('open')) {
-            drawer.classList.remove('open');
+        if (!updatesAnchor.contains(e.target) && drawer.classList.contains('open')) {
+            syncUpdatesOpen(false);
         }
     };
     document.addEventListener('click', _outsideClickHandler);
@@ -1729,7 +1747,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         if (typeof window.$ !== 'undefined') window.$(nativeSelect).trigger('change');
                         else form.submit();
                         
-                        drawer.classList.remove('open');
+                        syncUpdatesOpen(false);
                         return; // Let the page reload
                     }
                 }
@@ -1756,7 +1774,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 }
 
                 // 3. Close drawer
-                drawer.classList.remove('open');
+                syncUpdatesOpen(false);
             });
         });
     }
@@ -1765,10 +1783,14 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     const header = document.createElement('div');
     header.className = 'ff-header';
     
+    const headerBar = document.createElement('div');
+    headerBar.className = 'ff-header-bar';
+
     const titleWrapper = document.createElement('div');
-    titleWrapper.style.display = 'flex';
-    titleWrapper.style.alignItems = 'center';
-    titleWrapper.style.gap = '20px';
+    titleWrapper.className = 'ff-header-left';
+
+    const actionsWrapper = document.createElement('div');
+    actionsWrapper.className = 'ff-header-actions';
     
     const title = document.createElement('h2');
     title.innerHTML = `Marks`;
@@ -1881,9 +1903,12 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         if (window.ffToggleGpaPlanner) window.ffToggleGpaPlanner(marksData);
     });
 
-    titleWrapper.appendChild(syncBtn);
-    titleWrapper.appendChild(gpaBtn);
-    header.appendChild(titleWrapper);
+    actionsWrapper.appendChild(syncBtn);
+    actionsWrapper.appendChild(gpaBtn);
+    actionsWrapper.appendChild(updatesAnchor);
+    headerBar.appendChild(titleWrapper);
+    headerBar.appendChild(actionsWrapper);
+    header.appendChild(headerBar);
     
     root.appendChild(header);
 
@@ -2221,14 +2246,14 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     : `Contributes ${item.weight}% to final grade`;
 
                 row.innerHTML = `
-                    <span class="ff-item-label" style="display: flex; align-items: center; flex: 1; min-width: 120px;">
+                    <span class="ff-item-label ff-item-label-cell">
                         ${isItemBelow ? '<i class="ff-warn-icon">!</i>' : ''}
                         ${badge}${esc(itemName)}
                     </span>
-                    <span class="ff-item-weightage" title="${esc(wtTitle)}" style="flex: 0 0 35px; text-align: center;">${esc(String(item.weight))}%</span>
-                    <span class="ff-item-val" style="flex: 0 0 65px; text-align: right;">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
-                    <span class="ff-item-avg" style="flex: 0 0 55px; text-align: right;">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
-                    <span style="flex: 0 0 100px; text-align: right;">${minMaxHtml}</span>
+                    <span class="ff-item-weightage ff-item-weightage-cell" title="${esc(wtTitle)}">${esc(String(item.weight))}%</span>
+                    <span class="ff-item-val ff-item-val-cell">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
+                    <span class="ff-item-avg ff-item-avg-cell">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
+                    <span class="ff-item-minmax-cell">${minMaxHtml}</span>
                 `;
                 itemsTable.appendChild(row);
             });
@@ -2864,15 +2889,14 @@ window.ffRunTutorial = function() {
 
     const steps = [];
     
-    // Step 1: Updates Drawer
-    const updatesDrawer = document.querySelector('.ff-updates-drawer');
-    if (updatesDrawer) {
+    // Step 1: Updates Popover
+    const updatesTrigger = document.getElementById('ff-updates-trigger-btn') || document.querySelector('.ff-updates-drawer');
+    if (updatesTrigger) {
         steps.push({
-            el: updatesDrawer,
+            el: updatesTrigger,
             title: 'Smart Notifications',
-            text: 'This dropdown tracks all your newly uploaded marks. You never have to click through courses to find what was just graded—it will be highlighted right here!',
-            pos: 'bottom',
-            offsetY: 35
+            text: 'Click here to inspect all newly uploaded marks. You never have to click through courses to find what was just graded—every change is listed right here!',
+            pos: 'bottom'
         });
     }
 
