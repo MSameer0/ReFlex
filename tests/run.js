@@ -56,6 +56,22 @@ suite('Build', 'manifest.json & ff-letter-messages.json are valid and assets exi
     assert.ok(Array.isArray(letterData.TIERS) && letterData.TIERS.length > 0, 'TIERS must be non-empty');
 });
 
+suite('Build', 'styles.css @font-face URLs use extension prefix and files exist', () => {
+    const css = readRootFile('styles.css');
+    const blocks = css.match(/@font-face\s*\{[^}]*\}/g) || [];
+    assert.ok(blocks.length >= 6, `expected at least 6 @font-face blocks, found ${blocks.length}`);
+    for (const block of blocks) {
+        const urls = [...block.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map(m => m[1]);
+        assert.ok(urls.length > 0, '@font-face block missing url()');
+        for (const u of urls) {
+            const prefix = 'chrome-extension://__MSG_@@extension_id__/';
+            assert.ok(u.startsWith(prefix), `@font-face URL must use extension prefix, got: ${u}`);
+            const rel = u.slice(prefix.length);
+            assert.ok(fs.existsSync(path.join(ROOT, rel)), `missing font asset referenced by styles.css: ${rel}`);
+        }
+    }
+});
+
 // ── 2. Marks & Weightage Reconciliation Tests ────────────────────────────
 const contentJs = readRootFile('content.js');
 
