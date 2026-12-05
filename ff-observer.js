@@ -111,6 +111,10 @@ function checkTablesReady(url) {
         const hasEmptyAlert = document.querySelector('.m-alert--outline.alert-danger');
         if (hasEmptyAlert && hasEmptyAlert.textContent.includes('No Record Found')) return true;
     }
+    if (url.includes('attendance')) {
+        const hasEmptyAlert = document.querySelector('.m-alert--outline.alert-danger');
+        if (hasEmptyAlert && hasEmptyAlert.textContent.includes('No Record Found')) return true;
+    }
     const tables = document.querySelectorAll('table');
     if (tables.length === 0) return false;
 

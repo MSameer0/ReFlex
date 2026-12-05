@@ -4169,6 +4169,14 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
     transform: translateY(0) scale(1);
     pointer-events: auto;
 }
+.ff-att-sem-wrapper .ff-semester-dropdown {
+    left: 50%;
+    transform: translate(-50%, -4px) scale(0.97);
+    transform-origin: top center;
+}
+.ff-att-sem-wrapper .ff-semester-dropdown.open {
+    transform: translate(-50%, 0) scale(1);
+}
 
 /* Sleek scrollbar for dropdown */
 .ff-semester-dropdown {
@@ -4205,9 +4213,9 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
     text-align: left;
     background: transparent;
     border: none;
-    font-family: inherit;
+    font-family: 'Inter', -apple-system, sans-serif;
     padding: 9px 12px;
-    font-size: 0.85rem;
+    font-size: var(--ff-text-sm, 13px);
     font-weight: 500;
     color: var(--text-color, #475569);
     cursor: pointer;

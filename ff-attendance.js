@@ -7,6 +7,8 @@
     let attObserver = null;
     let _attThemeListener = null;
     let _attCreditListener = null;
+    let _attSemOutsideClick = null;
+    let _attSemEscapeHandler = null;
     let _lastAttIsDark = null;
     let _processedTables = new WeakSet();
     let _activeTables = new Map();
@@ -31,6 +33,7 @@ function runAttendance() {
     if (attObserver) { attObserver.disconnect(); attObserver = null; }
 
     _lastAttIsDark = document.documentElement.classList.contains('ff-dark');
+    enhanceSemesterDropdown();
     enhanceAttendanceTables();
 
     // Watch for inner-page tab switches (same URL, new table content)
@@ -43,6 +46,7 @@ function runAttendance() {
                 return;
             }
             if (attObserver) attObserver.disconnect();
+            enhanceSemesterDropdown();
             enhanceAttendanceTables();
             if (attObserver) attObserver.observe(area, { childList: true, subtree: true });
         }, 400);
@@ -517,6 +521,115 @@ function clearTabWarningDots() {
     document.querySelectorAll('.ff-att-tab-host').forEach(el => el.classList.remove('ff-att-tab-host'));
 }
 
+// ── Custom Semester Dropdown (matches Marks tab selector) ──────────────────
+function tearDownSemesterDropdown() {
+    if (_attSemOutsideClick) {
+        document.removeEventListener('click', _attSemOutsideClick);
+        _attSemOutsideClick = null;
+    }
+    if (_attSemEscapeHandler) {
+        document.removeEventListener('keydown', _attSemEscapeHandler);
+        _attSemEscapeHandler = null;
+    }
+    document.querySelectorAll('.ff-att-sem-wrapper').forEach(el => el.remove());
+    document.querySelectorAll('select[data-ff-att-sem-hidden="1"]').forEach(sel => {
+        sel.style.display = '';
+        delete sel.dataset.ffAttSemHidden;
+    });
+}
+
+function enhanceSemesterDropdown() {
+    const nativeSelect = document.querySelector('select#SemId');
+    if (!nativeSelect || nativeSelect.options.length === 0) return;
+
+    const existing = document.querySelector('.ff-att-sem-wrapper');
+    if (nativeSelect.dataset.ffAttSemHidden === '1' && existing && existing.isConnected) return;
+
+    tearDownSemesterDropdown();
+
+    nativeSelect.dataset.ffAttSemHidden = '1';
+    nativeSelect.style.display = 'none';
+
+    const selectedOpt = nativeSelect.selectedOptions[0] || nativeSelect.options[0];
+    const selectedValue = nativeSelect.value || (selectedOpt ? selectedOpt.value : '');
+    const selectedLabel = (selectedOpt ? selectedOpt.textContent : 'Current').trim();
+
+    const semWrapper = document.createElement('div');
+    semWrapper.className = 'ff-semester-wrapper ff-att-sem-wrapper';
+
+    const semBtn = document.createElement('button');
+    semBtn.type = 'button';
+    semBtn.className = 'ff-semester-selector';
+    semBtn.setAttribute('aria-haspopup', 'listbox');
+    semBtn.setAttribute('aria-expanded', 'false');
+
+    const semBtnLabel = document.createElement('span');
+    semBtnLabel.textContent = selectedLabel;
+    semBtn.appendChild(semBtnLabel);
+    semBtn.insertAdjacentHTML(
+        'beforeend',
+        '<svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+    );
+
+    const dropdown = document.createElement('div');
+    dropdown.className = 'ff-semester-dropdown';
+    dropdown.setAttribute('role', 'listbox');
+
+    const syncSemOpen = (isOpen) => {
+        dropdown.classList.toggle('open', isOpen);
+        semBtn.classList.toggle('open', isOpen);
+        semBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    };
+
+    Array.from(nativeSelect.options).forEach(opt => {
+        const isSelected = opt.value === selectedValue;
+        const optLabel = opt.textContent.trim();
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'ff-semester-option' + (isSelected ? ' active' : '');
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        item.textContent = optLabel;
+        item.addEventListener('click', () => {
+            if (opt.value === selectedValue) {
+                syncSemOpen(false);
+                return;
+            }
+            syncSemOpen(false);
+            semBtnLabel.textContent = optLabel + ' (Loading...)';
+            nativeSelect.value = opt.value;
+            const form = nativeSelect.closest('form');
+            if (form) form.submit();
+            else nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        dropdown.appendChild(item);
+    });
+
+    semBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        syncSemOpen(!dropdown.classList.contains('open'));
+    });
+
+    _attSemOutsideClick = (e) => {
+        if (!semWrapper.contains(e.target)) {
+            syncSemOpen(false);
+        }
+    };
+    _attSemEscapeHandler = (e) => {
+        if (e.key === 'Escape' && dropdown.classList.contains('open')) {
+            e.preventDefault();
+            syncSemOpen(false);
+            semBtn.focus();
+        }
+    };
+    document.addEventListener('click', _attSemOutsideClick);
+    document.addEventListener('keydown', _attSemEscapeHandler);
+
+    semWrapper.appendChild(semBtn);
+    semWrapper.appendChild(dropdown);
+    nativeSelect.insertAdjacentElement('afterend', semWrapper);
+}
+
 // ── Cleanup (called by ff-observer tearDown) ───────────────────────────────
 function tearDownAttendance() {
     if (attObserver) { attObserver.disconnect(); attObserver = null; }
@@ -542,6 +655,7 @@ function tearDownAttendance() {
     });
     bars.forEach(el => el.remove());
     clearTabWarningDots();
+    tearDownSemesterDropdown();
     _processedTables = new WeakSet();
     _activeTables.clear();
 }
