@@ -30,6 +30,36 @@
     src: url('fonts/Inter-Bold.ttf') format('truetype');
 }
 
+/* ── Bundled Playpen Sans & Fredoka Fonts (Transcript Letter) ── */
+@font-face {
+    font-family: 'Playpen Sans';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/PlaypenSans-Regular.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Playpen Sans';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/PlaypenSans-SemiBold.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Fredoka';
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Fredoka-SemiBold.woff2') format('woff2');
+}
+@font-face {
+    font-family: 'Fredoka';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Fredoka-Bold.woff2') format('woff2');
+}
+
 #ff-root {
     font-family: 'Inter', -apple-system, sans-serif;
     color: #1e293b;
@@ -1732,11 +1762,20 @@ html.ff-dark .m-dropdown__body .btn * {
 
 /* ── Transcript Page Styles ────────────────────────────────── */
 .ff-transcript-card {
+    position: relative !important;
+    overflow: visible !important;
     padding: 32px 36px !important;
     width: 100% !important;
     max-width: 100% !important;
     display: block !important;
     box-sizing: border-box !important;
+}
+
+.ff-sem-title-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: nowrap;
 }
 
 .ff-transcript-row {
@@ -2244,9 +2283,25 @@ html.ff-dark .ff-grand-total-card {
     cursor: pointer;
     outline: none;
 }
-.ff-gpa-select:focus {
+.ff-gpa-select.ff-gpa-select-kb {
     border-color: #3b82f6;
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+@supports selector(:open) {
+    .ff-gpa-select:open {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+    }
+}
+@supports not selector(:open) {
+    .ff-gpa-select.ff-gpa-select-open {
+        border-color: #3b82f6;
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+    }
+}
+.ff-gpa-select.ff-gpa-select-f {
+    border-color: #ef4444;
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2);
 }
 
 .ff-unlock-btn {
@@ -2295,9 +2350,25 @@ html.ff-dark .ff-gpa-select {
     border: 1px solid #1E2F4D !important;
     color: #F4EDE0 !important;
 }
-html.ff-dark .ff-gpa-select:focus {
+html.ff-dark .ff-gpa-select.ff-gpa-select-kb {
     border-color: #38BDF8 !important;
     box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25) !important;
+}
+@supports selector(:open) {
+    html.ff-dark .ff-gpa-select:open {
+        border-color: #38BDF8 !important;
+        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25) !important;
+    }
+}
+@supports not selector(:open) {
+    html.ff-dark .ff-gpa-select.ff-gpa-select-open {
+        border-color: #38BDF8 !important;
+        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25) !important;
+    }
+}
+html.ff-dark .ff-gpa-select.ff-gpa-select-f {
+    border-color: #ef4444 !important;
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25) !important;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════ */
@@ -3184,10 +3255,679 @@ html.ff-dark .ff-note-btn-gotit:hover {
     background: #162544 !important;
 }
 
+/* ── Transcript Celebration Letter ─────────────────────────────────────── */
+.ff-letter-envelope-wrap {
+    position: absolute;
+    top: 13px;
+    left: 10px;
+    z-index: 25;
+    width: clamp(195px, 20vw, 265px);
+    aspect-ratio: 1.48;
+    transform: rotate(-45deg);
+    transform-origin: center center;
+    pointer-events: auto;
+}
+
+.ff-letter-envelope-btn {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.24s ease;
+    filter: drop-shadow(0 14px 24px rgba(15, 23, 42, 0.28));
+}
+
+.ff-letter-envelope-btn:hover {
+    transform: scale(1.045);
+    filter: drop-shadow(0 18px 30px rgba(15, 23, 42, 0.36));
+}
+
+html.ff-dark .ff-letter-envelope-btn {
+    filter: drop-shadow(0 16px 28px rgba(0, 0, 0, 0.56));
+}
+
+html.ff-dark .ff-letter-envelope-btn:hover {
+    filter: drop-shadow(0 20px 34px rgba(0, 0, 0, 0.72));
+}
+
+.ff-letter-envelope-card {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+    background: var(--ff-env-body, #D96857);
+    border: 1.5px solid var(--ff-env-border, rgba(255, 248, 238, 0.72));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 6px rgba(15, 23, 42, 0.14);
+    overflow: visible;
+    box-sizing: border-box;
+}
+
+.ff-letter-env-flap {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: var(--ff-env-flap, #C45544);
+    clip-path: polygon(0 0, 100% 0, 50% 56%);
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.ff-letter-env-fold-left {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: rgba(255, 250, 240, 0.08);
+    clip-path: polygon(0 0, 50% 53%, 0 100%);
+}
+
+.ff-letter-env-fold-right {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.1);
+    clip-path: polygon(100% 0, 50% 53%, 100% 100%);
+}
+
+.ff-letter-env-fold-bottom {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    background: rgba(255, 250, 240, 0.12);
+    clip-path: polygon(0 100%, 50% 48%, 100% 100%);
+}
+
+.ff-letter-env-trim {
+    position: absolute;
+    inset: 7px;
+    border-radius: 7px;
+    border: 1.5px dashed rgba(255, 248, 235, 0.52);
+    pointer-events: none;
+}
+
+.ff-letter-env-stamp {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: rgba(255, 250, 242, 0.18);
+    border: 1px solid rgba(255, 248, 235, 0.56);
+    color: #FFFDF8;
+    text-shadow: 0 1px 1px rgba(15, 23, 42, 0.28);
+    pointer-events: none;
+}
+
+.ff-letter-env-stamp span {
+    font-family: 'Fredoka', 'Inter', sans-serif !important;
+    font-size: 0.52rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1.1;
+    opacity: 0.92;
+}
+
+.ff-letter-env-stamp strong {
+    font-family: 'Fredoka', 'Inter', sans-serif !important;
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.ff-letter-shimmer {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.ff-letter-shimmer::before {
+    content: '';
+    position: absolute;
+    top: -40%;
+    left: -65%;
+    width: 48%;
+    height: 180%;
+    background: linear-gradient(
+        105deg,
+        transparent 0%,
+        rgba(255, 250, 235, 0.12) 35%,
+        rgba(255, 250, 235, 0.48) 50%,
+        rgba(253, 230, 138, 0.25) 60%,
+        transparent 100%
+    );
+    transform: rotate(18deg);
+    animation: ff-letter-shimmer 2.9s ease-in-out infinite;
+}
+
+.ff-letter-seal {
+    position: absolute;
+    left: 50%;
+    top: 54%;
+    transform: translate(-50%, -50%);
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 32% 28%, rgba(255, 250, 238, 0.28) 0%, rgba(255, 255, 255, 0) 46%, rgba(18, 6, 2, 0.30) 100%),
+        var(--ff-env-seal-bg, #A43A2C);
+    border: 2px solid var(--ff-env-seal-border, #FDE8D8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow:
+        0 4px 12px rgba(15, 23, 42, 0.36),
+        inset 0 2px 5px rgba(20, 6, 2, 0.42),
+        inset 0 -2px 4px rgba(255, 248, 235, 0.24),
+        0 0 14px rgba(254, 243, 199, 0.48);
+    animation: ff-letter-seal-glow 2.5s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.ff-letter-seal svg {
+    width: 38px;
+    height: 38px;
+}
+
+.ff-letter-sparkle {
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    color: #0D182B;
+    filter: drop-shadow(0 0 5px rgba(13, 24, 43, 0.32));
+    pointer-events: none;
+    animation: ff-letter-sparkle 2.1s ease-in-out infinite;
+}
+
+.ff-letter-sparkle.ff-sp-1 { top: -10px; left: 16%; animation-delay: 0s; width: 17px; height: 17px; }
+.ff-letter-sparkle.ff-sp-2 { top: 14%; left: -11px; animation-delay: 0.35s; width: 13px; height: 13px; color: #D97706; }
+.ff-letter-sparkle.ff-sp-3 { top: -9px; right: 24%; animation-delay: 0.7s; width: 14px; height: 14px; color: #F59E0B; }
+.ff-letter-sparkle.ff-sp-4 { bottom: 16%; left: -10px; animation-delay: 1.05s; width: 15px; height: 15px; }
+.ff-letter-sparkle.ff-sp-5 { bottom: -11px; left: 32%; animation-delay: 0.5s; width: 16px; height: 16px; color: #D97706; }
+.ff-letter-sparkle.ff-sp-6 { bottom: -9px; right: 18%; animation-delay: 1.35s; width: 14px; height: 14px; }
+.ff-letter-sparkle.ff-sp-7 { top: 34%; right: -11px; animation-delay: 0.9s; width: 17px; height: 17px; color: #162544; }
+.ff-letter-sparkle.ff-sp-8 { top: 64%; left: 26%; animation-delay: 1.6s; width: 12px; height: 12px; color: #FEF9C3; }
+
+html.ff-dark .ff-letter-sparkle {
+    color: #FFFBEB;
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.95));
+}
+html.ff-dark .ff-letter-sparkle.ff-sp-2,
+html.ff-dark .ff-letter-sparkle.ff-sp-5 { color: #FEF08A; }
+html.ff-dark .ff-letter-sparkle.ff-sp-3 { color: #FDE68A; }
+html.ff-dark .ff-letter-sparkle.ff-sp-7 { color: #FFFBEB; }
+html.ff-dark .ff-letter-sparkle.ff-sp-8 { color: #FEF9C3; }
+
+@keyframes ff-letter-shimmer {
+    0%   { left: -70%; opacity: 0; }
+    18%  { opacity: 1; }
+    58%  { left: 125%; opacity: 1; }
+    72%  { opacity: 0; }
+    100% { left: 125%; opacity: 0; }
+}
+
+@keyframes ff-letter-sparkle {
+    0%, 100% { opacity: 0.15; transform: scale(0.45) rotate(0deg); }
+    45%      { opacity: 1; transform: scale(1.18) rotate(32deg); }
+    75%      { opacity: 0.55; transform: scale(0.75) rotate(60deg); }
+}
+
+@keyframes ff-letter-seal-glow {
+    0%, 100% { box-shadow: 0 4px 14px rgba(15, 23, 42, 0.35), 0 0 12px rgba(254, 243, 199, 0.52); }
+    50%      { box-shadow: 0 4px 18px rgba(15, 23, 42, 0.4), 0 0 24px rgba(255, 255, 255, 0.95); }
+}
+
+/* Fly-to-dock transitional clone */
+.ff-letter-fly-clone {
+    position: fixed;
+    z-index: 100005;
+    pointer-events: none;
+    transform-origin: center center;
+    transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.52s ease;
+}
+
+/* Docked icon-only letter button next to semester name */
+.ff-letter-dock-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: transparent;
+    color: #475569;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+}
+
+.ff-letter-dock-btn:hover {
+    background: rgba(37, 99, 235, 0.06);
+    border-color: #2563EB;
+    color: #2563EB;
+    transform: translateY(-1px);
+}
+
+html.ff-dark .ff-letter-dock-btn {
+    border-color: #1E2F4D !important;
+    background: transparent !important;
+    color: #CBD5E1 !important;
+}
+
+html.ff-dark .ff-letter-dock-btn:hover {
+    background: #162544 !important;
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
+}
+
+.ff-letter-dock-pop {
+    animation: ff-letter-dock-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes ff-letter-dock-pop {
+    0%   { transform: scale(0.4); opacity: 0.2; }
+    65%  { transform: scale(1.18); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+/* Stationery Letter Sheet Modal */
+.ff-letter-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100002;
+    background: rgba(10, 15, 28, 0.56);
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 20px;
+    box-sizing: border-box;
+    animation: ff-letter-fade-in 0.22s ease;
+}
+
+.ff-letter-modal {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #FAF4E6;
+    border: 1px solid #E5D9C3;
+    box-shadow:
+        0 2px 0 #EFE7D4,
+        0 6px 0 -2px #E6DCC5,
+        0 28px 64px rgba(10, 15, 28, 0.42);
+    color: #2B2118;
+    outline: none;
+    animation: ff-letter-modal-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ff-letter-modal-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 24px;
+    background: var(--ff-modal-banner, #C95A49);
+    border-bottom: 2px solid rgba(255, 248, 235, 0.48);
+    color: #FFFDF8;
+}
+
+.ff-letter-modal-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+}
+
+.ff-letter-modal-seal {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background:
+        radial-gradient(circle at 32% 28%, rgba(255, 250, 238, 0.28) 0%, rgba(255, 255, 255, 0) 46%, rgba(18, 6, 2, 0.30) 100%),
+        var(--ff-modal-seal-bg, rgba(255, 255, 255, 0.18));
+    border: 2px solid var(--ff-modal-seal-border, rgba(255, 248, 235, 0.85));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow:
+        0 3px 10px rgba(15, 23, 42, 0.28),
+        inset 0 2px 4px rgba(20, 6, 2, 0.4),
+        inset 0 -1px 3px rgba(255, 248, 235, 0.22);
+}
+
+.ff-letter-modal-seal svg {
+    width: 34px;
+    height: 34px;
+}
+
+.ff-letter-modal-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ff-letter-modal-tier-badge {
+    font-family: 'Fredoka', 'Inter', sans-serif !important;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.96;
+}
+
+.ff-letter-modal-sem-pill {
+    font-family: 'Inter', sans-serif !important;
+    font-size: 0.84rem;
+    font-weight: 600;
+    opacity: 0.92;
+}
+
+.ff-letter-modal-close {
+    background: transparent !important;
+    border: none !important;
+    color: rgba(255, 253, 248, 0.88) !important;
+    font-size: 1.7rem;
+    line-height: 1;
+    padding: 4px 6px;
+    cursor: pointer;
+    box-shadow: none !important;
+    transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.ff-letter-modal-close:hover {
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #ffffff !important;
+    transform: scale(1.1);
+}
+
+.ff-letter-modal-paper {
+    padding: 20px 22px 22px;
+    background-color: #FAF4E6;
+    background-image:
+        linear-gradient(180deg, transparent 48.2%, rgba(120, 92, 60, 0.06) 49.7%, rgba(255, 255, 255, 0.36) 50.4%, transparent 52%);
+}
+
+.ff-letter-paper-frame {
+    position: relative;
+    padding: 26px 34px 24px;
+    border: 1px solid rgba(150, 122, 86, 0.28);
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 3px rgba(255, 252, 245, 0.45);
+}
+
+.ff-letter-paper-toprow {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 10px;
+}
+
+.ff-letter-paper-date {
+    font-family: 'Playpen Sans', cursive, sans-serif !important;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #7C6A55 !important;
+    letter-spacing: 0.02em;
+}
+
+.ff-letter-modal-heading {
+    margin: 0 0 18px 0 !important;
+    font-family: 'Fredoka', sans-serif !important;
+    font-size: 1.48rem !important;
+    font-weight: 600 !important;
+    line-height: 1.25 !important;
+    color: var(--ff-modal-ink-accent, #9A5B08) !important;
+}
+
+.ff-letter-writing-area {
+    margin: 0 0 18px 0;
+    padding: 0;
+    background-image: repeating-linear-gradient(
+        180deg,
+        transparent 0px,
+        transparent 31px,
+        rgba(145, 118, 84, 0.22) 31px,
+        rgba(145, 118, 84, 0.22) 32px
+    );
+    background-position: 0 -4px;
+    background-size: 100% 32px;
+}
+
+.ff-letter-modal-greeting {
+    margin: 0 0 32px 0 !important;
+    padding: 0 !important;
+    font-family: 'Playpen Sans', cursive, sans-serif !important;
+    font-size: 1.04rem !important;
+    font-weight: 600 !important;
+    line-height: 32px !important;
+    color: #2B2118 !important;
+}
+
+.ff-letter-modal-body {
+    margin: 0 !important;
+    padding: 0 !important;
+    font-family: 'Playpen Sans', cursive, sans-serif !important;
+    font-size: 1rem !important;
+    font-weight: 400 !important;
+    line-height: 32px !important;
+    color: #3A2E24 !important;
+}
+
+.ff-letter-modal-ps {
+    margin: 0 0 18px 0 !important;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(150, 122, 86, 0.35);
+    font-family: 'Playpen Sans', cursive, sans-serif !important;
+    font-size: 0.92rem !important;
+    line-height: 26px !important;
+    color: #5C4B3B !important;
+}
+
+.ff-letter-paper-bottom {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 10px;
+    padding-top: 6px;
+}
+
+.ff-letter-modal-signoff {
+    font-family: 'Playpen Sans', cursive, sans-serif !important;
+    font-size: 0.98rem !important;
+    font-weight: 600 !important;
+    line-height: 1.45 !important;
+    color: #5C4B3B !important;
+}
+
+.ff-letter-modal-signoff span {
+    color: var(--ff-modal-ink-accent, #9A5B08) !important;
+    font-family: 'Fredoka', sans-serif !important;
+    font-weight: 700 !important;
+    font-size: 1.06rem;
+}
+
+.ff-letter-modal-btn {
+    padding: 7px 16px;
+    border-radius: 6px;
+    border: 1px solid rgba(124, 106, 85, 0.42);
+    background: rgba(255, 251, 242, 0.72);
+    color: #4A3B2C;
+    font-family: 'Playpen Sans', cursive, sans-serif !important;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    flex-shrink: 0;
+}
+
+.ff-letter-modal-btn:hover {
+    border-color: var(--ff-modal-ink-accent, #9A5B08);
+    color: var(--ff-modal-ink-accent, #9A5B08);
+    background: rgba(255, 255, 255, 0.92);
+}
+
+/* First-open subtle confetti sparkles inside modal */
+.ff-letter-confetti-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 3;
+}
+
+.ff-letter-confetti {
+    position: absolute;
+    top: -10px;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    opacity: 0;
+    animation: ff-letter-confetti 1.45s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+.ff-letter-confetti.ff-cf-1  { left: 8%;  background: #FBBF24; animation-delay: 0.02s; }
+.ff-letter-confetti.ff-cf-2  { left: 15%; background: #34D399; animation-delay: 0.08s; border-radius: 50%; }
+.ff-letter-confetti.ff-cf-3  { left: 22%; background: #F472B6; animation-delay: 0.05s; }
+.ff-letter-confetti.ff-cf-4  { left: 30%; background: #38BDF8; animation-delay: 0.12s; border-radius: 50%; }
+.ff-letter-confetti.ff-cf-5  { left: 38%; background: #A78BFA; animation-delay: 0.04s; }
+.ff-letter-confetti.ff-cf-6  { left: 45%; background: #FB923C; animation-delay: 0.1s;  border-radius: 50%; }
+.ff-letter-confetti.ff-cf-7  { left: 53%; background: #FACC15; animation-delay: 0.03s; }
+.ff-letter-confetti.ff-cf-8  { left: 60%; background: #4ADE80; animation-delay: 0.14s; border-radius: 50%; }
+.ff-letter-confetti.ff-cf-9  { left: 68%; background: #EC4899; animation-delay: 0.07s; }
+.ff-letter-confetti.ff-cf-10 { left: 75%; background: #60A5FA; animation-delay: 0.11s; border-radius: 50%; }
+.ff-letter-confetti.ff-cf-11 { left: 82%; background: #F59E0B; animation-delay: 0.06s; }
+.ff-letter-confetti.ff-cf-12 { left: 89%; background: #2DD4BF; animation-delay: 0.13s; border-radius: 50%; }
+.ff-letter-confetti.ff-cf-13 { left: 26%; background: #FB7185; animation-delay: 0.16s; }
+.ff-letter-confetti.ff-cf-14 { left: 72%; background: #FDE047; animation-delay: 0.15s; border-radius: 50%; }
+
+@keyframes ff-letter-confetti {
+    0%   { transform: translateY(0) rotate(0deg) scale(0.7); opacity: 0.95; }
+    100% { transform: translateY(230px) rotate(320deg) scale(1); opacity: 0; }
+}
+
+@keyframes ff-letter-fade-in {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
+@keyframes ff-letter-modal-in {
+    from { opacity: 0; transform: translateY(18px) scale(0.95); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Dark Mode: Warm Candlelit Parchment Stationery held over dark blurred portal */
+html.ff-dark .ff-letter-modal {
+    background: #EFE6D5 !important;
+    border-color: #DDD1BC !important;
+    box-shadow:
+        0 2px 0 #E4D8C3,
+        0 6px 0 -2px #D7C8AE,
+        0 30px 70px rgba(0, 0, 0, 0.7) !important;
+    color: #2B2118 !important;
+}
+
+html.ff-dark .ff-letter-modal-paper {
+    background-color: #EFE6D5 !important;
+    background-image:
+        linear-gradient(180deg, transparent 48.2%, rgba(110, 82, 52, 0.07) 49.7%, rgba(255, 250, 240, 0.34) 50.4%, transparent 52%) !important;
+}
+
+html.ff-dark .ff-letter-writing-area {
+    background-image: repeating-linear-gradient(
+        180deg,
+        transparent 0px,
+        transparent 31px,
+        rgba(135, 108, 76, 0.24) 31px,
+        rgba(135, 108, 76, 0.24) 32px
+    ) !important;
+    background-position: 0 -4px;
+    background-size: 100% 32px;
+}
+
+html.ff-dark .ff-letter-paper-frame {
+    border-color: rgba(135, 108, 76, 0.32) !important;
+    box-shadow: inset 0 0 0 3px rgba(255, 249, 236, 0.35) !important;
+}
+
+html.ff-dark .ff-letter-paper-date {
+    color: #6E5D49 !important;
+}
+
+html.ff-dark .ff-letter-modal-heading {
+    color: var(--ff-modal-ink-accent, #9A5B08) !important;
+}
+
+html.ff-dark .ff-letter-modal-greeting {
+    color: #2B2118 !important;
+}
+
+html.ff-dark .ff-letter-modal-body {
+    color: #3A2E24 !important;
+}
+
+html.ff-dark .ff-letter-modal-ps {
+    background: transparent !important;
+    border-left: none !important;
+    border-top-color: rgba(135, 108, 76, 0.38) !important;
+    color: #544334 !important;
+}
+
+html.ff-dark .ff-letter-modal-signoff {
+    color: #544334 !important;
+}
+
+html.ff-dark .ff-letter-modal-signoff span {
+    color: var(--ff-modal-ink-accent, #9A5B08) !important;
+}
+
+html.ff-dark .ff-letter-modal-btn {
+    background: rgba(255, 249, 238, 0.65) !important;
+    border-color: rgba(110, 90, 68, 0.42) !important;
+    color: #3E3023 !important;
+}
+
+html.ff-dark .ff-letter-modal-btn:hover {
+    border-color: var(--ff-modal-ink-accent, #9A5B08) !important;
+    color: var(--ff-modal-ink-accent, #9A5B08) !important;
+    background: rgba(255, 252, 246, 0.92) !important;
+}
+
+@media (max-width: 720px) {
+    .ff-letter-envelope-wrap {
+        width: 170px;
+        top: 4px;
+        left: 2px;
+    }
+    .ff-letter-modal-paper {
+        padding: 14px;
+    }
+    .ff-letter-paper-frame {
+        padding: 20px 18px 18px;
+    }
+}
+
 /* Hide update note and tab warning dots during print/PDF export */
 @media print {
     .ff-update-note,
-    .ff-att-tab-dot {
+    .ff-att-tab-dot,
+    .ff-letter-envelope-wrap,
+    .ff-letter-modal-backdrop,
+    .ff-letter-dock-btn,
+    #ff-letter-fly-clone {
         display: none !important;
     }
 }
@@ -3204,7 +3944,11 @@ html.ff-enabled:not(.ff-dark) {
     .ff-note-btn-primary,
     .ff-note-btn-gotit,
     .ff-note-close,
-    .ff-update-note.ff-pill-collapsed
+    .ff-update-note.ff-pill-collapsed,
+    .ff-letter-envelope-btn,
+    .ff-letter-dock-btn,
+    .ff-letter-modal-close,
+    .ff-letter-modal-btn
 ):focus-visible {
     outline: 2px solid #2563EB !important;
     outline-offset: 2px !important;
@@ -3216,7 +3960,11 @@ html.ff-dark :where(
     .ff-note-btn-primary,
     .ff-note-btn-gotit,
     .ff-note-close,
-    .ff-update-note.ff-pill-collapsed
+    .ff-update-note.ff-pill-collapsed,
+    .ff-letter-envelope-btn,
+    .ff-letter-dock-btn,
+    .ff-letter-modal-close,
+    .ff-letter-modal-btn
 ):focus-visible {
     outline-color: #38BDF8 !important;
 }
@@ -3225,7 +3973,12 @@ html.ff-dark :where(
    while preserving the floating update pill animation */
 @media (prefers-reduced-motion: reduce) {
     #ff-root,
-    .ff-skeleton-bar {
+    .ff-skeleton-bar,
+    .ff-letter-shimmer::before,
+    .ff-letter-sparkle,
+    .ff-letter-seal,
+    .ff-letter-confetti,
+    .ff-letter-dock-pop {
         animation: none !important;
         will-change: auto;
     }

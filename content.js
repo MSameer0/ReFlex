@@ -2384,7 +2384,9 @@ function renderTranscriptDashboard(semesters) {
         const sem = semesters[index];
         mainCard.innerHTML = `
             <div class="ff-sem-header" style="align-items: center; margin-bottom: 30px; background: transparent !important; width: 100%;">
-                <span class="ff-sem-title" style="font-size: 1.4rem;">${esc(sem.name)}</span>
+                <div class="ff-sem-title-group">
+                    <span class="ff-sem-title" style="font-size: 1.4rem;">${esc(sem.name)}</span>
+                </div>
                 <div class="ff-sem-header-right">
                     <div class="ff-sem-cr-stats">
                         <span class="ff-sem-cr-item" title="Semester Credit Hours: ${sem.semCrHrs}">Semester Cr: <strong>${sem.semCrHrs}</strong></span>
@@ -2444,6 +2446,10 @@ function renderTranscriptDashboard(semesters) {
                 '</div>';
             courseList.appendChild(item);
         });
+
+        if (window.ffAttachTranscriptLetter) {
+            window.ffAttachTranscriptLetter(mainCard, sem);
+        }
     }
 
     // Build tabs
@@ -2871,6 +2877,10 @@ const GPA_TIERS_PLANNER = [
     { label: 'D',   gpa: 1.00, pct: 50 },
     { label: 'F',   gpa: 0.00, pct: 0  },
 ];
+const GPA_PLANNER_UNIQUE_TIERS = Array.from(new Set(GPA_TIERS_PLANNER.map(t => t.gpa)))
+    .map(gpa => GPA_TIERS_PLANNER.find(t => t.gpa === gpa))
+    .filter(t => t.gpa >= 1.0)
+    .sort((a, b) => b.gpa - a.gpa);
 
 function debounceSaveSelections() {
     clearTimeout(_gpaSaveTimer);
@@ -3064,9 +3074,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         }
 
         const maxPossibleAbsolutePct = totalObtained + ungradedWeight;
-        const uniqueTiers = Array.from(new Set(GPA_TIERS_PLANNER.map(t => t.gpa)))
-            .map(gpa => GPA_TIERS_PLANNER.find(t => t.gpa === gpa))
-            .filter(t => t.gpa >= 1.0);
+        const uniqueTiers = GPA_PLANNER_UNIQUE_TIERS;
 
         const hasRestrictions = (ungradedWeight <= 0.01) || uniqueTiers.some(t => !(maxPossibleAbsolutePct >= t.pct || t.gpa <= currentTier.gpa));
         let unlockIconHtml = '';
@@ -3088,10 +3096,14 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 </div>
                 <div class="ff-planner-row-action" style="display:flex; align-items:center; gap:8px;">
                     ${unlockIconHtml}
-                    <select class="ff-gpa-select" data-code="${esc(code)}" ${isLocked ? 'disabled' : ''}>
+                    <select class="ff-gpa-select${selectedGpa === 0 ? ' ff-gpa-select-f' : ''}" data-code="${esc(code)}" ${isLocked ? 'disabled' : ''}>
         `;
 
-        uniqueTiers.sort((a,b) => b.gpa - a.gpa).forEach(t => {
+        if (currentTier.gpa === 0) {
+            html += `<option value="0" hidden disabled ${selectedGpa === 0 ? 'selected' : ''}>F (0.00)</option>`;
+        }
+
+        uniqueTiers.forEach(t => {
             const isPossible = maxPossibleAbsolutePct >= t.pct || t.gpa <= currentTier.gpa || _gpaUnlocked[code];
             const labelText = `${t.label} (${t.gpa.toFixed(2)})`;
             if (isPossible || t.gpa === currentTier.gpa) {
@@ -3144,6 +3156,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         _gpaSidebarOpen = false;
     });
 
+    const supportsOpenPseudo = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('selector(:open)');
     const selects = sidebar.querySelectorAll('.ff-gpa-select');
     selects.forEach(sel => {
         sel.addEventListener('change', (e) => {
@@ -3151,12 +3164,33 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             const val = parseFloat(e.target.value);
             _gpaSelections[code] = val;
             debounceSaveSelections();
+            e.target.classList.toggle('ff-gpa-select-f', val === 0);
+            e.target.classList.remove('ff-gpa-select-open');
             
             const cObj = coursesData.find(c => c.code === code);
             if (cObj) cObj.selectedGpa = val;
             
             recalculateSemesterGpa(coursesData, sidebar);
         });
+        sel.addEventListener('keyup', (e) => {
+            if (e.key === 'Tab') sel.classList.add('ff-gpa-select-kb');
+        });
+        sel.addEventListener('pointerdown', () => {
+            sel.classList.remove('ff-gpa-select-kb');
+        });
+        sel.addEventListener('blur', () => {
+            sel.classList.remove('ff-gpa-select-kb', 'ff-gpa-select-open');
+        });
+        if (!supportsOpenPseudo) {
+            sel.addEventListener('mousedown', () => {
+                if (!sel.disabled) sel.classList.toggle('ff-gpa-select-open');
+            });
+            sel.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' || e.key === 'Enter') {
+                    sel.classList.remove('ff-gpa-select-open');
+                }
+            });
+        }
     });
 
     sidebar.querySelectorAll('.ff-unlock-btn').forEach(btn => {
@@ -3173,6 +3207,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 delete _gpaSelections[code];
                 cObj.selectedGpa = cObj.currentTier.gpa;
                 select.value = cObj.currentTier.gpa;
+                select.classList.toggle('ff-gpa-select-f', cObj.selectedGpa === 0);
             }
             debounceSaveSelections();
 
@@ -3184,11 +3219,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             }
 
             const maxPossibleAbsolutePct = cObj.totalObtained + cObj.ungradedWeight;
-            const uniqueTiers = Array.from(new Set(GPA_TIERS_PLANNER.map(t => t.gpa)))
-                .map(gpa => GPA_TIERS_PLANNER.find(t => t.gpa === gpa))
-                .filter(t => t.gpa >= 1.0);
-            
-            uniqueTiers.sort((a,b) => b.gpa - a.gpa).forEach(t => {
+            GPA_PLANNER_UNIQUE_TIERS.forEach(t => {
                 const isPossible = maxPossibleAbsolutePct >= t.pct || t.gpa <= cObj.currentTier.gpa || isNowUnlocked;
                 const opt = select.querySelector(`option[value="${t.gpa}"]`);
                 if (opt) {

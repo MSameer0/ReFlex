@@ -30,7 +30,7 @@
     {
       "matches": ["*://flexstudent.nu.edu.pk/*"],
       "exclude_matches": ["*://flexstudent.nu.edu.pk/cdn-cgi/*"],
-      "js": ["ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "content.js", "ff-feedback.js"],
+      "js": ["ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "ff-letter-messages.js", "ff-transcript-letter.js", "content.js", "ff-feedback.js"],
       "run_at": "document_end"
     }
   ],
