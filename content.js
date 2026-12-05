@@ -3242,6 +3242,7 @@ let _gpaUnlocked = {};
 let _gpaCreditCache = {};
 let _gpaNcCache = {};
 let _gpaCgpaBaseline = null;
+let _gpaShowCgpa = true;
 let _gpaSaveTimer = null;
 const GPA_TIERS_PLANNER = [
     { label: 'A',   gpa: 4.00, pct: 86 },
@@ -3296,10 +3297,11 @@ window.ffToggleGpaPlanner = function(marksData) {
     root.appendChild(sidebar);
     
     // Read async data
-    chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
+    chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_show_cgpa', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
         _gpaCreditCache = { ...(res.ff_credit_cache || {}), ..._crCache };
         _gpaNcCache = { ...(res.ff_nc_cache || {}), ..._ncCache };
         _gpaCgpaBaseline = _cgpaBaseline || res.ff_cgpa_baseline || null;
+        _gpaShowCgpa = res.ff_gpa_show_cgpa !== false;
         _gpaSelections = res.ff_gpa_planner_selections || {};
         _gpaUnlocked = res.ff_gpa_planner_unlocked || {};
 
@@ -3325,7 +3327,7 @@ window.ffToggleGpaPlanner = function(marksData) {
             Object.keys(_gpaCreditCache).length === 0 ||
             currentCodesArr.some(code => _gpaCreditCache[code] === undefined)
         );
-        const needsCgpaSync = !_gpaCgpaBaseline;
+        const needsCgpaSync = _gpaShowCgpa && !_gpaCgpaBaseline;
         const needsSync = needsCreditSync || needsCgpaSync;
         const showSyncState = needsCreditSync && Object.keys(_gpaCreditCache).length === 0;
 
@@ -3388,13 +3390,18 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         </div>
         <div class="ff-gpa-hero">
             <span id="ff-gpa-reset-btn" class="ff-gpa-reset" title="Reset all to Current"><span>↺</span></span>
-            <div class="ff-gpa-hero-grid">
+            <label class="ff-cgpa-toggle" title="Toggle Projected CGPA">
+                <span class="ff-cgpa-toggle-label">CGPA</span>
+                <input type="checkbox" id="ff-cgpa-toggle-input" ${_gpaShowCgpa ? 'checked' : ''}>
+                <span class="ff-cgpa-toggle-track"><span class="ff-cgpa-toggle-thumb"></span></span>
+            </label>
+            <div class="ff-gpa-hero-grid${_gpaShowCgpa ? '' : ' ff-sgpa-only'}">
                 <div class="ff-gpa-hero-col ff-gpa-hero-col-left">
                     <div class="ff-gpa-hero-label">Projected SGPA</div>
                     <div id="ff-gpa-hero-value" class="ff-gpa-hero-value">0.00</div>
                     <div id="ff-sgpa-hero-sub" class="ff-gpa-hero-sub"></div>
                 </div>
-                <div class="ff-gpa-hero-col">
+                <div class="ff-gpa-hero-col ff-gpa-hero-col-cgpa">
                     <div class="ff-gpa-hero-label">Projected CGPA</div>
                     <div id="ff-cgpa-hero-value" class="ff-gpa-hero-value">—</div>
                     <div id="ff-cgpa-hero-delta" class="ff-gpa-delta-pill"></div>
@@ -3645,6 +3652,26 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 _gpaUnlocked = {};
                 debounceSaveSelections();
                 renderGpaPlannerUI(marksData, sidebar);
+            }
+        });
+    }
+
+    const cgpaToggle = sidebar.querySelector('#ff-cgpa-toggle-input');
+    if (cgpaToggle) {
+        cgpaToggle.addEventListener('change', (e) => {
+            _gpaShowCgpa = Boolean(e.target.checked);
+            const grid = sidebar.querySelector('.ff-gpa-hero-grid');
+            if (grid) grid.classList.toggle('ff-sgpa-only', !_gpaShowCgpa);
+            try { chrome.storage.local.set({ ff_gpa_show_cgpa: _gpaShowCgpa }); } catch (err) {}
+
+            if (_gpaShowCgpa && !_gpaCgpaBaseline && typeof window.ffEnsureCreditHoursForCodes === 'function') {
+                recalculateSemesterGpa(coursesData, sidebar, { isSyncingCgpa: true });
+                const codesArr = marksData.map(c => normalizeCourseCode(c.courseName)).filter(Boolean);
+                window.ffEnsureCreditHoursForCodes(codesArr, { ensureCgpaBaseline: true }).then(() => {
+                    if (!sidebar.isConnected) return;
+                    _gpaCgpaBaseline = _cgpaBaseline || _gpaCgpaBaseline;
+                    recalculateSemesterGpa(coursesData, sidebar, { isSyncingCgpa: false });
+                });
             }
         });
     }

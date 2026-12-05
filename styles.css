@@ -2345,7 +2345,7 @@ html.ff-dark .ff-grand-total-card {
 
 .ff-gpa-hero {
     margin: 16px 20px 8px;
-    padding: 24px 12px 18px;
+    padding: 32px 12px 18px;
     background: var(--hover-bg, #f8fafc);
     border: 1px solid var(--border-color, #e2e8f0);
     border-radius: 12px;
@@ -2381,6 +2381,71 @@ html.ff-dark .ff-grand-total-card {
 }
 .ff-gpa-reset:hover span {
     transform: rotate(-90deg);
+}
+.ff-cgpa-toggle {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    user-select: none;
+    z-index: 2;
+    margin: 0;
+}
+.ff-cgpa-toggle input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+.ff-cgpa-toggle-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--text-muted, #64748b);
+    line-height: 1;
+}
+.ff-cgpa-toggle-track {
+    width: 24px;
+    height: 14px;
+    border-radius: 999px;
+    background: #cbd5e1;
+    position: relative;
+    transition: background 0.2s;
+    display: inline-block;
+}
+.ff-cgpa-toggle-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.2s;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.ff-cgpa-toggle input:checked + .ff-cgpa-toggle-track {
+    background: #3b82f6;
+}
+.ff-cgpa-toggle input:checked + .ff-cgpa-toggle-track .ff-cgpa-toggle-thumb {
+    transform: translateX(10px);
+}
+.ff-cgpa-toggle input:focus-visible + .ff-cgpa-toggle-track {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+}
+.ff-gpa-hero-grid.ff-sgpa-only {
+    grid-template-columns: 1fr;
+}
+.ff-gpa-hero-grid.ff-sgpa-only .ff-gpa-hero-col-left {
+    border-right: none !important;
+}
+.ff-gpa-hero-grid.ff-sgpa-only .ff-gpa-hero-col-cgpa {
+    display: none;
 }
 .ff-gpa-hero-grid {
     display: grid;
@@ -2568,6 +2633,15 @@ html.ff-dark .ff-delta-down {
 html.ff-dark .ff-delta-neutral {
     background: rgba(148, 163, 184, 0.14) !important;
     color: #94A3B8 !important;
+}
+html.ff-dark .ff-cgpa-toggle-label {
+    color: #94A3B8 !important;
+}
+html.ff-dark .ff-cgpa-toggle-track {
+    background: #1E2F4D !important;
+}
+html.ff-dark .ff-cgpa-toggle input:checked + .ff-cgpa-toggle-track {
+    background: #38BDF8 !important;
 }
 html.ff-dark .ff-planner-row-meta {
     color: #94A3B8 !important;
