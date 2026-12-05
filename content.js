@@ -46,6 +46,8 @@ function initState() {
             if (uiSwitch) {
                 uiSwitch.classList.toggle('on', ffUIEnabled);
                 uiSwitch.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+                uiSwitch.setAttribute('aria-checked', String(ffUIEnabled));
+                uiSwitch.setAttribute('aria-label', uiSwitch.title);
             }
             if (ffUIEnabled !== prevUiEnabled && window.ffSetUiEnabled) {
                 window.ffSetUiEnabled(ffUIEnabled);
@@ -327,6 +329,7 @@ function ffToggleTheme() {
         const icon = btn.querySelector('.ff-theme-icon');
         if (icon) icon.textContent = nowDark ? '☀️' : '🌙';
         btn.title = nowDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+        btn.setAttribute('aria-label', btn.title);
     });
 
     // Force synchronous reflow so every element commits and renders in this exact single frame
@@ -395,21 +398,24 @@ function ffInjectTopbarToggle() {
 
     const wrapper = document.createElement('li');
     wrapper.id = 'ff-topbar-controls';
-    wrapper.style.cssText = [
-        'display:flex', 'align-items:center', 'gap:8px',
-        'padding:0 10px', 'list-style:none'
-    ].join(';');
+    wrapper.className = 'm-nav__item ff-topbar-controls';
 
     // ── UI Toggle (ReFlex on / Original off) ────────────────────────────
-    const sw = document.createElement('div');
+    const sw = document.createElement('button');
+    sw.type = 'button';
     sw.className = 'ff-switch' + (ffUIEnabled ? ' on' : '');
     sw.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(ffUIEnabled));
+    sw.setAttribute('aria-label', sw.title);
     const iconUrl = chrome.runtime.getURL('reflex-icon-24.png');
-    sw.innerHTML = `<div class="ff-switch-thumb"><img src="${iconUrl}" width="10" height="10" alt="R"></div>`;
+    sw.innerHTML = `<span class="ff-switch-thumb"><img src="${iconUrl}" width="10" height="10" alt=""></span>`;
     sw.addEventListener('click', () => {
         ffUIEnabled = !ffUIEnabled;
         sw.classList.toggle('on', ffUIEnabled);
         sw.title = ffUIEnabled ? 'Switch to Original UI' : 'Switch to ReFlex UI';
+        sw.setAttribute('aria-checked', String(ffUIEnabled));
+        sw.setAttribute('aria-label', sw.title);
         
         localStorage.setItem('ff_ui_enabled', ffUIEnabled);
         
@@ -449,10 +455,12 @@ function ffInjectTopbarToggle() {
 
     // ── Theme Toggle (☀️ / 🌙) ───────────────────────────────────────────
     const isDark = document.documentElement.classList.contains('ff-dark');
-    const themeBtn = document.createElement('div');
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
     themeBtn.className = 'ff-theme-switch' + (isDark ? ' dark' : '');
     themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
-    themeBtn.innerHTML = `<span class="ff-theme-icon">${isDark ? '☀️' : '🌙'}</span>`;
+    themeBtn.setAttribute('aria-label', themeBtn.title);
+    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${isDark ? '☀️' : '🌙'}</span>`;
     themeBtn.addEventListener('click', () => {
         ffToggleTheme();
     });
@@ -473,11 +481,13 @@ function ffInjectLoginToggle() {
     if (document.getElementById('ff-login-theme-toggle')) return;
 
     const isDark = document.documentElement.classList.contains('ff-dark');
-    const themeBtn = document.createElement('div');
+    const themeBtn = document.createElement('button');
+    themeBtn.type = 'button';
     themeBtn.id = 'ff-login-theme-toggle';
     themeBtn.className = 'ff-theme-switch ff-login-theme-switch' + (isDark ? ' dark' : '');
     themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
-    themeBtn.innerHTML = `<span class="ff-theme-icon">${isDark ? '☀️' : '🌙'}</span>`;
+    themeBtn.setAttribute('aria-label', themeBtn.title);
+    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${isDark ? '☀️' : '🌙'}</span>`;
     
     themeBtn.addEventListener('click', () => {
         ffToggleTheme();

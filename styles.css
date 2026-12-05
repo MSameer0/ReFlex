@@ -46,6 +46,17 @@
     src: url('chrome-extension://__MSG_@@extension_id__/fonts/Fredoka-Variable.woff2') format('woff2');
 }
 
+/* ── Semantic Theme Tokens ───────────────────────────────── */
+html.ff-enabled {
+    --card-bg: #ffffff;
+    --border-color: #e2e8f0;
+    --text-color: #1e293b;
+    --text-muted: #64748b;
+    --hover-bg: #f8fafc;
+    --primary-color: #2563EB;
+    --success-color: #10b981;
+}
+
 #ff-root {
     font-family: 'Inter', -apple-system, sans-serif;
     color: #1e293b;
@@ -957,6 +968,32 @@ html.ff-enabled .m-grid__item.m-footer {
     }
 }
 
+/* ── Topbar Alignment & Controls ─────────────────────────────────────────── */
+html.ff-enabled .m-topbar__nav.m-nav,
+html.ff-dark .m-topbar__nav.m-nav {
+    display: flex !important;
+    align-items: center !important;
+    height: 100% !important;
+    gap: 4px;
+}
+
+html.ff-enabled .m-topbar__nav.m-nav > .m-nav__item,
+html.ff-dark .m-topbar__nav.m-nav > .m-nav__item {
+    display: inline-flex !important;
+    align-items: center !important;
+    height: 100% !important;
+    vertical-align: middle !important;
+}
+
+#ff-topbar-controls {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 10px;
+    padding: 0 12px 0 4px !important;
+    list-style: none !important;
+    height: 100%;
+}
+
 /* ── Topbar Toggle Switch ────────────────────────────────────────────────── */
 #ff-topbar-toggle {
     display: flex;
@@ -969,11 +1006,16 @@ html.ff-enabled .m-grid__item.m-footer {
     position: relative;
     width: 44px;
     height: 24px;
+    padding: 0;
+    margin: 0;
     border-radius: 24px;
     background: #334155;
     cursor: pointer;
     transition: background 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    appearance: none;
+    -webkit-appearance: none;
+    flex-shrink: 0;
 }
 
 .ff-switch.on {
@@ -1015,25 +1057,37 @@ html.ff-enabled .m-grid__item.m-footer {
 
 /* ── Theme Toggle Button ─────────────────────────────────────────────────── */
 .ff-theme-switch {
-    width: 30px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    margin: 0;
     border-radius: 50%;
-    background: rgba(255,255,255,0.08);
-    border: 1px solid rgba(255,255,255,0.15);
-    display: flex;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.25s, transform 0.2s;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
     flex-shrink: 0;
+    appearance: none;
+    -webkit-appearance: none;
 }
 .ff-theme-switch:hover {
-    background: rgba(255,255,255,0.18);
-    transform: rotate(20deg);
+    background: #e2e8f0;
+    border-color: #2563EB;
+    transform: rotate(15deg);
 }
+html.ff-dark .ff-theme-switch,
 .ff-theme-switch.dark {
-    background: rgba(250, 204, 21, 0.12);
-    border-color: rgba(250, 204, 21, 0.35);
+    background: #162544;
+    border-color: #1E2F4D;
+}
+html.ff-dark .ff-theme-switch:hover,
+.ff-theme-switch.dark:hover {
+    background: #1E2F4D;
+    border-color: #38BDF8;
+    transform: rotate(15deg);
 }
 .ff-theme-icon { font-size: 14px; line-height: 1; }
 .ff-login-theme-switch {
@@ -1041,9 +1095,31 @@ html.ff-enabled .m-grid__item.m-footer {
     top: 20px;
     left: 20px;
     z-index: 9999;
-    background: #1e293b;
-    border-color: #334155;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+
+/* ── Light Mode Header & Scroll-to-Top Polish ────────────────────────────── */
+html.ff-enabled:not(.ff-dark) .m-header,
+html.ff-enabled:not(.ff-dark) #m_header {
+    border-bottom: 1px solid #e2e8f0 !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-scroll-top {
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1) !important;
+    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease !important;
+}
+html.ff-enabled:not(.ff-dark) .m-scroll-top i {
+    color: #2563EB !important;
+}
+html.ff-enabled:not(.ff-dark) .m-scroll-top:hover {
+    background: #f8fafc !important;
+    border-color: #2563EB !important;
+    transform: translateY(-2px);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════ */
@@ -1053,6 +1129,13 @@ html.ff-enabled .m-grid__item.m-footer {
 html.ff-dark {
     color-scheme: dark;
     accent-color: #38BDF8;
+    --card-bg: #0D182B;
+    --border-color: #1E2F4D;
+    --text-color: #F4EDE0;
+    --text-muted: #94A3B8;
+    --hover-bg: #162544;
+    --primary-color: #38BDF8;
+    --success-color: #34D399;
     --ff-bg-canvas: #0A1120;
     --ff-bg-shell: #0E182A;
     --ff-bg-card: #0D182B;
@@ -1092,15 +1175,19 @@ html.ff-dark [class*="m-wrapper"] {
 
 /* ── Shell: Header, Topbar, Brand, and Sidebar ───────────────────────────── */
 html.ff-dark .m-header,
-html.ff-dark #m_header,
+html.ff-dark #m_header {
+    background: #0E182A !important;
+    border-bottom: 1px solid #1E2F4D !important;
+    box-shadow: none !important;
+}
 html.ff-dark .m-topbar,
 html.ff-dark .m-header-head,
 html.ff-dark #m_header_nav,
 html.ff-dark #m_header_menu,
 html.ff-dark .m-header-menu,
-html.ff-dark [class*="m-header"] {
+html.ff-dark [class*="m-header"]:not(.m-header):not(#m_header) {
     background: #0E182A !important;
-    border-bottom: 1px solid #1E2F4D !important;
+    border-bottom: none !important;
     box-shadow: none !important;
 }
 html.ff-dark .m-header-menu .m-menu__nav,
@@ -1146,6 +1233,25 @@ html.ff-dark .m-footer .m-container {
 html.ff-dark .m-footer span,
 html.ff-dark .m-footer .m-footer__copyright {
     color: #94A3B8 !important;
+}
+
+/* ── Floating Scroll-to-Top Button (Dark Mode) ──────────────────────────── */
+html.ff-dark .m-scroll-top {
+    background: #111D33 !important;
+    border: 1px solid #1E2F4D !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45) !important;
+    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease !important;
+}
+html.ff-dark .m-scroll-top i {
+    color: #94A3B8 !important;
+}
+html.ff-dark .m-scroll-top:hover {
+    background: #162544 !important;
+    border-color: #38BDF8 !important;
+    transform: translateY(-2px);
+}
+html.ff-dark .m-scroll-top:hover i {
+    color: #38BDF8 !important;
 }
 
 /* ── Extension On/Off Switch in Dark Mode ────────────────────────────────── */
@@ -1447,7 +1553,18 @@ html.ff-dark .alert, html.ff-dark .m-alert {
 }
 
 /* ── ReFlex Dashboard — Dark Overrides ───────────────────────────────────── */
-html.ff-dark #ff-root { color: #CBD5E1 !important; }
+html.ff-dark /* ── Semantic Theme Tokens ───────────────────────────────── */
+html.ff-enabled {
+    --card-bg: #ffffff;
+    --border-color: #e2e8f0;
+    --text-color: #1e293b;
+    --text-muted: #64748b;
+    --hover-bg: #f8fafc;
+    --primary-color: #2563EB;
+    --success-color: #10b981;
+}
+
+#ff-root { color: #CBD5E1 !important; }
 html.ff-dark .ff-header h2 { color: #F4EDE0 !important; }
 
 /* Course Tabs */
