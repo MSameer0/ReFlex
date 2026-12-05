@@ -2569,12 +2569,17 @@ html.ff-dark .ff-grand-total-card {
     padding: 0;
     color: inherit;
     outline: none;
+    border-radius: 4px;
     cursor: pointer;
     display: flex;
     align-items: center;
     user-select: none;
     opacity: 0.4;
     transition: opacity 0.2s;
+}
+.ff-unlock-btn:focus:not(:focus-visible) {
+    outline: none !important;
+    box-shadow: none !important;
 }
 .ff-unlock-btn.ff-unlocked {
     opacity: 0.6;

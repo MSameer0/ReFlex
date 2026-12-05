@@ -3589,7 +3589,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     });
 
     sidebar.querySelectorAll('.ff-unlock-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
             const code = btn.dataset.code;
             _gpaUnlocked[code] = !_gpaUnlocked[code];
             const isNowUnlocked = _gpaUnlocked[code];
@@ -3644,6 +3644,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             }
 
             recalculateSemesterGpa(coursesData, sidebar);
+            if (e && e.detail > 0) btn.blur();
         });
     });
 
