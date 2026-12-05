@@ -39,3 +39,15 @@ Whenever an update announcement or floating note is requested for a new release 
 - **Session Fallback:** Synchronous write to `sessionStorage` on dismiss.
 - **Login Route Exclusion:** Never inject on login routes (`location.href.toLowerCase().includes('/login')`).
 - **SPA Integration:** Automatically hooks into page load and SPA navigation changes (`handleNavChange` in `ff-observer.js`).
+
+---
+
+## Testing & Pre-Push Protocol
+
+- **Mandatory Pre-Push Check:** Before committing or pushing any code changes (and when reviewing PRs), **always** run:
+  ```powershell
+  node tests/run.js
+  ```
+  All checks (`Build`, `Marks`, `CGPA`, `Attendance`) must pass with exit code `0` before pushing.
+- **Adding New Tests:** Whenever modifying or adding grade math, weight reconciliation, CGPA calculations, attendance tier logic, or parser/manifest behavior, add corresponding regression test cases in `tests/run.js` (and keep `tests/run.js` slice anchors updated if functions are moved or renamed).
+- **Packaging Exclusion:** Exclude `tests/` (along with `cloudflare-worker/`, `transcript_screenshot.png`, and `*.md`) when building Chrome Web Store release `.zip` packages so zero extra bytes are shipped to users.
