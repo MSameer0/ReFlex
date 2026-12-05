@@ -2236,7 +2236,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             </div>
             <div class="ff-bar-wrapper">
                 <div class="ff-bar-track">
-                    <div class="ff-bar-fill" style="width:0%" data-pct="${Math.min(overallPct,100).toFixed(1)}"></div>
+                    <div class="ff-bar-fill" style="--pct:0" data-pct="${Math.min(overallPct,100).toFixed(1)}"></div>
                     <div class="ff-ptr ff-ptr-me" style="left:${Math.min(overallPct,100).toFixed(1)}%">
                         <span class="ff-ptr-label-me">&#9660; ${overallPct.toFixed(2)}%</span>
                         <div class="ff-ptr-line-me"></div>
@@ -2264,7 +2264,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         // Animate the bar fill
         requestAnimationFrame(() => {
             overallCard.querySelectorAll('.ff-bar-fill[data-pct]').forEach(bar => {
-                setTimeout(() => { bar.style.width = bar.dataset.pct + '%'; }, 80);
+                setTimeout(() => {
+                    bar.style.setProperty('--pct', (Math.min(parseFloat(bar.dataset.pct) || 0, 100) / 100).toFixed(4));
+                }, 80);
             });
         });
 
@@ -2569,7 +2571,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         
         // Update bar fill
         const barFill = panel.querySelector('.ff-bar-fill');
-        if (barFill) barFill.style.width = Math.min(overallPct, 100).toFixed(1) + '%';
+        if (barFill) barFill.style.setProperty('--pct', (Math.min(overallPct, 100) / 100).toFixed(4));
         
         // Update "me" pointer
         const ptrMe = panel.querySelector('.ff-ptr-me');
