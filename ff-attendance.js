@@ -181,6 +181,19 @@ const DESI_WARNS = {
     ]
 };
 
+const PERFECT_ATT_MSGS = [
+    '100% attendance. Teacher se zyada toh aap class mein hote ho.',
+    '100% attendance! Keep up the consistency, it genuinely pays off.',
+    '8 baje ki class bhi nahi chhori? Respect hai ustaad.',
+    'Mood bana to {maxAbsents} ka poora quota semester ke baad use karlena.',
+    'Zero bunks so far. Aapki neend ko salaam.',
+    'Not a single absent yet. Proxy lagane walon ke liye ek misaal.',
+    'Zero absents so far — solid discipline, keep it going!',
+    'Clean 100% record — showing up every day is half the battle won.'
+];
+
+const PERFECT_COLOR = { dark: '#34d399', light: '#059669' };
+
 const TIER_COLORS = {
     drop: { dark: '#f87171', light: '#b91c1c' }, // Deep Velvet Red (Exceeded limit)
     0:    { dark: '#ef4444', light: '#dc2626' }, // Bright Crimson (0 offs left)
@@ -192,32 +205,35 @@ const TIER_COLORS = {
 /**
  * Computes warning tier, remaining offs, and theme-appropriate color for a subject.
  */
-function getAttendanceTier(absents, warnAt, maxAbsents, isDark) {
+function getAttendanceTier(absents, warnAt, maxAbsents, isDark, isPerfect = false) {
     const remaining = Math.round((maxAbsents - absents) * 10) / 10;
     let tierKey;
-    if (remaining < 0)       tierKey = 'drop';
+    if (isPerfect)           tierKey = 'perfect';
+    else if (remaining < 0)  tierKey = 'drop';
     else if (remaining <= 0) tierKey = 0;
     else if (remaining <= 1) tierKey = 1;
     else if (remaining <= 2) tierKey = 2;
     else                     tierKey = 3;
 
-    const danger = absents >= warnAt;
-    const activeColor = danger
-        ? (isDark ? TIER_COLORS[tierKey].dark : TIER_COLORS[tierKey].light)
-        : (isDark ? '#94a3b8' : '#2c3e50');
+    const danger = !isPerfect && absents >= warnAt;
+    const activeColor = isPerfect
+        ? (isDark ? PERFECT_COLOR.dark : PERFECT_COLOR.light)
+        : danger
+            ? (isDark ? TIER_COLORS[tierKey].dark : TIER_COLORS[tierKey].light)
+            : (isDark ? '#94a3b8' : '#2c3e50');
 
     return { remaining, tierKey, danger, activeColor };
 }
 
-function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false) {
-    const { remaining, tierKey } = getAttendanceTier(absents, warnAt, maxAbsents, false);
+function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false, isPerfect = false) {
+    const { remaining, tierKey } = getAttendanceTier(absents, warnAt, maxAbsents, false, isPerfect);
 
     // Return cached message if not forced, same tier, AND absents haven't changed
     if (!forceNew && table._ffCachedWarnKey === tierKey && table._ffCachedAbsents === absents && table._ffCachedWarnMsg) {
         return table._ffCachedWarnMsg;
     }
 
-    const pool = DESI_WARNS[tierKey];
+    const pool = tierKey === 'perfect' ? PERFECT_ATT_MSGS : DESI_WARNS[tierKey];
     // Exclude the currently displayed template so re-rolling always produces a new line
     const currentTemplate = table._ffCachedRawTemplate;
     const available = (forceNew && pool.length > 1 && currentTemplate)
@@ -250,20 +266,26 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // ─ count absent HOURS (each absent lecture × its duration) ─
     const dataRows = getDataRows(table);
     let absentHours = 0;
+    let hasMarkedClasses = false;
     dataRows.forEach(row => {
         const tds = row.querySelectorAll('td');
         const presCell = tds[presenceIdx];
-        if (presCell && presCell.textContent.trim().toUpperCase() === 'A') {
+        const presText = presCell ? presCell.textContent.trim().toUpperCase() : '';
+        if (presText && presText !== '-') {
+            hasMarkedClasses = true;
+        }
+        if (presText === 'A') {
             const dur = durationIdx >= 0 ? (parseFloat(tds[durationIdx]?.textContent) || 1) : 1;
             absentHours += dur;
         }
     });
 
     const absents = absentHours; // alias for readability below
+    const isPerfect = absents === 0 && hasMarkedClasses;
 
     // ─ detect current theme ─
     const isDark = document.documentElement.classList.contains('ff-dark');
-    const tier   = getAttendanceTier(absents, warnAt, maxAbsents, isDark);
+    const tier   = getAttendanceTier(absents, warnAt, maxAbsents, isDark, isPerfect);
     const { danger, activeColor } = tier;
 
     // ─ build bar ─
@@ -282,9 +304,9 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     counter.style.cssText = `font-weight:700;color:${activeColor};`;
     counter.textContent = `Absent Hours: ${absents} / ${maxAbsents}h`;
 
-    // Warning message
+    // Warning or 100% attendance message
     const warn = document.createElement('span');
-    if (danger) {
+    if (danger || isPerfect) {
         warn.style.cssText = [
             `color:${activeColor}`,
             'font-weight:700',
@@ -295,7 +317,7 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
             'transition:transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.15s ease'
         ].join(';');
         warn.title = 'Click to roll';
-        warn.textContent = getWarningMessage(table, absents, warnAt, maxAbsents);
+        warn.textContent = getWarningMessage(table, absents, warnAt, maxAbsents, false, isPerfect);
 
         let isRolling = false;
         warn.addEventListener('click', () => {
@@ -304,7 +326,7 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
             warn.style.transform = 'scale(0.92)';
             warn.style.opacity = '0.5';
             setTimeout(() => {
-                warn.textContent = getWarningMessage(table, absents, warnAt, maxAbsents, true);
+                warn.textContent = getWarningMessage(table, absents, warnAt, maxAbsents, true, isPerfect);
                 warn.style.transform = 'scale(1)';
                 warn.style.opacity = '1';
                 setTimeout(() => { isRolling = false; }, 140);
@@ -343,7 +365,7 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     });
 
     bar.appendChild(counter);
-    if (danger) bar.appendChild(warn);
+    if (danger || isPerfect) bar.appendChild(warn);
     bar.appendChild(sortBtn);
 
     while (table.previousElementSibling && table.previousElementSibling.classList.contains('ff-att-bar')) {
