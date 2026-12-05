@@ -14,6 +14,7 @@
     let _outsideClickHandler = null; // Hoisted ref for drawer outside-click listener
     let _semDropdownCloseHandler = null; // Hoisted ref for semester dropdown listener
     let _overlayEscapeHandler = null; // Hoisted ref for Escape dismissal across overlays
+    let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
 
 function initState() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
@@ -3450,7 +3451,6 @@ window.ffRunTutorial = function() {
 // 7. GPA PLANNER SIDEBAR
 // ══════════════════════════════════════════════════════════════════════════
 
-let _gpaSidebarOpen = false;
 let _gpaSelections = {};
 let _gpaUnlocked = {};
 let _gpaCreditCache = {};
