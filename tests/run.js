@@ -56,6 +56,13 @@ suite('Build', 'manifest.json & ff-letter-messages.json are valid and assets exi
     assert.ok(Array.isArray(letterData.TIERS) && letterData.TIERS.length > 0, 'TIERS must be non-empty');
 });
 
+suite('Build', 'styles.css uses extension URLs for Inter and defines --danger-color', () => {
+    const css = readRootFile('styles.css');
+    assert.ok(!css.includes("url('fonts/Inter-"), 'styles.css must not use relative fonts/Inter- URLs');
+    assert.ok(css.includes("chrome-extension://__MSG_@@extension_id__/fonts/Inter-"), 'styles.css must use extension URL for Inter WOFF2');
+    assert.ok(css.includes('--danger-color:'), 'styles.css must define --danger-color');
+});
+
 // ── 2. Marks & Weightage Reconciliation Tests ────────────────────────────
 const contentJs = readRootFile('content.js');
 

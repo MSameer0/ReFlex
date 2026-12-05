@@ -6,28 +6,28 @@
     font-style: normal;
     font-weight: 400;
     font-display: swap;
-    src: url('fonts/Inter-Regular.woff2') format('woff2');
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Inter-Regular.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Inter';
     font-style: normal;
     font-weight: 500;
     font-display: swap;
-    src: url('fonts/Inter-Medium.woff2') format('woff2');
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Inter-Medium.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Inter';
     font-style: normal;
     font-weight: 600;
     font-display: swap;
-    src: url('fonts/Inter-SemiBold.woff2') format('woff2');
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Inter-SemiBold.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Inter';
     font-style: normal;
     font-weight: 700;
     font-display: swap;
-    src: url('fonts/Inter-Bold.woff2') format('woff2');
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Inter-Bold.woff2') format('woff2');
 }
 
 /* ── Bundled Playpen Sans & Fredoka Fonts (Transcript Letter) ── */
@@ -55,6 +55,11 @@ html.ff-enabled {
     --hover-bg: #f8fafc;
     --primary-color: #2563EB;
     --success-color: #10b981;
+    --danger-color: #dc2626;
+    --ff-text-2xs: 11.5px;
+    --ff-text-xs: 12px;
+    --ff-text-sm: 13px;
+    --ff-text-base: 14px;
 }
 
 #ff-root {
@@ -124,7 +129,7 @@ html.ff-enabled {
 }
 /* Subject name — smaller muted second line */
 .ff-tab-name {
-    font-size: 0.72rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 400;
     color: #94a3b8;
     white-space: normal;
@@ -171,7 +176,7 @@ html.ff-enabled {
 /* ── Progress card ───────────────────────────────────────── */
 .ff-progress-card { margin-bottom: 28px; }
 .ff-oa-label {
-    font-size: 0.75rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     color: #94a3b8;
     letter-spacing: 0.08em;
@@ -185,8 +190,9 @@ html.ff-enabled {
     margin-bottom: 18px;
 }
 .ff-big-score {
-    font-size: 2.8rem;
+    font-size: 36px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: #0f172a;
     line-height: 1;
 }
@@ -263,7 +269,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 .ff-threshold-label,
 .ff-threshold-pct {
     position: absolute;
-    font-size: 0.65rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 700;
     color: #94a3b8;
     background: #fff;
@@ -279,7 +285,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 }
 .ff-threshold-pct {
     top: -18px;
-    font-size: 0.6rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     transform: translateY(4px);
 }
 .ff-threshold-label.ff-threshold-golden,
@@ -319,9 +325,10 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 }
 .ff-ptr-label-me {
     position: absolute;
-    top: -20px;
-    font-size: 0.75rem;
+    top: -22px;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: #2563EB;
     white-space: nowrap;
 }
@@ -338,8 +345,9 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 }
 .ff-ptr-label {
     margin-top: 4px;
-    font-size: 0.72rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
     color: #64748b;
     white-space: nowrap;
 }
@@ -376,7 +384,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     margin-bottom: 12px;
 }
 .ff-weight-badge {
-    font-size: 0.78rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     color: #2563EB;
     background: rgba(37, 99, 235, 0.08);
@@ -384,8 +392,9 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     border-radius: 6px;
 }
 .ff-status-pill {
-    font-size: 0.78rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     padding: 4px 10px;
     border-radius: 20px;
 }
@@ -406,16 +415,16 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 .ff-score-col { display: flex; flex-direction: column; }
 .ff-score-col.right { align-items: flex-end; }
 .ff-score-label {
-    font-size: 0.7rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 600;
     letter-spacing: 0.07em;
     text-transform: uppercase;
     color: #94a3b8;
     margin-bottom: 6px;
 }
-.ff-score     { font-size: 2rem;  font-weight: 700; color: #0f172a; line-height: 1; }
-.ff-score-avg { font-size: 1.6rem; font-weight: 600; color: #475569; line-height: 1; }
-.ff-score-sub { font-size: 0.8rem; color: #94a3b8; margin-top: 4px; }
+.ff-score     { font-size: 26px; font-weight: 700; color: #0f172a; line-height: 1; font-variant-numeric: tabular-nums; }
+.ff-score-avg { font-size: 21px; font-weight: 600; color: #475569; line-height: 1; font-variant-numeric: tabular-nums; }
+.ff-score-sub { font-size: var(--ff-text-xs, 12px); color: #94a3b8; margin-top: 4px; }
 
 .ff-card.ff-alert {
     border-color: rgba(239,68,68,0.25);
@@ -450,21 +459,23 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     padding-left: 8px;
 }
 .ff-item-label { font-weight: 500; color: #475569; }
-.ff-item-val   { font-weight: 600; color: #1e293b; }
-.ff-item-avg   { color: #94a3b8; min-width: 70px; text-align: right; }
+.ff-item-val   { font-weight: 600; color: #1e293b; font-variant-numeric: tabular-nums; }
+.ff-item-avg   { color: #94a3b8; min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
 .ff-item-minmax {
     color: #0284C7;
     background: rgba(2, 132, 199, 0.08);
     padding: 2px 6px;
     border-radius: 4px;
-    font-size: 0.75rem;
+    font-size: var(--ff-text-2xs, 11.5px);
+    font-variant-numeric: tabular-nums;
     margin-left: 8px;
     white-space: nowrap;
 }
 /* Per-item weightage pill */
 .ff-item-weightage {
-    font-size: 0.72rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: #2563EB;
     background: rgba(37, 99, 235, 0.07);
     border: 1px solid rgba(37, 99, 235, 0.15);
@@ -482,7 +493,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     justify-content: center;
     background: #ef4444;
     color: white;
-    font-size: 0.65rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 700;
     width: 16px;
     height: 16px;
@@ -497,7 +508,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     background: #fef9c3;
     color: #854d0e;
     border: 1px solid #fde68a;
-    font-size: 0.62rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 700;
     padding: 1px 5px;
     border-radius: 4px;
@@ -508,7 +519,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     background: #fef3c7;
     color: #92400e;
     border: 1px solid #fcd34d;
-    font-size: 0.62rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 700;
     padding: 1px 5px;
     border-radius: 4px;
@@ -543,8 +554,8 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     background: rgba(37, 99, 235, 0.04);
     box-shadow: 0 0 12px rgba(37, 99, 235, 0.1);
 }
-.ff-ring span  { font-size: 1.1rem; font-weight: 700; color: #1e293b; }
-.ff-ring small { font-size: 0.6rem; color: #94a3b8; text-transform: uppercase; font-weight: 600; }
+.ff-ring span  { font-size: 15px; font-weight: 700; color: #1e293b; font-variant-numeric: tabular-nums; }
+.ff-ring small { font-size: var(--ff-text-2xs, 11.5px); color: #94a3b8; text-transform: uppercase; font-weight: 600; line-height: 1.1; }
 
 /* ── Course list ─────────────────────────────────────────── */
 .ff-course-list { display: flex; flex-direction: column; gap: 12px; }
@@ -560,7 +571,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 }
 .ff-course-item:hover { background: #f1f5f9; }
 .ff-course-name { font-size: 1rem; font-weight: 600; color: #1e293b; margin-bottom: 5px; }
-.ff-course-meta { font-size: 0.85rem; color: #94a3b8; }
+.ff-course-meta { font-size: var(--ff-text-xs, 12px); color: #94a3b8; }
 .ff-weight-text {
     color: #2563EB;
     margin-left: 10px;
@@ -571,7 +582,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 .ff-contrib-text {
     display: inline-block;
     margin-left: 10px;
-    font-size: 0.8rem;
+    font-size: var(--ff-text-xs, 12px);
     color: #16a34a;
     font-weight: 600;
     background: rgba(22,163,74,0.08);
@@ -632,7 +643,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
     border-top: 1px solid #f1f5f9;
 }
 .ff-gpa-label {
-    font-size: 0.8rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     color: #94a3b8;
     text-transform: uppercase;
@@ -641,7 +652,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 }
 /* Compact tier picker */
 .ff-tier-sel {
-    font-size: 0.8rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     color: #2563EB;
     background: rgba(37, 99, 235, 0.07);
@@ -1099,7 +1110,7 @@ html.ff-dark .m-header .m-subheader__title {
 html.ff-enabled .m-header .m-header-head:has(.m-subheader__title) label,
 html.ff-dark .m-header .m-header-head:has(.m-subheader__title) label {
     margin: 0 !important;
-    font-size: 0.78rem !important;
+    font-size: var(--ff-text-xs, 12px) !important;
     font-weight: 500 !important;
     line-height: 1.25 !important;
     white-space: nowrap !important;
@@ -1388,7 +1399,8 @@ html.ff-enabled .progress .progress-bar,
 html.ff-dark .progress .progress-bar {
     border-radius: 999px !important;
     font-weight: 700 !important;
-    font-size: 0.78rem !important;
+    font-size: var(--ff-text-xs, 12px) !important;
+    font-variant-numeric: tabular-nums;
     line-height: 22px !important;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
@@ -1400,6 +1412,10 @@ html.ff-dark .progress {
 
 html.ff-dark .progress .progress-bar {
     color: #ffffff !important;
+}
+
+html.ff-enabled table td {
+    font-variant-numeric: tabular-nums;
 }
 
 /* Native Select & Form Controls */
@@ -1553,6 +1569,7 @@ html.ff-dark {
     --hover-bg: #162544;
     --primary-color: #38BDF8;
     --success-color: #34D399;
+    --danger-color: #F87171;
     --ff-bg-canvas: #0A1120;
     --ff-bg-shell: #0E182A;
     --ff-bg-card: #0D182B;
@@ -2122,7 +2139,7 @@ html.ff-dark .ff-tier-sel {
     background-size: 10px 6px !important;
     padding: 4px 24px 4px 8px !important;
     border-radius: 8px !important;
-    font-size: 0.8rem !important;
+    font-size: var(--ff-text-xs, 12px) !important;
     font-weight: 600 !important;
     cursor: pointer !important;
     outline: none !important;
@@ -2400,12 +2417,13 @@ html.ff-dark .m-portlet__head-text * {
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
-    font-size: 0.875rem;
+    font-size: var(--ff-text-sm, 13px);
     font-family: 'Inter', -apple-system, sans-serif;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 .ff-att-counter {
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
 }
 .ff-att-warn {
     font-weight: 700;
@@ -2423,7 +2441,7 @@ html.ff-dark .m-portlet__head-text * {
     background: #2563EB;
     color: #ffffff;
     font-family: 'Inter', -apple-system, sans-serif;
-    font-size: 0.82rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     cursor: pointer;
     transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
@@ -2727,7 +2745,7 @@ html.ff-dark .m-dropdown__body .btn * {
 .ff-tr-meta {
     display: flex;
     gap: 8px;
-    font-size: 0.8rem;
+    font-size: var(--ff-text-xs, 12px);
     align-items: center;
     flex-wrap: wrap;
 }
@@ -2745,11 +2763,13 @@ html.ff-dark .m-dropdown__body .btn * {
 .ff-tr-contrib {
     color: #22c55e;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
 }
 
 .ff-subject-gpa {
-    font-size: 1.15rem;
+    font-size: 15px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: #475569;
     font-family: 'Inter', sans-serif;
 }
@@ -2854,7 +2874,7 @@ html.ff-dark .ff-updates-drawer-content {
     border: 1px solid #e2e8f0;
     border-radius: 10px;
     cursor: pointer;
-    font-size: 0.85rem;
+    font-size: var(--ff-text-xs, 12px);
     transition: all 0.2s ease;
 }
 .ff-updates-drawer-row:hover {
@@ -2883,6 +2903,7 @@ html.ff-dark .ff-updates-drawer-content {
 }
 .ff-updates-drawer-row-score {
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: #1e293b;
 }
 
@@ -2932,7 +2953,7 @@ html.ff-dark .ff-updates-drawer-content {
     border-top: none;
     border-radius: 0 0 12px 12px;
     padding: 6px 18px;
-    font-size: 0.8rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     color: #2563EB;
     cursor: pointer;
@@ -3087,7 +3108,7 @@ html.ff-dark .ff-login-theme-switch {
     gap: 6px;
 }
 .ff-gt-label {
-    font-size: 0.75rem;
+    font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 600;
     color: rgba(255, 255, 255, 0.75);
     letter-spacing: 0.05em;
@@ -3095,6 +3116,7 @@ html.ff-dark .ff-login-theme-switch {
 .ff-gt-val {
     font-size: 1.3rem;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     color: #ffffff;
 }
 .ff-gt-val.ff-gt-highlight {
@@ -3297,6 +3319,7 @@ html.ff-dark .ff-grand-total-card {
 .ff-gpa-hero-value {
     font-size: 2.55rem;
     font-weight: 800;
+    font-variant-numeric: tabular-nums;
     line-height: 1.15;
     margin-top: 6px;
     letter-spacing: -0.04em;
@@ -3363,7 +3386,7 @@ html.ff-dark .ff-grand-total-card {
     padding-right: 16px;
 }
 .ff-planner-row-meta {
-    font-size: 0.8rem;
+    font-size: var(--ff-text-xs, 12px);
     color: var(--text-muted, #64748b);
     margin-top: 4px;
     font-weight: 400;
@@ -3540,7 +3563,7 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
     border-radius: 9px;
     color: var(--text-color, #1e293b);
     font-family: 'Inter', -apple-system, sans-serif;
-    font-size: 0.84rem;
+    font-size: var(--ff-text-sm, 13px);
     font-weight: 600;
     cursor: pointer;
     transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
@@ -3677,7 +3700,7 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
     border: 1px solid rgba(37, 99, 235, 0.3);
     background: rgba(37, 99, 235, 0.1);
     color: #2563EB;
-    font-size: 0.78rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -4076,7 +4099,7 @@ html.ff-dark .ff-skeleton-bar {
     gap: 12px;
 }
 .ff-tutorial-counter {
-    font-size: 0.78rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 600;
     color: #64748b;
 }
