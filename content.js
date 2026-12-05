@@ -946,7 +946,9 @@ function mountRoot() {
     if (root) root.remove();
     root = document.createElement('div');
     root.id = 'ff-root';
-    const content = document.querySelector('.m-content, #m-content, .m-body');
+    // Check each selector separately: .m-body is an ancestor of .m-content, so a
+    // combined selector would match .m-body first and leave native content beside #ff-root.
+    const content = document.querySelector('.m-content') || document.querySelector('#m-content') || document.querySelector('.m-body');
     if (content) content.prepend(root);
     else document.body.appendChild(root);
     return root;
@@ -959,6 +961,14 @@ function hideNative() {
             el.style.display = 'none';
         }
     });
+    // Native semester <select> (Marks/Attendance) sits outside .m-portlet. Hide its
+    // wrapper but keep the select in the DOM so form submission still works.
+    const sem = document.querySelector('select#SemId');
+    const semWrap = sem && (sem.closest('.row') || sem.closest('form'));
+    if (semWrap && !semWrap.closest('#ff-root') && !semWrap.contains(document.getElementById('ff-root'))) {
+        semWrap.dataset.ffHidden = '1';
+        semWrap.style.display = 'none';
+    }
 }
 
 // Credit-hour & CGPA baseline caches for attendance & GPA planner
