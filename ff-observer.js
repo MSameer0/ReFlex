@@ -266,7 +266,8 @@ function syncSidebar() {
 function handleNavChange() {
     if (isCloudflareChallenge()) {
         try { sessionStorage.removeItem('ff_pending_tutorial_replay'); } catch (e) {}
-        document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled');
+        document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled', 'ff-sidebar-collapsed', 'ff-sidebar-animating');
+        document.getElementById('ff-sidebar-toggle')?.remove();
         tearDown();
         return;
     }
@@ -288,6 +289,7 @@ function handleNavChange() {
     if (samePageAlreadyDone) {
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
@@ -306,6 +308,7 @@ function handleNavChange() {
         if (changed) tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffSyncSidebarState && window.ffSyncSidebarState();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
@@ -316,6 +319,7 @@ function handleNavChange() {
         tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         return;
     }
@@ -331,6 +335,7 @@ function handleNavChange() {
         tearDown();
         window.ffInjectTopbarToggle && window.ffInjectTopbarToggle();
         window.ffInjectUpdateNote && window.ffInjectUpdateNote();
+        window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
 
         // Immediate check — page may already be fully loaded with no pending mutations
         const curUrl = location.href.toLowerCase();
@@ -346,6 +351,7 @@ function setUiEnabled(enabled) {
     if (!enabled) {
         document.documentElement.classList.remove('ff-veil-native', 'ff-enabled');
         tearDown();
+        window.ffSyncSidebarState && window.ffSyncSidebarState();
         return;
     }
     document.documentElement.classList.add('ff-enabled');
@@ -379,7 +385,8 @@ function tearDown() {
 
 function watchNavigation() {
     if (isCloudflareChallenge()) {
-        document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled');
+        document.documentElement.classList.remove('ff-veil-native', 'ff-dark', 'ff-enabled', 'ff-sidebar-collapsed', 'ff-sidebar-animating');
+        document.getElementById('ff-sidebar-toggle')?.remove();
         tearDown();
         return;
     }

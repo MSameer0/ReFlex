@@ -20,6 +20,16 @@
             if (url.includes('marks') || url.includes('transcript')) {
                 root.classList.add('ff-veil-native');
             }
+            if (!path.includes('/login') && !url.includes('/login')) {
+                try {
+                    if (localStorage.getItem('ff_sidebar_collapsed') === 'true') {
+                        root.classList.add('ff-sidebar-collapsed');
+                    }
+                    if (localStorage.getItem('ff_sidebar_fixed_mode') !== 'false') {
+                        root.classList.add('ff-sidebar-fixed-mode');
+                    }
+                } catch (e) {}
+            }
         }
 
         try {

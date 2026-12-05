@@ -835,6 +835,142 @@ html.ff-enabled .m-grid__item.m-footer {
     -webkit-box-shadow: none !important;
 }
 
+/* ── Retractable Desktop Sidebar (>= 1025px) ───────────────────────────── */
+#ff-sidebar-toggle {
+    display: none;
+}
+
+@media (min-width: 1025px) {
+    html.ff-enabled.ff-sidebar-animating .m-body {
+        overflow-x: clip !important;
+    }
+
+    html.ff-enabled.ff-sidebar-animating #m_aside_left {
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                    margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                    box-shadow 0.28s ease,
+                    border-color 0.28s ease !important;
+        will-change: transform, margin-left;
+    }
+
+    html.ff-enabled.ff-sidebar-animating .m-body,
+    html.ff-enabled.ff-sidebar-animating .m-wrapper {
+        transition: padding-left 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+
+    html.ff-enabled.ff-sidebar-animating .m-footer,
+    html.ff-enabled.ff-sidebar-animating footer.m-footer,
+    html.ff-enabled.ff-sidebar-animating .m-grid__item.m-footer {
+        transition: margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+
+    html.ff-enabled.ff-sidebar-animating #ff-sidebar-toggle {
+        transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                    background-color 0.2s ease,
+                    border-color 0.2s ease,
+                    color 0.2s ease,
+                    box-shadow 0.2s ease !important;
+    }
+
+    /* Collapsed: Fixed-position Metronic sidebar mode */
+    html.ff-enabled.ff-sidebar-collapsed.ff-sidebar-fixed-mode #m_aside_left {
+        transform: translateX(calc(-100% - 2px)) !important;
+        box-shadow: none !important;
+        border-right-color: transparent !important;
+        pointer-events: none !important;
+    }
+
+    html.ff-enabled.ff-sidebar-collapsed.ff-sidebar-fixed-mode .m-body,
+    html.ff-enabled.ff-sidebar-collapsed.ff-sidebar-fixed-mode .m-wrapper {
+        padding-left: 0 !important;
+    }
+
+    html.ff-enabled.ff-sidebar-collapsed.ff-sidebar-fixed-mode .m-footer,
+    html.ff-enabled.ff-sidebar-collapsed.ff-sidebar-fixed-mode footer.m-footer,
+    html.ff-enabled.ff-sidebar-collapsed.ff-sidebar-fixed-mode .m-grid__item.m-footer {
+        margin-left: 0 !important;
+    }
+
+    /* Collapsed: Flex-flow Metronic sidebar mode */
+    html.ff-enabled.ff-sidebar-collapsed:not(.ff-sidebar-fixed-mode) #m_aside_left {
+        margin-left: calc(-1 * var(--ff-sidebar-width, 110px)) !important;
+        flex-shrink: 0 !important;
+        box-shadow: none !important;
+        border-right-color: transparent !important;
+        pointer-events: none !important;
+    }
+
+    html.ff-enabled.ff-sidebar-collapsed:not(.ff-sidebar-fixed-mode) .m-wrapper {
+        min-width: 0 !important;
+    }
+
+    /* Edge-mounted sidebar toggle tab */
+    html.ff-enabled #ff-sidebar-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: 50%;
+        transform: translateY(-50%);
+        left: var(--ff-sidebar-width, 110px);
+        z-index: 101;
+        width: 20px;
+        height: 42px;
+        padding: 0;
+        border-radius: 0 8px 8px 0;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-left: none;
+        background: #1e2a4a;
+        color: rgba(255, 255, 255, 0.65);
+        box-shadow: none;
+        cursor: pointer;
+        transition: background-color 0.2s ease,
+                    border-color 0.2s ease,
+                    color 0.2s ease,
+                    box-shadow 0.2s ease;
+    }
+
+    html.ff-enabled #ff-sidebar-toggle:hover {
+        background: #24345c;
+        border-color: #3B82F6;
+        color: #ffffff;
+        box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+    }
+
+    html.ff-enabled #ff-sidebar-toggle:focus:not(:focus-visible) {
+        outline: none !important;
+    }
+
+    html.ff-enabled.ff-sidebar-collapsed #ff-sidebar-toggle {
+        left: 0;
+    }
+
+    html.ff-dark.ff-enabled #ff-sidebar-toggle {
+        background: #0E182A;
+        border-color: #1E2F4D;
+        color: #94A3B8;
+        box-shadow: none;
+    }
+
+    html.ff-dark.ff-enabled #ff-sidebar-toggle:hover {
+        background: #13223b;
+        border-color: #38BDF8;
+        color: #38BDF8;
+        box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+    }
+
+    #ff-sidebar-toggle svg {
+        width: 12px;
+        height: 12px;
+        display: block;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    html.ff-enabled.ff-sidebar-collapsed #ff-sidebar-toggle svg {
+        transform: rotate(180deg);
+    }
+}
+
 /* ── Topbar Toggle Switch ────────────────────────────────────────────────── */
 #ff-topbar-toggle {
     display: flex;
@@ -3927,7 +4063,8 @@ html.ff-dark .ff-letter-modal-btn:hover {
     .ff-letter-envelope-wrap,
     .ff-letter-modal-backdrop,
     .ff-letter-dock-btn,
-    #ff-letter-fly-clone {
+    #ff-letter-fly-clone,
+    #ff-sidebar-toggle {
         display: none !important;
     }
 }
@@ -3948,7 +4085,8 @@ html.ff-enabled:not(.ff-dark) {
     .ff-letter-envelope-btn,
     .ff-letter-dock-btn,
     .ff-letter-modal-close,
-    .ff-letter-modal-btn
+    .ff-letter-modal-btn,
+    #ff-sidebar-toggle
 ):focus-visible {
     outline: 2px solid #2563EB !important;
     outline-offset: 2px !important;
@@ -3964,7 +4102,8 @@ html.ff-dark :where(
     .ff-letter-envelope-btn,
     .ff-letter-dock-btn,
     .ff-letter-modal-close,
-    .ff-letter-modal-btn
+    .ff-letter-modal-btn,
+    #ff-sidebar-toggle
 ):focus-visible {
     outline-color: #38BDF8 !important;
 }
@@ -3981,5 +4120,14 @@ html.ff-dark :where(
     .ff-letter-dock-pop {
         animation: none !important;
         will-change: auto;
+    }
+
+    #m_aside_left,
+    .m-body,
+    .m-wrapper,
+    .m-footer,
+    #ff-sidebar-toggle,
+    #ff-sidebar-toggle svg {
+        transition: none !important;
     }
 }

@@ -431,6 +431,7 @@ function ffInjectTopbarToggle() {
                     el.style.display = '';
                     delete el.dataset.ffHidden;
                 });
+                window.ffSyncSidebarState && window.ffSyncSidebarState();
             }
         } else {
             document.documentElement.classList.add('ff-enabled');
@@ -441,6 +442,7 @@ function ffInjectTopbarToggle() {
                 if (url.includes('marks'))      window.ffRunMarks      && window.ffRunMarks();
                 else if (url.includes('transcript')) window.ffRunTranscript && window.ffRunTranscript();
                 else if (url.includes('attendance')) window.ffRunAttendance && window.ffRunAttendance();
+                window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
             }
         }
     });
@@ -633,6 +635,142 @@ function ffInjectUpdateNote() {
     }
 }
 window.ffInjectUpdateNote = ffInjectUpdateNote;
+
+// ══════════════════════════════════════════════════════════════════════════
+// 2.7. RETRACTABLE DESKTOP SIDEBAR
+// ══════════════════════════════════════════════════════════════════════════
+
+const FF_SIDEBAR_STORAGE_KEY = 'ff_sidebar_collapsed';
+const FF_SIDEBAR_FIXED_KEY = 'ff_sidebar_fixed_mode';
+let _ffSidebarAnimTimer = null;
+let _ffSidebarResizeTimer = null;
+let _ffSidebarListenersBound = false;
+
+function measureAndConfigureSidebar() {
+    const aside = document.getElementById('m_aside_left');
+    if (!aside) {
+        document.getElementById('ff-sidebar-toggle')?.remove();
+        return null;
+    }
+
+    const root = document.documentElement;
+    const computed = window.getComputedStyle(aside);
+    const isFixed = computed.position === 'fixed' || document.body.classList.contains('m-aside-left--fixed');
+    root.classList.toggle('ff-sidebar-fixed-mode', isFixed);
+    try {
+        localStorage.setItem(FF_SIDEBAR_FIXED_KEY, String(isFixed));
+    } catch (e) {}
+
+    if (window.innerWidth >= 1025) {
+        const w = aside.offsetWidth;
+        if (w >= 60 && w <= 400) {
+            root.style.setProperty('--ff-sidebar-width', w + 'px');
+        }
+    }
+
+    return aside;
+}
+
+function ffSyncSidebarState() {
+    const aside = document.getElementById('m_aside_left');
+    const btn = document.getElementById('ff-sidebar-toggle');
+    const root = document.documentElement;
+    const isDesktop = window.innerWidth >= 1025;
+    const effectiveCollapsed = Boolean(
+        isDesktop &&
+        root.classList.contains('ff-enabled') &&
+        root.classList.contains('ff-sidebar-collapsed')
+    );
+
+    if (aside) {
+        aside.inert = effectiveCollapsed;
+    }
+
+    if (btn) {
+        const label = effectiveCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+        btn.setAttribute('aria-expanded', String(!effectiveCollapsed));
+        btn.setAttribute('aria-label', label);
+        btn.title = label;
+    }
+}
+window.ffSyncSidebarState = ffSyncSidebarState;
+
+function ffToggleSidebar(forceCollapsed) {
+    const root = document.documentElement;
+    if (window.innerWidth < 1025 || !root.classList.contains('ff-enabled')) return;
+    if (!measureAndConfigureSidebar()) return;
+
+    const nextCollapsed = typeof forceCollapsed === 'boolean'
+        ? forceCollapsed
+        : !root.classList.contains('ff-sidebar-collapsed');
+
+    if (_ffSidebarAnimTimer) {
+        clearTimeout(_ffSidebarAnimTimer);
+        _ffSidebarAnimTimer = null;
+    }
+
+    root.classList.add('ff-sidebar-animating');
+    void root.offsetHeight;
+    root.classList.toggle('ff-sidebar-collapsed', nextCollapsed);
+
+    try {
+        localStorage.setItem(FF_SIDEBAR_STORAGE_KEY, String(nextCollapsed));
+    } catch (e) {}
+
+    ffSyncSidebarState();
+
+    _ffSidebarAnimTimer = setTimeout(() => {
+        root.classList.remove('ff-sidebar-animating');
+        _ffSidebarAnimTimer = null;
+        window.dispatchEvent(new Event('resize'));
+    }, 310);
+}
+
+function ffInjectSidebarToggle() {
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (isLoginOrLoggedOutPage()) return;
+
+    const aside = measureAndConfigureSidebar();
+    if (!aside) return;
+
+    const root = document.documentElement;
+    if (root.classList.contains('ff-enabled')) {
+        try {
+            const savedCollapsed = localStorage.getItem(FF_SIDEBAR_STORAGE_KEY) === 'true';
+            root.classList.toggle('ff-sidebar-collapsed', savedCollapsed);
+        } catch (e) {}
+    }
+
+    if (!document.getElementById('ff-sidebar-toggle')) {
+        const btn = document.createElement('button');
+        btn.id = 'ff-sidebar-toggle';
+        btn.type = 'button';
+        btn.setAttribute('aria-controls', 'm_aside_left');
+        btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>';
+        btn.addEventListener('click', (e) => {
+            ffToggleSidebar();
+            if (e.detail > 0) btn.blur();
+        });
+        document.body.appendChild(btn);
+    }
+
+    if (!_ffSidebarListenersBound) {
+        _ffSidebarListenersBound = true;
+        window.addEventListener('resize', () => {
+            if (_ffSidebarResizeTimer) clearTimeout(_ffSidebarResizeTimer);
+            _ffSidebarResizeTimer = setTimeout(() => {
+                _ffSidebarResizeTimer = null;
+                if (window.innerWidth >= 1025) {
+                    measureAndConfigureSidebar();
+                }
+                ffSyncSidebarState();
+            }, 120);
+        });
+    }
+
+    ffSyncSidebarState();
+}
+window.ffInjectSidebarToggle = ffInjectSidebarToggle;
 
 // ══════════════════════════════════════════════════════════════════════════
 // 3. SHARED HELPERS
