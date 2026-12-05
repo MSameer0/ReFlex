@@ -821,6 +821,16 @@ function gradeStyle(grade) {
     return GRADE_COLOURS[g] || { bg: 'rgba(100,116,139,0.1)', border: 'rgba(100,116,139,0.25)', text: '#475569' };
 }
 
+function getGradeTierKey(grade) {
+    const g = (grade || '').toUpperCase().trim();
+    if (g === 'A+' || g === 'A' || g === 'A-') return 'a';
+    if (g === 'B+' || g === 'B' || g === 'B-') return 'b';
+    if (g === 'C+' || g === 'C' || g === 'C-') return 'c';
+    if (g === 'D+' || g === 'D' || g === 'F' || g === 'U') return 'd';
+    if (g === 'S') return 's';
+    return 'i';
+}
+
 // Non-GPA grades — excluded from SGPA/CGPA calculation (pass/fail, non-credit, incomplete, withdrawn)
 const NON_GPA_GRADES = new Set(['-', 'I', 'W', 'NC', 'S', 'U']);
 
@@ -2078,7 +2088,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             <div class="ff-big-score-row">
                 <div class="ff-big-score">
                     ${overallPct.toFixed(2)}%
-                    <span class="ff-gpa-badge" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">
+                    <span class="ff-gpa-badge" data-grade-tier="${getGradeTierKey(tier.label)}" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">
                         ${tier.label} &nbsp;&middot;&nbsp; ${tierGpa} GPA
                     </span>
                 </div>
@@ -2150,15 +2160,15 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
             const catDiff = hasAvg ? (comparableObtained - comparableAvg) : null;
             const diffSign = catDiff !== null ? (catDiff >= 0 ? '+' : '') : '';
-            const diffColor = catDiff !== null ? (catDiff >= 0 ? '#16a34a' : '#dc2626') : '';
+            const diffClass = catDiff !== null ? (catDiff >= 0 ? 'is-positive' : 'is-negative') : '';
 
             const card = document.createElement('div');
             card.className = 'ff-card' + (isBelow ? ' ff-alert' : '');
 
             card.innerHTML = `
                 <div class="ff-card-top-row">
-                    <span style="font-size:0.78rem;font-weight:600;color:#94a3b8;">${catTotalWeight.toFixed(1)}% of overall</span>
-                    ${catDiff !== null ? `<span style="font-size:0.85rem;font-weight:700;color:${diffColor};background:${catDiff>=0?'rgba(22,163,74,0.1)':'rgba(220,38,38,0.1)'};padding:3px 10px;border-radius:20px;">${diffSign}${catDiff.toFixed(2)}</span>` : ''}
+                    <span class="ff-card-weight-meta">${catTotalWeight.toFixed(1)}% of overall</span>
+                    ${catDiff !== null ? `<span class="ff-card-diff ${diffClass}">${diffSign}${catDiff.toFixed(2)}</span>` : ''}
                 </div>
                 <p class="ff-cat-title">${esc(cat.name)}</p>
                 <div class="ff-card-scores">
@@ -2277,18 +2287,16 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             const stdStr = gt.stdDev !== null ? gt.stdDev : '-';
             
             gtCard.innerHTML = `
-                <div class="ff-gt-header" style="color: #fbbf24; border-bottom-color: rgba(251,191,36,0.15);">Grand Final Marks</div>
+                <div class="ff-gt-header">Grand Final Marks</div>
                 <div class="ff-gt-grid">
                     <div class="ff-gt-stat"><span class="ff-gt-label">TOTAL</span><span class="ff-gt-val">${esc(String(totalStr))}</span></div>
-                    <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight" style="color: #fbbf24;">${esc(String(obtStr))}</span></div>
+                    <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight">${esc(String(obtStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">CLASS AVG</span><span class="ff-gt-val">${esc(String(avgStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">MIN</span><span class="ff-gt-val">${esc(String(minStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">MAX</span><span class="ff-gt-val">${esc(String(maxStr))}</span></div>
                     <div class="ff-gt-stat"><span class="ff-gt-label">STD DEV</span><span class="ff-gt-val">${esc(String(stdStr))}</span></div>
                 </div>
             `;
-            // Add golden styling natively
-            gtCard.style.cssText = "background: linear-gradient(145deg, rgba(39, 33, 21, 0.6) 0%, rgba(23, 18, 8, 0.4) 100%); border: 1px solid rgba(251, 191, 36, 0.3); box-shadow: 0 4px 20px -2px rgba(251, 191, 36, 0.08);";
             
             panel.appendChild(gtCard);
         }
@@ -2362,7 +2370,6 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             gtCard = document.createElement('div');
             gtCard.className = 'ff-grand-total-card';
             gtCard.dataset.courseName = course.courseName;
-            gtCard.style.cssText = "background: linear-gradient(145deg, rgba(39, 33, 21, 0.6) 0%, rgba(23, 18, 8, 0.4) 100%); border: 1px solid rgba(251, 191, 36, 0.3); box-shadow: 0 4px 20px -2px rgba(251, 191, 36, 0.08);";
             panel.appendChild(gtCard);
         }
         
@@ -2375,10 +2382,10 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         const stdStr = gt.stdDev !== null ? gt.stdDev : '-';
         
         gtCard.innerHTML = `
-            <div class="ff-gt-header" style="color: #fbbf24; border-bottom-color: rgba(251,191,36,0.15);">Grand Final Marks</div>
+            <div class="ff-gt-header">Grand Final Marks</div>
             <div class="ff-gt-grid">
                 <div class="ff-gt-stat"><span class="ff-gt-label">TOTAL</span><span class="ff-gt-val">${esc(String(totalStr))}</span></div>
-                <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight" style="color: #fbbf24;">${esc(String(obtStr))}</span></div>
+                <div class="ff-gt-stat"><span class="ff-gt-label">OBTAINED</span><span class="ff-gt-val ff-gt-highlight">${esc(String(obtStr))}</span></div>
                 <div class="ff-gt-stat"><span class="ff-gt-label">CLASS AVG</span><span class="ff-gt-val">${esc(String(avgStr))}</span></div>
                 <div class="ff-gt-stat"><span class="ff-gt-label">MIN</span><span class="ff-gt-val">${esc(String(minStr))}</span></div>
                 <div class="ff-gt-stat"><span class="ff-gt-label">MAX</span><span class="ff-gt-val">${esc(String(maxStr))}</span></div>
@@ -2821,10 +2828,10 @@ function renderTranscriptDashboard(semesters) {
                 }
             }
 
-            let gpaText = '<span style="opacity: 0.5;">N/A</span>';
+            let gpaText = '<span class="ff-subject-gpa-na">N/A</span>';
             const gradeUpper = (c.grade || '').trim().toUpperCase();
             if (isGpaGrade(c.grade, c.remarks, c.type, c)) {
-                gpaText = pts.toFixed(2) + ' <span style="font-size: 0.85rem; opacity: 0.6; font-weight: 600; font-family: \'Inter\', sans-serif;">GPA</span>';
+                gpaText = pts.toFixed(2) + ' <span class="ff-subject-gpa-unit">GPA</span>';
             }
 
             const item = document.createElement('div');
@@ -2840,7 +2847,7 @@ function renderTranscriptDashboard(semesters) {
                 '</div>' +
                 '<div class="ff-tr-right" style="display: flex; align-items: center; gap: 15px;">' +
                     '<span class="ff-subject-gpa">' + gpaText + '</span>' +
-                    '<div class="ff-grade-badge" style="background:' + gs.bg + ';border-color:' + gs.border + ';color:' + gs.text + '">' +
+                    '<div class="ff-grade-badge" data-grade-tier="' + getGradeTierKey(c.grade) + '" style="background:' + gs.bg + ';border-color:' + gs.border + ';color:' + gs.text + '">' +
                         esc(c.grade || '—') +
                     '</div>' +
                 '</div>';
@@ -3700,6 +3707,19 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     }
 
     recalculateSemesterGpa(coursesData, sidebar, opts);
+
+    if (window._ffGpaThemeHandler) {
+        window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+    }
+    window._ffGpaThemeHandler = () => {
+        if (!sidebar.isConnected || !_gpaSidebarOpen) {
+            window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
+            window._ffGpaThemeHandler = null;
+            return;
+        }
+        recalculateSemesterGpa(coursesData, sidebar);
+    };
+    window.addEventListener('ff-theme-changed', window._ffGpaThemeHandler);
 }
 
 function getGpaTierStyle(gpa) {

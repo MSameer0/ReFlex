@@ -274,7 +274,10 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
         if (presText && presText !== '-') {
             hasMarkedClasses = true;
         }
-        if (presText === 'A') {
+        const isAbsentRow = presText === 'A';
+        row.classList.toggle('ff-att-row-absent', isAbsentRow);
+        if (presCell) presCell.classList.toggle('ff-att-cell-absent', isAbsentRow);
+        if (isAbsentRow) {
             const dur = durationIdx >= 0 ? (parseFloat(tds[durationIdx]?.textContent) || 1) : 1;
             absentHours += dur;
         }
