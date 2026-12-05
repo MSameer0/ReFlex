@@ -966,7 +966,9 @@ function hideNative() {
     // wrapper but keep the select in the DOM so form submission still works.
     const sem = document.querySelector('select#SemId');
     const semWrap = sem && (sem.closest('.row') || sem.closest('form'));
-    if (semWrap && !semWrap.closest('#ff-root') && !semWrap.contains(document.getElementById('ff-root'))) {
+    const existingRoot = document.getElementById('ff-root');
+    const contentHost = document.querySelector('.m-content') || document.querySelector('#m-content') || document.querySelector('.m-body');
+    if (semWrap && !semWrap.closest('#ff-root') && (!existingRoot || !semWrap.contains(existingRoot)) && (!contentHost || !semWrap.contains(contentHost))) {
         semWrap.dataset.ffHidden = '1';
         semWrap.style.display = 'none';
     }
@@ -2255,7 +2257,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             </div>
             <div class="ff-bar-wrapper">
                 <div class="ff-bar-track">
-                    <div class="ff-bar-fill" style="--pct:0" data-pct="${Math.min(overallPct,100).toFixed(1)}"></div>
+                    <div class="ff-bar-fill" style="width:0%" data-pct="${Math.min(overallPct,100).toFixed(1)}"></div>
                     <div class="ff-ptr ff-ptr-me" style="left:${Math.min(overallPct,100).toFixed(1)}%">
                         <span class="ff-ptr-label-me">&#9660; ${overallPct.toFixed(2)}%</span>
                         <div class="ff-ptr-line-me"></div>
@@ -2284,7 +2286,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         requestAnimationFrame(() => {
             overallCard.querySelectorAll('.ff-bar-fill[data-pct]').forEach(bar => {
                 setTimeout(() => {
-                    bar.style.setProperty('--pct', (Math.min(parseFloat(bar.dataset.pct) || 0, 100) / 100).toFixed(4));
+                    bar.style.width = `${Math.min(parseFloat(bar.dataset.pct) || 0, 100).toFixed(1)}%`;
                 }, 80);
             });
         });
@@ -2590,7 +2592,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         
         // Update bar fill
         const barFill = panel.querySelector('.ff-bar-fill');
-        if (barFill) barFill.style.setProperty('--pct', (Math.min(overallPct, 100) / 100).toFixed(4));
+        if (barFill) barFill.style.width = `${Math.min(overallPct, 100).toFixed(1)}%`;
         
         // Update "me" pointer
         const ptrMe = panel.querySelector('.ff-ptr-me');
@@ -2648,6 +2650,7 @@ function closeActiveCustomSelect(restoreFocus = false) {
 
     document.removeEventListener('click', state.onOutsideClick);
     window.removeEventListener('resize', state.onResize);
+    window.removeEventListener('scroll', state.onWindowScroll);
     document.removeEventListener('keydown', state.onMenuKeydown);
     if (state.scrollContainer && state.onScroll) {
         state.scrollContainer.removeEventListener('scroll', state.onScroll);
@@ -2703,12 +2706,12 @@ function enhanceCustomSelect(nativeSelect, opts = {}) {
         '<svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
     );
 
-    const syncTrigger = () => {
+    const syncTrigger = (shouldClose = true) => {
         const selectedOpt = nativeSelect.selectedOptions[0] || Array.from(nativeSelect.options).find(o => !o.hidden) || nativeSelect.options[0];
         labelSpan.textContent = selectedOpt ? selectedOpt.textContent.trim() : '';
         trigger.disabled = Boolean(nativeSelect.disabled);
         trigger.classList.toggle('ff-gpa-select-f', nativeSelect.classList.contains('ff-gpa-select-f'));
-        if (_activeCustomSelect && _activeCustomSelect.nativeSelect === nativeSelect) {
+        if (shouldClose && _activeCustomSelect && _activeCustomSelect.nativeSelect === nativeSelect) {
             closeActiveCustomSelect(false);
         }
     };
@@ -2744,7 +2747,7 @@ function enhanceCustomSelect(nativeSelect, opts = {}) {
                 e.stopPropagation();
                 if (opt.disabled) return;
                 nativeSelect.value = opt.value;
-                syncTrigger();
+                syncTrigger(false);
                 nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
                 closeActiveCustomSelect(true);
             });
@@ -2803,6 +2806,7 @@ function enhanceCustomSelect(nativeSelect, opts = {}) {
             }
         };
         const onResize = () => closeActiveCustomSelect(false);
+        const onWindowScroll = () => closeActiveCustomSelect(false);
         const onScroll = () => closeActiveCustomSelect(false);
         const onMenuKeydown = (e) => {
             const enabled = Array.from(menu.querySelectorAll('.ff-semester-option:not(:disabled)'));
@@ -2838,12 +2842,14 @@ function enhanceCustomSelect(nativeSelect, opts = {}) {
             onDrawerTransitionEnd,
             onOutsideClick,
             onResize,
+            onWindowScroll,
             onScroll,
             onMenuKeydown
         };
 
         document.addEventListener('click', onOutsideClick);
         window.addEventListener('resize', onResize);
+        window.addEventListener('scroll', onWindowScroll, { passive: true });
         document.addEventListener('keydown', onMenuKeydown);
         if (scrollContainer) scrollContainer.addEventListener('scroll', onScroll, { passive: true });
         if (drawerEl) drawerEl.addEventListener('transitionend', onDrawerTransitionEnd);
@@ -3104,15 +3110,15 @@ function renderTranscriptDashboard(semesters) {
     header.className = 'ff-header';
     header.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap: wrap; gap: 16px;">
-            <h2 style="margin: 0;">Transcript</h2>
+            <h2 style="margin: 0;">Transcript Dashboard</h2>
             <div class="ff-transcript-actions" style="display:${semesters.length === 0 ? 'none' : 'flex'}; gap:12px;">
                 <button id="ff-dl-sem-btn" class="ff-btn ff-btn-outline" title="Download Current Semester PDF">
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    <span>Semester PDF</span>
+                    <span>Current Semester</span>
                 </button>
                 <button id="ff-dl-all-btn" class="ff-btn ff-btn-primary" title="Download Full Transcript PDF">
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    <span>Full PDF</span>
+                    <span>Full Transcript</span>
                 </button>
             </div>
         </div>
@@ -3350,7 +3356,7 @@ window.ffRunTutorial = function() {
 
     const overlay = document.createElement('div');
     overlay.id = 'ff-tutorial-overlay';
-    overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 100001; pointer-events: all; transition: opacity 0.3s ease; opacity: 0;';
+    overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0, 0, 0, 0.85); z-index: 100000; pointer-events: all; transition: opacity 0.3s ease; opacity: 0;';
     document.body.appendChild(overlay);
 
     const steps = [];
@@ -3470,7 +3476,7 @@ window.ffRunTutorial = function() {
     
     const tooltip = document.createElement('div');
     tooltip.className = 'ff-tutorial-tooltip';
-    tooltip.style.cssText = 'position: absolute; width: 320px; z-index: 100000; opacity: 0; transform: translateY(10px); pointer-events: all;';
+    tooltip.style.cssText = 'position: absolute; width: 320px; z-index: 100002; opacity: 0; transform: translateY(10px); pointer-events: all;';
 
     const tooltipTitle = document.createElement('h3');
     tooltipTitle.className = 'ff-tutorial-title';
@@ -3535,7 +3541,7 @@ window.ffRunTutorial = function() {
                 
                 const compPos = window.getComputedStyle(activeEl).position;
                 if (compPos === 'static') activeEl.style.position = 'relative';
-                activeEl.style.zIndex = '100000';
+                activeEl.style.zIndex = '100001';
                 
                 steps[currentStep].el = activeEl;
                 steps[currentStep].pos = isSidebarOpen ? 'left' : 'bottom';
@@ -3813,9 +3819,11 @@ window.ffToggleGpaPlanner = function(marksData) {
     sidebar.setAttribute('aria-label', 'GPA Planner');
     sidebar.style.transform = 'translateX(100%)';
     root.appendChild(sidebar);
+    _gpaSidebarOpen = true;
     
     // Read async data
     chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_show_cgpa', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
+        if (!sidebar.isConnected || !_gpaSidebarOpen) return;
         _gpaCreditCache = { ...(res.ff_credit_cache || {}), ..._crCache };
         _gpaNcCache = { ...(res.ff_nc_cache || {}), ..._ncCache };
         _gpaCgpaBaseline = _cgpaBaseline || res.ff_cgpa_baseline || null;
@@ -3854,10 +3862,10 @@ window.ffToggleGpaPlanner = function(marksData) {
         // Slide in
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
+                if (!sidebar.isConnected || !_gpaSidebarOpen) return;
                 backdrop.classList.add('open');
                 sidebar.classList.add('open');
                 sidebar.style.transform = 'translateX(0)';
-                _gpaSidebarOpen = true;
             });
         });
 
@@ -4076,7 +4084,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             _gpaSelections[code] = val;
             debounceSaveSelections();
             e.target.classList.toggle('ff-gpa-select-f', val === 0);
-            if (e.target._ffSyncCustomSelect) e.target._ffSyncCustomSelect();
+            if (e.target._ffSyncCustomSelect) e.target._ffSyncCustomSelect(false);
 
             const cObj = coursesData.find(c => c.code === code);
             if (cObj) cObj.selectedGpa = val;

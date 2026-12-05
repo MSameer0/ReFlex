@@ -248,13 +248,11 @@ html.ff-enabled {
     overflow: visible;
 }
 .ff-bar-fill {
-    width: 100%;
+    width: 0%;
     height: 100%;
     background: linear-gradient(90deg, #0284C7, #2563EB);
     border-radius: 10px;
-    transform-origin: left center;
-    transform: scaleX(var(--pct, 0));
-    transition: transform 380ms var(--ease-out);
+    transition: width 380ms var(--ease-out);
 }
 
 .ff-thresholds {
@@ -396,7 +394,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 /* ── Category cards grid ─────────────────────────────────── */
 .ff-cards-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    grid-template-columns: repeat(3, 1fr);
     gap: 24px;
 }
 .ff-card-top-row {
@@ -715,6 +713,9 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 }
 
 /* ── Responsive ─────────────────────────────────────────── */
+@media (max-width: 1024px) {
+    .ff-cards-grid { grid-template-columns: repeat(2, 1fr); }
+}
 @media (max-width: 720px) {
     .ff-big-score      { font-size: 2rem; }
     .ff-sem-header     { flex-direction: column; gap: 14px; align-items: flex-start; }
@@ -1302,10 +1303,12 @@ html.ff-dark #ff-topbar-controls::after {
     }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 768px) {
     html.ff-enabled .m-header .m-header-head:has(.m-subheader__title) {
         display: none !important;
     }
+}
+@media (max-width: 1024px) {
     html.ff-enabled body:not(.m-topbar--on) .m-topbar {
         opacity: 0 !important;
         pointer-events: none !important;
@@ -1616,8 +1619,6 @@ html.ff-enabled:not(.ff-dark) .m-alert--outline.alert-info,
 html.ff-enabled:not(.ff-dark) .m-alert.alert-info {
     border-color: #cbd5e1 !important;
 }
-html.ff-enabled:not(.ff-dark) .m-alert.alert-info .m-alert__text,
-html.ff-enabled:not(.ff-dark) .m-alert.alert-info .m-alert__text strong,
 html.ff-enabled:not(.ff-dark) td.text-success,
 html.ff-enabled:not(.ff-dark) table td .m--font-success {
     color: #15803d !important;
@@ -1680,7 +1681,6 @@ html.ff-dark .progress {
 html.ff-enabled .progress .progress-bar,
 html.ff-dark .progress .progress-bar {
     border-radius: 999px !important;
-    background-color: #047857 !important;
     color: #ffffff !important;
     font-weight: 700 !important;
     font-size: var(--ff-text-xs, 12px) !important;
@@ -1688,17 +1688,29 @@ html.ff-dark .progress .progress-bar {
     line-height: 22px !important;
     text-shadow: none !important;
 }
+html.ff-enabled .progress .progress-bar:is(.bg-success, .m--bg-success, .progress-bar-success),
+html.ff-dark .progress .progress-bar:is(.bg-success, .m--bg-success, .progress-bar-success),
+html.ff-enabled .progress .progress-bar[style*="rgb(52, 191, 163)"],
+html.ff-dark .progress .progress-bar[style*="rgb(52, 191, 163)"],
+html.ff-enabled .progress .progress-bar[style*="#34bfa3"],
+html.ff-dark .progress .progress-bar[style*="#34bfa3"] {
+    background-color: #047857 !important;
+}
 html.ff-enabled .progress .progress-bar > *,
 html.ff-dark .progress .progress-bar > * {
     color: #ffffff !important;
 }
-html.ff-enabled .progress .progress-bar.bg-danger,
-html.ff-dark .progress .progress-bar.bg-danger {
+html.ff-enabled .progress .progress-bar:is(.bg-danger, .m--bg-danger),
+html.ff-dark .progress .progress-bar:is(.bg-danger, .m--bg-danger) {
     background-color: #b91c1c !important;
 }
-html.ff-enabled .progress .progress-bar.bg-warning,
-html.ff-dark .progress .progress-bar.bg-warning {
+html.ff-enabled .progress .progress-bar:is(.bg-warning, .m--bg-warning),
+html.ff-dark .progress .progress-bar:is(.bg-warning, .m--bg-warning) {
     background-color: #b45309 !important;
+}
+html.ff-enabled .progress .progress-bar:is(.bg-info, .m--bg-info, .progress-bar-info),
+html.ff-dark .progress .progress-bar:is(.bg-info, .m--bg-info, .progress-bar-info) {
+    background-color: #0369a1 !important;
 }
 
 html.ff-dark .progress {
@@ -2013,25 +2025,7 @@ html.ff-dark .m-scroll-top i {
 }
 
 /* ── Extension On/Off Switch in Dark Mode ────────────────────────────────── */
-html.ff-dark .ff-switch-label {
-    font-family: 'Inter', -apple-system, sans-serif;
-    font-size: var(--ff-text-xs, 12px);
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.88);
-    letter-spacing: 0.01em;
-    user-select: none;
-    white-space: nowrap;
-}
-html.ff-dark .ff-switch-label {
-    color: #94A3B8;
-}
-@media (max-width: 639px) {
-    .ff-switch-label {
-        display: none;
-    }
-}
-
-.ff-switch {
+html.ff-dark .ff-switch {
     background: #162544 !important;
     border: 1px solid #1E2F4D !important;
 }
@@ -2369,28 +2363,6 @@ html.ff-dark .btn-default:hover,
 html.ff-dark .btn-secondary:hover,
 html.ff-dark button:not([class]):not([id^="ff-"]):hover,
 html.ff-dark table td button:hover {
-    background: #1E2F4D !important;
-    border-color: #38BDF8 !important;
-    color: #38BDF8 !important;
-}
-html.ff-enabled:not(.ff-dark) table td .btn:not(.btn-link):not([class*="ff-"]) {
-    background: #f1f5f9 !important;
-    border: 1px solid #cbd5e1 !important;
-    color: #334155 !important;
-    box-shadow: none !important;
-}
-html.ff-enabled:not(.ff-dark) table td .btn:not(.btn-link):not([class*="ff-"]):hover {
-    background: #e2e8f0 !important;
-    border-color: #2563EB !important;
-    color: #1D4ED8 !important;
-}
-html.ff-dark table td .btn:not(.btn-link):not([class*="ff-"]) {
-    background: #162544 !important;
-    border: 1px solid #1E2F4D !important;
-    color: #CBD5E1 !important;
-    box-shadow: none !important;
-}
-html.ff-dark table td .btn:not(.btn-link):not([class*="ff-"]):hover {
     background: #1E2F4D !important;
     border-color: #38BDF8 !important;
     color: #38BDF8 !important;
@@ -3050,9 +3022,9 @@ html.ff-enabled .m-portlet .m-datatable {
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
 }
-html.ff-enabled table.table th,
-html.ff-enabled table.table td:first-child,
-html.ff-enabled table.table td:nth-child(2) {
+html.ff-enabled table.ff-att-table th,
+html.ff-enabled table.ff-att-table td:first-child,
+html.ff-enabled table.ff-att-table td:nth-child(2) {
     white-space: nowrap;
 }
 @media (max-width: 768px) {

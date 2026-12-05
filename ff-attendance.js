@@ -9,6 +9,7 @@
     let _attCreditListener = null;
     let _attSemOutsideClick = null;
     let _attSemEscapeHandler = null;
+    let _attSemLoadingTimer = null;
     let _lastAttIsDark = null;
     let _processedTables = new WeakSet();
     let _activeTables = new Map();
@@ -130,6 +131,7 @@ function enhanceAttendanceTables() {
 
         const presenceIdx = hCells.findIndex(h => h.includes('presence'));
         const durationIdx = hCells.findIndex(h => h.includes('duration'));
+        table.classList.add('ff-att-table');
         buildBar(table, presenceIdx, durationIdx, cachedTabLinks);
         _processedTables.add(table);
         _activeTables.set(table, { presenceIdx, durationIdx });
@@ -154,12 +156,12 @@ const DESI_WARNS = {
         'Attendance short ho chuki hai. Good luck explaining this to your parents.',
         'Drop it before it drops your GPA.',
         'Limit cross ho chuki hai. Aglay saal milte hain.',
-        'Bhai sahab, {maxAbsents} offs khatam ho chuki hain — ab toh attendance mushkil scene hai.'
+        'Nalaik insaan, {maxAbsents} offs khatam ho chuki hain aur abhi bhi bunk maar rahe ho.'
     ],
     0: [
         'Itni azaadi kisne di thi bhai? Last line pe kharay ho.',
         'You\'ve used all {maxAbsents} offs. Good luck buddy.',
-        'Zero margin left — 8 AM alarms set karlo, next off means drop.',
+        'Ab wheelchair pe bhi aana pare toh class aao, there\'s literally no margin left.',
         'Subah 8 baje ki neend pyari hai ya repeat ki fee?',
         'Boundary line pe kharay ho, one more bunk and it\'s over.',
         'No more offs allowed. Khuda ka khof karo aur class jao.'
@@ -201,7 +203,7 @@ const PERFECT_COLOR = { dark: '#34d399', light: '#059669' };
 const TIER_COLORS = {
     drop: { dark: '#f87171', light: '#b91c1c' }, // Deep Velvet Red (Exceeded limit)
     0:    { dark: '#ef4444', light: '#dc2626' }, // Bright Crimson (0 offs left)
-    1:    { dark: '#f59e0b', light: '#b45309' }, // Distinct Amber (1 off left)
+    1:    { dark: '#f43f5e', light: '#e11d48' }, // Vivid Rose (1 off left)
     2:    { dark: '#fb923c', light: '#ea580c' }, // Warm Peach / Coral (2 offs left)
     3:    { dark: '#38bdf8', light: '#0284c7' }  // Sky Blue (3+ offs left)
 };
@@ -489,9 +491,11 @@ function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
         if (tier.tierKey === 'perfect') {
             tabLink.setAttribute('title', `${courseCode} — 100% attendance`);
             tabLink.setAttribute('aria-label', `${courseCode}, 100% attendance`);
-        } else {
+            tabLink.dataset.ffAttLabelSet = '1';
+        } else if (tabLink.dataset.ffAttLabelSet === '1') {
             tabLink.removeAttribute('title');
             tabLink.removeAttribute('aria-label');
+            delete tabLink.dataset.ffAttLabelSet;
         }
         return;
     }
@@ -503,6 +507,7 @@ function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
             : `${courseCode} — ${tier.remaining} ${tier.remaining === 1 ? 'off' : 'offs'} left`;
     tabLink.setAttribute('title', statusLabel);
     tabLink.setAttribute('aria-label', statusLabel);
+    tabLink.dataset.ffAttLabelSet = '1';
 
     tabLink.classList.add('ff-att-tab-host');
     const dot = document.createElement('span');
@@ -519,10 +524,17 @@ function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
 function clearTabWarningDots() {
     document.querySelectorAll('.ff-att-tab-dot').forEach(el => el.remove());
     document.querySelectorAll('.ff-att-tab-host').forEach(el => el.classList.remove('ff-att-tab-host'));
+    document.querySelectorAll('[data-ff-att-label-set="1"]').forEach(el => {
+        el.removeAttribute('title');
+        el.removeAttribute('aria-label');
+        delete el.dataset.ffAttLabelSet;
+    });
 }
 
 // ── Custom Semester Dropdown (matches Marks tab selector) ──────────────────
 function tearDownSemesterDropdown() {
+    clearTimeout(_attSemLoadingTimer);
+    _attSemLoadingTimer = null;
     if (_attSemOutsideClick) {
         document.removeEventListener('click', _attSemOutsideClick);
         _attSemOutsideClick = null;
@@ -593,14 +605,24 @@ function enhanceSemesterDropdown() {
         item.addEventListener('click', () => {
             if (opt.value === selectedValue) {
                 syncSemOpen(false);
+                semBtn.focus();
                 return;
             }
+            const prevLabel = semBtnLabel.textContent;
             syncSemOpen(false);
             semBtnLabel.textContent = optLabel + ' (Loading...)';
+            clearTimeout(_attSemLoadingTimer);
+            _attSemLoadingTimer = setTimeout(() => {
+                if (semBtnLabel.isConnected) semBtnLabel.textContent = prevLabel;
+            }, 5000);
+            window.addEventListener('pagehide', () => clearTimeout(_attSemLoadingTimer), { once: true });
+
             nativeSelect.value = opt.value;
-            const form = nativeSelect.closest('form');
-            if (form) form.submit();
-            else nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            if (!nativeSelect.getAttribute('onchange')) {
+                const form = nativeSelect.closest('form');
+                if (form) form.submit();
+            }
         });
         dropdown.appendChild(item);
     });
@@ -610,16 +632,51 @@ function enhanceSemesterDropdown() {
         syncSemOpen(!dropdown.classList.contains('open'));
     });
 
+    semBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!dropdown.classList.contains('open')) syncSemOpen(true);
+            const items = Array.from(dropdown.querySelectorAll('.ff-semester-option'));
+            if (items.length === 0) return;
+            const target = e.key === 'ArrowUp'
+                ? items[items.length - 1]
+                : (dropdown.querySelector('.ff-semester-option.active') || items[0]);
+            target.focus();
+        }
+    });
+
     _attSemOutsideClick = (e) => {
         if (!semWrapper.contains(e.target)) {
             syncSemOpen(false);
         }
     };
     _attSemEscapeHandler = (e) => {
-        if (e.key === 'Escape' && dropdown.classList.contains('open')) {
+        if (!dropdown.classList.contains('open')) return;
+        if (e.key === 'Escape') {
             e.preventDefault();
             syncSemOpen(false);
             semBtn.focus();
+            return;
+        }
+        if (e.key === 'Tab') {
+            syncSemOpen(false);
+            return;
+        }
+        const items = Array.from(dropdown.querySelectorAll('.ff-semester-option'));
+        if (items.length === 0) return;
+        const curIdx = items.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            items[curIdx === -1 ? 0 : (curIdx + 1) % items.length].focus();
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            items[curIdx === -1 ? items.length - 1 : (curIdx - 1 + items.length) % items.length].focus();
+        } else if (e.key === 'Home') {
+            e.preventDefault();
+            items[0].focus();
+        } else if (e.key === 'End') {
+            e.preventDefault();
+            items[items.length - 1].focus();
         }
     };
     document.addEventListener('click', _attSemOutsideClick);
@@ -653,6 +710,7 @@ function tearDownAttendance() {
         tbl._ffAttFiltered = false;
         delete tbl._ffCourseHeading;
     });
+    document.querySelectorAll('table.ff-att-table').forEach(tbl => tbl.classList.remove('ff-att-table'));
     bars.forEach(el => el.remove());
     clearTabWarningDots();
     tearDownSemesterDropdown();
