@@ -14,6 +14,7 @@
     let _outsideClickHandler = null; // Hoisted ref for drawer outside-click listener
     let _semDropdownCloseHandler = null; // Hoisted ref for semester dropdown listener
     let _overlayEscapeHandler = null; // Hoisted ref for Escape dismissal across overlays
+    let _activeCustomSelect = null; // Active custom select dropdown state
     let _gpaSidebarOpen = false; // Hoisted ref before initReFlex runs ffTearDownMarks
 
 function initState() {
@@ -1264,6 +1265,7 @@ window.ffTearDownMarks = function() {
         document.removeEventListener('keydown', _overlayEscapeHandler);
         _overlayEscapeHandler = null;
     }
+    closeActiveCustomSelect(false);
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
         window._ffGpaThemeHandler = null;
@@ -1587,6 +1589,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         document.removeEventListener('keydown', _overlayEscapeHandler);
         _overlayEscapeHandler = null;
     }
+    closeActiveCustomSelect(false);
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
         window._ffGpaThemeHandler = null;
@@ -1985,6 +1988,11 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
     _overlayEscapeHandler = (e) => {
         if (e.key !== 'Escape') return;
+        if (_activeCustomSelect) {
+            e.preventDefault();
+            closeActiveCustomSelect(true);
+            return;
+        }
         const gpaSidebar = document.getElementById('ff-gpa-sidebar');
         if (_gpaSidebarOpen && gpaSidebar) {
             e.preventDefault();
@@ -2632,6 +2640,254 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
 };
 
 // ── GPA Projection Row ──────────────────────────────────────────────────
+// ── Shared Custom Select Dropdown (matches Marks/Attendance selector) ───────
+function closeActiveCustomSelect(restoreFocus = false) {
+    if (!_activeCustomSelect) return;
+    const state = _activeCustomSelect;
+    _activeCustomSelect = null;
+
+    document.removeEventListener('click', state.onOutsideClick);
+    window.removeEventListener('resize', state.onResize);
+    document.removeEventListener('keydown', state.onMenuKeydown);
+    if (state.scrollContainer && state.onScroll) {
+        state.scrollContainer.removeEventListener('scroll', state.onScroll);
+    }
+    if (state.drawerEl && state.onDrawerTransitionEnd) {
+        state.drawerEl.removeEventListener('transitionend', state.onDrawerTransitionEnd);
+    }
+
+    if (state.trigger) {
+        state.trigger.classList.remove('open');
+        state.trigger.setAttribute('aria-expanded', 'false');
+    }
+    if (state.menu) {
+        state.menu.classList.remove('open');
+        const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) {
+            state.menu.remove();
+        } else {
+            setTimeout(() => {
+                if (state.menu && state.menu.isConnected) state.menu.remove();
+            }, 180);
+        }
+    }
+    if (restoreFocus && state.trigger && state.trigger.isConnected) {
+        state.trigger.focus();
+    }
+}
+
+function enhanceCustomSelect(nativeSelect, opts = {}) {
+    if (!nativeSelect) return null;
+    const {
+        triggerClass = '',
+        menuClass = '',
+        align = 'right',
+        minMenuWidth = 136
+    } = opts;
+
+    nativeSelect.style.display = 'none';
+    nativeSelect.setAttribute('aria-hidden', 'true');
+    nativeSelect.tabIndex = -1;
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = ['ff-semester-selector', 'ff-custom-select-trigger', triggerClass].filter(Boolean).join(' ');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'ff-custom-select-label';
+    trigger.appendChild(labelSpan);
+    trigger.insertAdjacentHTML(
+        'beforeend',
+        '<svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+    );
+
+    const syncTrigger = () => {
+        const selectedOpt = nativeSelect.selectedOptions[0] || Array.from(nativeSelect.options).find(o => !o.hidden) || nativeSelect.options[0];
+        labelSpan.textContent = selectedOpt ? selectedOpt.textContent.trim() : '';
+        trigger.disabled = Boolean(nativeSelect.disabled);
+        trigger.classList.toggle('ff-gpa-select-f', nativeSelect.classList.contains('ff-gpa-select-f'));
+        if (_activeCustomSelect && _activeCustomSelect.nativeSelect === nativeSelect) {
+            closeActiveCustomSelect(false);
+        }
+    };
+
+    const openMenu = (focusTarget = null) => {
+        if (nativeSelect.disabled) return;
+        if (_activeCustomSelect && _activeCustomSelect.nativeSelect === nativeSelect) {
+            closeActiveCustomSelect(false);
+            return;
+        }
+        closeActiveCustomSelect(false);
+
+        const menu = document.createElement('div');
+        menu.className = ['ff-semester-dropdown', 'ff-custom-select-menu', menuClass].filter(Boolean).join(' ');
+        menu.setAttribute('role', 'listbox');
+        menu.style.position = 'fixed';
+        menu.style.zIndex = '10050';
+
+        const visibleOpts = Array.from(nativeSelect.options).filter(o => !o.hidden);
+        visibleOpts.forEach(opt => {
+            const isSelected = opt.value === nativeSelect.value && !opt.disabled;
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'ff-semester-option' + (isSelected ? ' active' : '') + (opt.disabled ? ' is-disabled' : '');
+            item.setAttribute('role', 'option');
+            item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            if (opt.disabled) {
+                item.disabled = true;
+                item.setAttribute('aria-disabled', 'true');
+            }
+            item.textContent = opt.textContent.trim();
+            item.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (opt.disabled) return;
+                nativeSelect.value = opt.value;
+                syncTrigger();
+                nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                closeActiveCustomSelect(true);
+            });
+            menu.appendChild(item);
+        });
+
+        document.body.appendChild(menu);
+
+        const positionMenu = () => {
+            const rect = trigger.getBoundingClientRect();
+            const menuW = Math.max(rect.width, minMenuWidth);
+            const vpW = document.documentElement.clientWidth || window.innerWidth;
+            const vpH = document.documentElement.clientHeight || window.innerHeight;
+            menu.style.width = menuW + 'px';
+            menu.style.minWidth = menuW + 'px';
+
+            const left = align === 'right'
+                ? Math.max(8, Math.min(vpW - menuW - 8, rect.right - menuW))
+                : Math.max(8, Math.min(vpW - menuW - 8, rect.left));
+
+            menu.classList.remove('ff-drop-up');
+            const naturalH = Math.min(menu.scrollHeight || 365, 365);
+            const spaceBelow = vpH - rect.bottom - 10;
+            const spaceAbove = rect.top - 10;
+
+            if (spaceBelow < naturalH && spaceAbove > spaceBelow) {
+                const maxH = Math.max(120, Math.min(365, spaceAbove));
+                const usedH = Math.min(naturalH, maxH);
+                menu.style.maxHeight = maxH + 'px';
+                menu.style.top = Math.max(8, rect.top - usedH - 6) + 'px';
+                menu.style.transformOrigin = align === 'right' ? 'bottom right' : 'bottom left';
+                menu.classList.add('ff-drop-up');
+            } else {
+                menu.style.maxHeight = Math.max(120, Math.min(365, spaceBelow)) + 'px';
+                menu.style.top = (rect.bottom + 6) + 'px';
+                menu.style.transformOrigin = align === 'right' ? 'top right' : 'top left';
+            }
+            menu.style.left = left + 'px';
+        };
+
+        positionMenu();
+
+        trigger.classList.add('open');
+        trigger.setAttribute('aria-expanded', 'true');
+
+        const scrollContainer = trigger.closest('.ff-gpa-list');
+        const drawerEl = trigger.closest('.ff-gpa-sidebar');
+        const onDrawerTransitionEnd = (e) => {
+            if (e.target === drawerEl && _activeCustomSelect && _activeCustomSelect.menu === menu) {
+                positionMenu();
+            }
+        };
+        const onOutsideClick = (e) => {
+            if (!menu.contains(e.target) && !trigger.contains(e.target)) {
+                closeActiveCustomSelect(false);
+            }
+        };
+        const onResize = () => closeActiveCustomSelect(false);
+        const onScroll = () => closeActiveCustomSelect(false);
+        const onMenuKeydown = (e) => {
+            const enabled = Array.from(menu.querySelectorAll('.ff-semester-option:not(:disabled)'));
+            if (e.key === 'Tab') {
+                closeActiveCustomSelect(false);
+                return;
+            }
+            if (enabled.length === 0) return;
+            const curIdx = enabled.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                const next = curIdx === -1 ? 0 : (curIdx + 1) % enabled.length;
+                enabled[next].focus();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                const prev = curIdx === -1 ? enabled.length - 1 : (curIdx - 1 + enabled.length) % enabled.length;
+                enabled[prev].focus();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                enabled[0].focus();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                enabled[enabled.length - 1].focus();
+            }
+        };
+
+        _activeCustomSelect = {
+            nativeSelect,
+            trigger,
+            menu,
+            scrollContainer,
+            drawerEl,
+            onDrawerTransitionEnd,
+            onOutsideClick,
+            onResize,
+            onScroll,
+            onMenuKeydown
+        };
+
+        document.addEventListener('click', onOutsideClick);
+        window.addEventListener('resize', onResize);
+        document.addEventListener('keydown', onMenuKeydown);
+        if (scrollContainer) scrollContainer.addEventListener('scroll', onScroll, { passive: true });
+        if (drawerEl) drawerEl.addEventListener('transitionend', onDrawerTransitionEnd);
+
+        requestAnimationFrame(() => {
+            if (_activeCustomSelect && _activeCustomSelect.menu === menu) {
+                menu.classList.add('open');
+                menu.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+                if (focusTarget === 'active-or-first') {
+                    const targetEl = menu.querySelector('.ff-semester-option.active:not(:disabled)') || menu.querySelector('.ff-semester-option:not(:disabled)');
+                    if (targetEl) targetEl.focus();
+                } else if (focusTarget === 'last') {
+                    const enabled = menu.querySelectorAll('.ff-semester-option:not(:disabled)');
+                    if (enabled.length > 0) enabled[enabled.length - 1].focus();
+                }
+            }
+        });
+    };
+
+    trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openMenu(null);
+    });
+    trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!_activeCustomSelect || _activeCustomSelect.nativeSelect !== nativeSelect) {
+                openMenu('active-or-first');
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!_activeCustomSelect || _activeCustomSelect.nativeSelect !== nativeSelect) {
+                openMenu('last');
+            }
+        }
+    });
+
+    nativeSelect._ffSyncCustomSelect = syncTrigger;
+    nativeSelect._ffCustomTrigger = trigger;
+    nativeSelect.insertAdjacentElement('afterend', trigger);
+    syncTrigger();
+    return trigger;
+}
+
 function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
     const row = document.createElement('div');
     row.className = 'ff-gpa-row';
@@ -2740,6 +2996,12 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
         else sel.value = availableTiers[0].pct;
     }
     
+    enhanceCustomSelect(sel, {
+        triggerClass: 'ff-tier-sel-trigger',
+        menuClass: 'ff-tier-sel-menu',
+        align: 'left',
+        minMenuWidth: 132
+    });
     update();
     return row;
 }
@@ -3499,6 +3761,7 @@ function debounceSaveSelections() {
 }
 
 window.ffCloseGpaPlanner = function(restoreFocus = false) {
+    closeActiveCustomSelect(false);
     const sidebar = document.getElementById('ff-gpa-sidebar');
     const backdrop = document.getElementById('ff-gpa-backdrop');
     if (window._ffGpaThemeHandler) {
@@ -3612,6 +3875,7 @@ window.ffToggleGpaPlanner = function(marksData) {
 };
 
 function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
+    closeActiveCustomSelect(false);
     const gpaList = sidebar.querySelector('.ff-gpa-list');
     const savedScrollTop = gpaList ? gpaList.scrollTop : sidebar.scrollTop;
 
@@ -3628,7 +3892,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             <div class="ff-gpa-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
                 <p style="font-weight: 600; margin-top: 16px;">${emptyTitle}</p>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">${emptyDesc}</p>
+                <p style="font-size: var(--ff-text-sm, 13px); color: var(--text-muted); margin-top: 8px; line-height: 1.4;">${emptyDesc}</p>
             </div>
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');
@@ -3686,7 +3950,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                         <strong>${esc(code)}</strong> - ${esc(displayName)}
                         <div class="ff-planner-row-meta"><span style="color:#10b981;font-weight:600;">✓</span> Non-Credit (Excluded from GPA)</div>
                     </div>
-                    <div class="ff-planner-row-action" style="opacity: 0.6; font-size: 0.82rem; font-weight: 500;">
+                    <div class="ff-planner-row-action" style="opacity: 0.65; font-size: var(--ff-text-xs, 12px); font-weight: 500;">
                         Pass / Fail
                     </div>
                 </div>`;
@@ -3779,7 +4043,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             <div class="ff-gpa-empty">
                 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 16px; opacity: 0.8;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
                 <p style="font-weight: 600;">No Grades Yet</p>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 8px; line-height: 1.4;">The GPA planner will activate once instructors upload assessments for this semester.</p>
+                <p style="font-size: var(--ff-text-sm, 13px); color: var(--text-muted); margin-top: 8px; line-height: 1.4;">The GPA planner will activate once instructors upload assessments for this semester.</p>
             </div>
         `;
         const emptyCloseBtn = sidebar.querySelector('#ff-gpa-empty-close-btn');
@@ -3798,41 +4062,27 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
 
     sidebar.querySelector('#ff-gpa-close-btn').addEventListener('click', () => window.ffCloseGpaPlanner(true));
 
-    const supportsOpenPseudo = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('selector(:open)');
     const selects = sidebar.querySelectorAll('.ff-gpa-select');
     selects.forEach(sel => {
+        enhanceCustomSelect(sel, {
+            triggerClass: 'ff-gpa-select-trigger',
+            menuClass: 'ff-gpa-select-menu',
+            align: 'right',
+            minMenuWidth: 140
+        });
         sel.addEventListener('change', (e) => {
             const code = e.target.dataset.code;
             const val = parseFloat(e.target.value);
             _gpaSelections[code] = val;
             debounceSaveSelections();
             e.target.classList.toggle('ff-gpa-select-f', val === 0);
-            e.target.classList.remove('ff-gpa-select-open');
-            
+            if (e.target._ffSyncCustomSelect) e.target._ffSyncCustomSelect();
+
             const cObj = coursesData.find(c => c.code === code);
             if (cObj) cObj.selectedGpa = val;
-            
+
             recalculateSemesterGpa(coursesData, sidebar);
         });
-        sel.addEventListener('keyup', (e) => {
-            if (e.key === 'Tab') sel.classList.add('ff-gpa-select-kb');
-        });
-        sel.addEventListener('pointerdown', () => {
-            sel.classList.remove('ff-gpa-select-kb');
-        });
-        sel.addEventListener('blur', () => {
-            sel.classList.remove('ff-gpa-select-kb', 'ff-gpa-select-open');
-        });
-        if (!supportsOpenPseudo) {
-            sel.addEventListener('mousedown', () => {
-                if (!sel.disabled) sel.classList.toggle('ff-gpa-select-open');
-            });
-            sel.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' || e.key === 'Enter') {
-                    sel.classList.remove('ff-gpa-select-open');
-                }
-            });
-        }
     });
 
     sidebar.querySelectorAll('.ff-unlock-btn').forEach(btn => {
@@ -3890,6 +4140,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 btn.setAttribute('aria-label', `Unlock all grade restrictions for ${code}`);
             }
 
+            if (select._ffSyncCustomSelect) select._ffSyncCustomSelect();
             recalculateSemesterGpa(coursesData, sidebar);
             if (e && e.detail > 0) btn.blur();
         });

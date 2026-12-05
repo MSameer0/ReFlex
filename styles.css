@@ -3658,7 +3658,7 @@ html.ff-dark .ff-gt-header {
     position: fixed;
     top: 0;
     right: 0;
-    width: 380px;
+    width: min(420px, 100vw);
     height: 100vh;
     background: var(--card-bg, #ffffff);
     box-shadow: -4px 0 24px rgba(0,0,0,0.12);
@@ -3927,18 +3927,22 @@ html.ff-dark .ff-gpa-reset.is-confirming {
 }
 .ff-planner-row-info {
     flex: 1;
-    font-size: 0.95rem;
+    min-width: 0;
+    font-size: var(--ff-text-sm, 13px);
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding-right: 16px;
+    padding-right: 12px;
 }
 .ff-planner-row-meta {
     font-size: var(--ff-text-xs, 12px);
     color: var(--text-muted, #64748b);
     margin-top: 4px;
     font-weight: 400;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .ff-gpa-excluded {
     opacity: 0.6;
@@ -4176,6 +4180,66 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
 }
 .ff-att-sem-wrapper .ff-semester-dropdown.open {
     transform: translate(-50%, 0) scale(1);
+}
+
+/* ── Shared Custom Select (Marks Target Grade & GPA Planner) ───────────── */
+.ff-custom-select-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.ff-custom-select-trigger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.ff-custom-select-trigger:disabled:hover {
+    background: var(--card-bg, #ffffff);
+    border-color: var(--border-color, #e2e8f0);
+    color: var(--text-color, #1e293b);
+}
+html.ff-dark .ff-custom-select-trigger:disabled:hover {
+    background: #0D182B !important;
+    border-color: #1E2F4D !important;
+    color: #F4EDE0 !important;
+}
+.ff-gpa-select-trigger {
+    width: 118px;
+    min-width: 118px;
+    height: 32px;
+    padding: 0 10px;
+    justify-content: space-between;
+    font-size: var(--ff-text-xs, 12px);
+    flex-shrink: 0;
+}
+.ff-gpa-select-trigger.ff-gpa-select-f {
+    border-color: #ef4444 !important;
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2) !important;
+}
+html.ff-dark .ff-gpa-select-trigger.ff-gpa-select-f {
+    border-color: #F87171 !important;
+    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.25) !important;
+}
+.ff-tier-sel-trigger {
+    height: 30px;
+    padding: 0 10px;
+    font-size: var(--ff-text-xs, 12px);
+}
+.ff-custom-select-menu.ff-drop-up {
+    transform: translateY(4px) scale(0.97);
+}
+.ff-custom-select-menu.ff-drop-up.open {
+    transform: translateY(0) scale(1);
+}
+.ff-semester-option.is-disabled,
+.ff-semester-option:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+html.ff-dark .ff-semester-option.is-disabled,
+html.ff-dark .ff-semester-option:disabled {
+    color: #64748B !important;
+    opacity: 0.55;
 }
 
 /* Sleek scrollbar for dropdown */
