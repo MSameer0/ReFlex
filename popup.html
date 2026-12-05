@@ -37,18 +37,21 @@
     <style>
         :root {
             color-scheme: dark;
-            --bg-color: #0f172a;
-            --surface-color: #1e293b;
-            --text-primary: #f8fafc;
-            --text-secondary: #94a3b8;
-            --accent-color: #2563EB;
-            --accent-hover: #1D4ED8;
-            --success-color: #22c55e;
-            --danger-color: #ef4444;
+            --bg-color: #0A1120;
+            --surface-color: #0D182B;
+            --surface-hover: #162544;
+            --border-color: #1E2F4D;
+            --text-primary: #F4EDE0;
+            --text-secondary: #94A3B8;
+            --accent-color: #38BDF8;
+            --accent-hover: #7DD3FC;
+            --accent-ink: #0B1324;
+            --success-color: #34D399;
+            --danger-color: #F87171;
         }
 
         :where(a:any-link, button):focus-visible {
-            outline: 2px solid #38BDF8;
+            outline: 2px solid var(--accent-color);
             outline-offset: 2px;
         }
 
@@ -90,7 +93,7 @@
             align-items: center;
             margin-bottom: 24px;
             padding-bottom: 16px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            border-bottom: 1px solid var(--border-color);
         }
 
         .header img {
@@ -105,6 +108,7 @@
             align-items: center;
             padding: 12px 16px;
             background: var(--surface-color);
+            border: 1px solid var(--border-color);
             border-radius: 12px;
             margin-bottom: 16px;
         }
@@ -177,14 +181,16 @@
             justify-content: space-between;
             align-items: center;
             background: var(--surface-color);
+            border: 1px solid var(--border-color);
             padding: 12px 16px;
             border-radius: 12px;
             margin-bottom: 16px;
-            transition: background 0.2s;
+            transition: background-color 0.18s ease, border-color 0.18s ease;
         }
 
         .toggle-container.feedback-btn:hover {
-            background: rgba(255,255,255,0.05);
+            background: var(--surface-hover);
+            border-color: var(--accent-color);
         }
 
         .footer {
@@ -197,7 +203,7 @@
         .credits {
             margin-top: 16px;
             padding-top: 16px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            border-top: 1px solid var(--border-color);
             text-align: center;
             font-size: 0.8rem;
             color: var(--text-secondary);
@@ -213,17 +219,17 @@
             gap: 6px;
             margin-top: 8px;
             padding: 6px 12px;
-            background: rgba(99, 102, 241, 0.1);
-            color: var(--accent-hover);
-            border-radius: 6px;
+            background: transparent;
+            color: var(--accent-color);
+            border-radius: 8px;
             text-decoration: none;
             font-weight: 500;
-            transition: all 0.2s ease;
+            transition: background-color 0.18s ease, color 0.18s ease;
         }
 
         .credits a:hover {
-            background: rgba(99, 102, 241, 0.2);
-            color: #fff;
+            background: var(--surface-hover);
+            color: var(--text-primary);
         }
 
         .replay-notice {
@@ -269,18 +275,62 @@
         .replay-notice-btn {
             align-self: flex-start;
             background: var(--accent-color);
-            color: #fff;
+            color: var(--accent-ink);
             border: none;
-            border-radius: 6px;
-            padding: 6px 10px;
+            border-radius: 8px;
+            padding: 6px 12px;
+            font-family: inherit;
             font-size: 0.78rem;
-            font-weight: 500;
+            font-weight: 700;
             cursor: pointer;
-            transition: background 0.2s;
+            transition: background-color 0.18s ease, transform 0.12s ease;
         }
 
         .replay-notice-btn:hover {
             background: var(--accent-hover);
+        }
+
+        .popup-btn-primary {
+            background: var(--accent-color);
+            color: var(--accent-ink);
+            border: none;
+            padding: 9px 14px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.86rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background-color 0.18s ease, transform 0.12s ease;
+        }
+
+        .popup-btn-primary:hover {
+            background: var(--accent-hover);
+        }
+
+        .popup-btn-danger {
+            background: rgba(239, 68, 68, 0.12);
+            color: var(--danger-color);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 4px;
+            align-self: flex-start;
+            transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+        }
+
+        .popup-btn-danger:hover {
+            background: rgba(239, 68, 68, 0.22);
+            border-color: var(--danger-color);
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            :where(.popup-btn-primary, .popup-btn-danger, .replay-notice-btn, .replay-btn):active {
+                transform: scale(0.98);
+            }
         }
     </style>
 </head>
@@ -319,12 +369,12 @@
             </div>
             <div id="loginSection" style="width: 100%; display: flex; flex-direction: column; gap: 8px;">
                 <span class="setting-desc">Log in to receive email alerts when your grades are updated.</span>
-                <button id="loginBtn" style="background: var(--accent-color); color: white; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-weight: 500; transition: background 0.2s;">Login with Google</button>
+                <button type="button" id="loginBtn" class="popup-btn-primary">Login with Google</button>
             </div>
             <div id="loggedInSection" style="display: none; width: 100%; flex-direction: column; gap: 4px;">
-                <span class="setting-desc" style="color: #4ade80;">✓ Logged in as:</span>
+                <span class="setting-desc" style="color: var(--success-color);">✓ Logged in as:</span>
                 <span id="userEmailDisplay" style="font-size: 0.85rem; font-weight: 500;"></span>
-                <button id="logoutBtn" style="background: rgba(239, 68, 68, 0.1); color: var(--danger-color); border: none; padding: 6px 10px; border-radius: 6px; cursor: pointer; margin-top: 4px; align-self: flex-start; font-size: 0.8rem; transition: background 0.2s;">Logout</button>
+                <button type="button" id="logoutBtn" class="popup-btn-danger">Logout</button>
             </div>
         </div>
         <div class="footer">
@@ -335,7 +385,7 @@
             <p>By Muhammad Shayan Asim</p>
             <p>Fast NUCES Karachi</p>
             <div style="display: flex; flex-direction: column; gap: 6px;">
-                <a href="https://github.com/MShayanasim/ReFlex/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" style="font-size: 0.8rem; padding: 4px; background: transparent; color: var(--text-secondary); margin-top: 0;">
+                <a href="https://github.com/MShayanasim/ReFlex/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">
                     Read Privacy Policy
                 </a>
             </div>
