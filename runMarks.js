@@ -241,12 +241,16 @@
 
             let label = cells[0]?.textContent.trim() || 'Item';
             
-            // Check for category Total row to extract given weightage
+            // Check for category Total row to extract given weightage and obtained marks
             if (label.toLowerCase() === 'total' || rowText === 'total') {
                 if (currentCat) {
                     const totalWt = getNumAt(colWeight, cells);
                     if (totalWt > 0 && !currentCat.givenWeightage) {
                         currentCat.givenWeightage = totalWt;
+                    }
+                    const totalObt = getNumAt(colObtained, cells);
+                    if (totalObt !== null && totalObt >= 0 && currentCat.givenObtained === undefined) {
+                        currentCat.givenObtained = totalObt;
                     }
                 }
                 continue;

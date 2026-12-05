@@ -1158,7 +1158,10 @@ function applyBestOfNPreprocessing(marksData) {
     marksData.forEach(course => {
         if (!course.categories) return;
         course.categories.forEach(cat => {
-            if (cat.givenWeightage > 0 && cat.items.length > 0) {
+            if (cat.items) {
+                cat.items.forEach(item => { delete item._isDropped; });
+            }
+            if (cat.givenWeightage > 0 && cat.items && cat.items.length > 0) {
                 let sumWeights = 0;
                 let firstWeight = null;
                 let allSameWeight = true;
@@ -1195,9 +1198,228 @@ function applyBestOfNPreprocessing(marksData) {
     });
 }
 
+function getItemWeight(item) {
+    return (item && typeof item._effectiveWeight === 'number') ? item._effectiveWeight : (item?.weight || 0);
+}
+
+function isTwoDecimalMatch(exact, displayed) {
+    if (!(exact > 0) || !(displayed > 0)) return false;
+    if (Math.abs(exact - displayed) <= 1e-9) return false;
+    const truncated = Math.floor(exact * 100 + 1e-9) / 100;
+    const rounded = Math.round(exact * 100 + 1e-9) / 100;
+    return Math.abs(truncated - displayed) < 1e-9 || Math.abs(rounded - displayed) < 1e-9;
+}
+
+function isNonQuarterTwoDecimal(val) {
+    if (!(val > 0)) return false;
+    const cents = Math.round(val * 100);
+    return (cents % 10 !== 0) && (cents % 25 !== 0);
+}
+
+function scaleUnequalItems(activeItems, targetTotal, fractionalCandidates) {
+    if (fractionalCandidates && fractionalCandidates.length > 0) {
+        const candSet = new Set(fractionalCandidates);
+        const fracSum = fractionalCandidates.reduce((acc, item) => acc + item.weight, 0);
+        const fixedSum = activeItems.reduce((acc, item) => candSet.has(item) ? acc : acc + item.weight, 0);
+        const targetFracSum = targetTotal - fixedSum;
+        if (fracSum > 0 && targetFracSum > 0) {
+            const scale = targetFracSum / fracSum;
+            fractionalCandidates.forEach(item => { item._effectiveWeight = item.weight * scale; });
+            return;
+        }
+    }
+    const sumActive = activeItems.reduce((acc, item) => acc + item.weight, 0);
+    if (sumActive > 0 && targetTotal > 0) {
+        const scale = targetTotal / sumActive;
+        activeItems.forEach(item => { item._effectiveWeight = item.weight * scale; });
+    }
+}
+
+function reconcileCategoryWeights(marksData) {
+    if (!Array.isArray(marksData)) return;
+    marksData.forEach(course => {
+        if (!course.categories) return;
+        course.categories.forEach(cat => {
+            if (!cat.items || cat.items.length === 0) return;
+
+            // Reset prior reconciliation so repeated calls are idempotent
+            cat.items.forEach(item => { delete item._effectiveWeight; });
+
+            const allWeighted = cat.items.filter(item => item.weight > 0);
+            const activeItems = allWeighted.filter(item => !item._isDropped);
+            const k = activeItems.length;
+            if (k === 0) return;
+
+            const firstWeight = activeItems[0].weight;
+            const allSameActive = activeItems.every(item => Math.abs(item.weight - firstWeight) < 1e-9);
+            const sumActive = activeItems.reduce((acc, item) => acc + item.weight, 0);
+            const minWeight = Math.min(...activeItems.map(item => item.weight));
+
+            // 1. Best-of-N fractional split (handles partially graded and fully dropped states)
+            if (cat.givenWeightage > 0 && allWeighted.length > 0) {
+                const rawFirst = allWeighted[0].weight;
+                const allSameRaw = allWeighted.every(item => Math.abs(item.weight - rawFirst) < 1e-9);
+                const sumRaw = allWeighted.reduce((acc, item) => acc + item.weight, 0);
+                if (allSameRaw && sumRaw > cat.givenWeightage + 0.01) {
+                    const N = Math.round(cat.givenWeightage / rawFirst);
+                    if (N > 0) {
+                        const unit = cat.givenWeightage / N;
+                        if (isTwoDecimalMatch(unit, rawFirst)) {
+                            activeItems.forEach(item => { item._effectiveWeight = unit; });
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // 2. Tier 1: Reconcile against explicit FLEX Total.Weightage when gap is pure rounding drift
+            if (cat.givenWeightage > 0) {
+                const diff = Math.abs(cat.givenWeightage - sumActive);
+                if (diff > 1e-6) {
+                    if (allSameActive && diff <= k * 0.01 + 1e-6 && isTwoDecimalMatch(cat.givenWeightage / k, firstWeight)) {
+                        const unit = cat.givenWeightage / k;
+                        activeItems.forEach(item => { item._effectiveWeight = unit; });
+                        return;
+                    }
+                    if (!allSameActive) {
+                        const fractionalItems = activeItems.filter(item => Math.abs(item.weight - Math.round(item.weight)) > 1e-9);
+                        const driftCount = fractionalItems.length > 0 ? fractionalItems.length : k;
+                        if (diff <= driftCount * 0.01 + 1e-6 && diff < minWeight * 0.5) {
+                            scaleUnequalItems(activeItems, cat.givenWeightage, fractionalItems);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // 3. Tier 2: Fallback when givenWeightage is missing or itself truncated
+            if (k >= 2 && allSameActive) {
+                let candidateTarget = null;
+                if (k <= 25) candidateTarget = Math.round(sumActive * 2) / 2;
+                else if (k <= 50) candidateTarget = Math.round(sumActive);
+
+                if (candidateTarget !== null) {
+                    const diff = Math.abs(candidateTarget - sumActive);
+                    if (diff > 1e-6 && diff <= k * 0.01 + 1e-6 && isTwoDecimalMatch(candidateTarget / k, firstWeight)) {
+                        const unit = candidateTarget / k;
+                        activeItems.forEach(item => { item._effectiveWeight = unit; });
+                        return;
+                    }
+                }
+            }
+
+            if (k >= 2 && !allSameActive) {
+                const nonQuarter2dp = activeItems.filter(item => isNonQuarterTwoDecimal(item.weight));
+                if (nonQuarter2dp.length >= 2) {
+                    const candidateTarget = Math.round(sumActive);
+                    const diff = Math.abs(candidateTarget - sumActive);
+                    if (diff > 1e-6 && diff <= nonQuarter2dp.length * 0.01 + 1e-6 && diff < minWeight * 0.5) {
+                        scaleUnequalItems(activeItems, candidateTarget, nonQuarter2dp);
+                    }
+                }
+            }
+        });
+    });
+}
+
+function computeCourseStats(course) {
+    const categoryStats = new Map();
+    let totalObtained = 0;
+    let gradedWeight = 0;
+    let totalAvgObtained = 0;
+    let avgGradedWeight = 0;
+
+    (course.categories || []).forEach(cat => {
+        let catObtained = 0, catTotal = 0, catWeight = 0;
+        let catAvgObtained = 0, catAvgTotal = 0, catAvgWeight = 0;
+        let catTotalWeight = 0;
+        let comparableObtained = 0, comparableAvg = 0;
+        let catWtObtained = 0;
+        let catAvgWtObtained = 0;
+        let hasAvg = false;
+        let gradedCount = 0;
+
+        (cat.items || []).forEach(item => {
+            if (!item._isDropped) {
+                const w = getItemWeight(item);
+                catTotalWeight += w;
+
+                if (item.obtained !== null && item.obtained !== undefined) {
+                    catObtained += item.obtained;
+                    catTotal += item.total;
+                    if (w > 0 && item.total > 0) {
+                        catWeight += w;
+                        catWtObtained += (item.obtained / item.total) * w;
+                        gradedCount++;
+                    }
+                }
+                if (item.avg !== null && item.avg !== undefined) {
+                    catAvgObtained += item.avg;
+                    catAvgTotal += item.total;
+                    if (w > 0 && item.total > 0) {
+                        catAvgWeight += w;
+                        catAvgWtObtained += (item.avg / item.total) * w;
+                    }
+                    hasAvg = true;
+                }
+                if (item.obtained !== null && item.obtained !== undefined && item.avg !== null && item.avg !== undefined) {
+                    comparableObtained += item.obtained;
+                    comparableAvg += item.avg;
+                }
+            }
+        });
+
+        // Adopt FLEX's full-precision Total.Obtained Marks when consistent with reconciled item math
+        if (gradedCount > 0 && cat.givenObtained !== null && cat.givenObtained !== undefined) {
+            if (Math.abs(cat.givenObtained - catWtObtained) <= 0.005) {
+                catWtObtained = cat.givenObtained;
+            }
+        }
+
+        categoryStats.set(cat, {
+            catObtained,
+            catTotal,
+            catWeight,
+            catAvgObtained,
+            catAvgTotal,
+            catAvgWeight,
+            catTotalWeight,
+            comparableObtained,
+            comparableAvg,
+            catWtObtained,
+            catAvgWtObtained,
+            hasAvg
+        });
+
+        totalObtained += catWtObtained;
+        gradedWeight += catWeight;
+        totalAvgObtained += catAvgWtObtained;
+        avgGradedWeight += catAvgWeight;
+    });
+
+    const ungradedWeight = Math.max(0, 100 - gradedWeight);
+    const overallPct = gradedWeight > 0 ? (totalObtained / gradedWeight * 100) : 0;
+    const classAvgPct = avgGradedWeight > 0 ? (totalAvgObtained / avgGradedWeight * 100) : 0;
+    const isFullyGraded = ungradedWeight <= 0.01;
+
+    return {
+        totalObtained,
+        totalWeight: gradedWeight,
+        gradedWeight,
+        ungradedWeight,
+        totalAvgObtained,
+        avgGradedWeight,
+        overallPct,
+        classAvgPct,
+        isFullyGraded,
+        categoryStats
+    };
+}
+
 function renderMarksDashboard(marksData, changedKeys, options = {}) {
     if (!ffUIEnabled) return;
     applyBestOfNPreprocessing(marksData);
+    reconcileCategoryWeights(marksData);
     
     if (window.ffTearDownTutorial) {
         window.ffTearDownTutorial();
@@ -1694,24 +1916,21 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             .replace(/\s*\(.*\)$/, '')
             .trim();
 
-        // --- BEST OF N LOGIC PREPROCESSING ---
-        // (Handled globally by applyBestOfNPreprocessing at the start of renderMarksDashboard)
+        // --- BEST OF N & WEIGHT RECONCILIATION PREPROCESSING ---
+        // (Handled globally by applyBestOfNPreprocessing + reconcileCategoryWeights at the start of renderMarksDashboard)
 
-        // Compute overall score for this course
-        let totalObtained = 0, totalWeight = 0;
-        course.categories.forEach(cat => {
-            cat.items.forEach(item => {
-                if (item.obtained !== null && item.obtained !== undefined && !item._isDropped) {
-                    const contrib = (item.weight > 0 && item.total > 0) ? (item.obtained / item.total) * item.weight : 0;
-                    totalObtained += contrib;
-                    totalWeight += item.weight;
-                }
-            });
-        });
-        const overallPct = totalWeight > 0 ? (totalObtained / totalWeight * 100) : 0;
+        // Compute overall & rolled-up category stats for this course
+        const stats = computeCourseStats(course);
+        const {
+            totalObtained,
+            gradedWeight,
+            ungradedWeight,
+            overallPct,
+            isFullyGraded
+        } = stats;
+        let { totalAvgObtained, avgGradedWeight, classAvgPct } = stats;
         const tier = pctToGrade(overallPct);
 
-        const isFullyGraded = Math.max(0, 100 - totalWeight) <= 0.01;
         const tab = document.createElement('div');
         tab.className = 'ff-tab' + (idx === activeCourse ? ' active' : '') + (isFullyGraded ? ' ff-tab-golden' : '');
         tab.innerHTML = `
@@ -1739,28 +1958,6 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         overallCard.className = 'ff-progress-card';
         overallCard.style.marginTop = '24px';
 
-        // Compute class average across all items
-        let totalAvgObtained = 0;
-        // Compute key stats
-        let gradedWeight = 0; // weight of items that have actually been scored
-        let avgGradedWeight = 0; // weight of items that have average
-        course.categories.forEach(cat => {
-            cat.items.forEach(item => {
-                if (!item._isDropped) {
-                    if (item.weight > 0 && item.total > 0 && item.obtained !== null && item.obtained !== undefined) {
-                        gradedWeight += item.weight;
-                    }
-                    if (item.weight > 0 && item.total > 0 && item.avg !== null && item.avg !== undefined) {
-                        totalAvgObtained += (item.avg / item.total) * item.weight;
-                        avgGradedWeight += item.weight;
-                    }
-                }
-            });
-        });
-        const ungradedWeight = Math.max(0, 100 - gradedWeight);
-
-        let classAvgPct = avgGradedWeight > 0 ? (totalAvgObtained / avgGradedWeight * 100) : 0;
-        
         // Use true class average from Grand Total if weightage is completely exhausted
         if (course.grandTotal && course.grandTotal.classAverage !== null && ungradedWeight <= 0.01) {
             classAvgPct = course.grandTotal.classAverage;
@@ -1845,40 +2042,20 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         course.categories.forEach(cat => {
             if (!cat.items || cat.items.length === 0) return;
 
-            let catObtained = 0, catTotal = 0, catWeight = 0;
-            let catAvgObtained = 0, catAvgTotal = 0, catAvgWeight = 0;
-            let catTotalWeight = 0;
-            let comparableObtained = 0, comparableAvg = 0;
-            let catWtObtained = 0;
-            let catAvgWtObtained = 0;
-            let hasAvg = false;
-
-            cat.items.forEach(item => {
-                if (!item._isDropped) {
-                    catTotalWeight += item.weight;
-                    if (item.obtained !== null && item.obtained !== undefined) {
-                        catObtained += item.obtained;
-                        catTotal    += item.total;
-                        catWeight   += item.weight;
-                        if (item.total > 0) {
-                            catWtObtained += (item.obtained / item.total) * item.weight;
-                        }
-                    }
-                    if (item.avg !== null && item.avg !== undefined) {
-                        catAvgObtained += item.avg;
-                        catAvgTotal    += item.total;
-                        catAvgWeight   += item.weight;
-                        if (item.total > 0) {
-                            catAvgWtObtained += (item.avg / item.total) * item.weight;
-                        }
-                        hasAvg = true;
-                    }
-                    if (item.obtained !== null && item.obtained !== undefined && item.avg !== null && item.avg !== undefined) {
-                        comparableObtained += item.obtained;
-                        comparableAvg += item.avg;
-                    }
-                }
-            });
+            const {
+                catObtained,
+                catTotal,
+                catWeight,
+                catAvgObtained,
+                catAvgTotal,
+                catAvgWeight,
+                catTotalWeight,
+                comparableObtained,
+                comparableAvg,
+                catWtObtained,
+                catAvgWtObtained,
+                hasAvg
+            } = stats.categoryStats.get(cat);
             const catPct = catTotal > 0 ? (catObtained / catTotal * 100) : 0;
             const catAvgPct = (hasAvg && catAvgTotal > 0) ? (catAvgObtained / catAvgTotal * 100) : 0;
             const isBelow = hasAvg && catPct < catAvgPct;
@@ -1975,12 +2152,17 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     itemName = cat.name + ' #' + itemName;
                 }
 
+                const effW = getItemWeight(item);
+                const wtTitle = (typeof item._effectiveWeight === 'number')
+                    ? `Contributes ${Number(effW.toFixed(3))}% to final grade (FLEX displays ${item.weight}%)`
+                    : `Contributes ${item.weight}% to final grade`;
+
                 row.innerHTML = `
                     <span class="ff-item-label" style="display: flex; align-items: center; flex: 1; min-width: 120px;">
                         ${isItemBelow ? '<i class="ff-warn-icon">!</i>' : ''}
                         ${badge}${esc(itemName)}
                     </span>
-                    <span class="ff-item-weightage" title="Contributes ${esc(String(item.weight))}% to final grade" style="flex: 0 0 35px; text-align: center;">${esc(String(item.weight))}%</span>
+                    <span class="ff-item-weightage" title="${esc(wtTitle)}" style="flex: 0 0 35px; text-align: center;">${esc(String(item.weight))}%</span>
                     <span class="ff-item-val" style="flex: 0 0 65px; text-align: right;">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
                     <span class="ff-item-avg" style="flex: 0 0 55px; text-align: right;">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
                     <span style="flex: 0 0 100px; text-align: right;">${minMaxHtml}</span>
@@ -2080,6 +2262,7 @@ window.ffRunMarks = (isSilent) => { if (typeof runMarks === 'function') runMarks
 
 window.updateGrandTotalCardsInDOM = (marksData) => {
     applyBestOfNPreprocessing(marksData);
+    reconcileCategoryWeights(marksData);
     marksData.forEach(course => {
         if (!course.grandTotal) return;
         let gtCard = Array.from(document.querySelectorAll('.ff-grand-total-card')).find(el => el.dataset.courseName === course.courseName);
@@ -2121,25 +2304,13 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         if (!panel) return;
         
         // Recompute the user's overall score from latest data
-        let totalObtained = 0, totalWeight = 0;
-        let totalAvgObtained = 0, avgGradedWeight = 0;
-        course.categories.forEach(cat => {
-            cat.items.forEach(item => {
-                if (!item._isDropped) {
-                    if (item.obtained !== null && item.obtained !== undefined && item.weight > 0 && item.total > 0) {
-                        totalObtained += (item.obtained / item.total) * item.weight;
-                        totalWeight += item.weight;
-                    }
-                    if (item.avg !== null && item.avg !== undefined && item.weight > 0 && item.total > 0) {
-                        totalAvgObtained += (item.avg / item.total) * item.weight;
-                        avgGradedWeight += item.weight;
-                    }
-                }
-            });
-        });
-        
-        const gradedWeight = totalWeight;
-        const overallPct = gradedWeight > 0 ? (totalObtained / gradedWeight * 100) : 0;
+        const {
+            totalObtained,
+            gradedWeight,
+            totalAvgObtained,
+            avgGradedWeight,
+            overallPct
+        } = computeCourseStats(course);
         const tier = pctToGrade(overallPct);
         const gs = gradeStyle(tier.label);
         
@@ -3151,6 +3322,9 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
 
     const coursesData = [];
 
+    applyBestOfNPreprocessing(marksData);
+    reconcileCategoryWeights(marksData);
+
     marksData.forEach(course => {
         const codeMatch = course.courseName.match(/^([A-Z]{2,4}\d{4})/i);
         if (!codeMatch) return;
@@ -3184,21 +3358,13 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             return;
         }
 
-        let totalObtained = 0, totalWeight = 0, gradedWeight = 0;
-        course.categories.forEach(cat => {
-            cat.items.forEach(item => {
-                if (item.obtained !== null && item.obtained !== undefined && !item._isDropped) {
-                    const contrib = (item.weight > 0 && item.total > 0) ? (item.obtained / item.total) * item.weight : 0;
-                    totalObtained += contrib;
-                    totalWeight += item.weight;
-                    if (item.weight > 0 && item.total > 0) gradedWeight += item.weight;
-                }
-            });
-        });
-        
-        const currentPct = totalWeight > 0 ? (totalObtained / totalWeight * 100) : 0;
+        const {
+            totalObtained,
+            gradedWeight,
+            ungradedWeight,
+            overallPct: currentPct
+        } = computeCourseStats(course);
         const currentTier = pctToGrade(currentPct);
-        const ungradedWeight = Math.max(0, 100 - gradedWeight);
 
         let selectedGpa = _gpaSelections[code];
         if (selectedGpa === undefined) selectedGpa = currentTier.gpa;
