@@ -1690,6 +1690,36 @@ html.ff-dark input::placeholder,
 html.ff-dark textarea::placeholder { color: #94A3B8 !important; }
 html.ff-dark select option { background: #0D182B; color: #F4EDE0; }
 
+/* ── Unified Native Portal Buttons ───────────────────────────────────────── */
+html.ff-enabled .btn:not(.btn-link):not([class*="ff-"]),
+html.ff-dark .btn:not(.btn-link):not([class*="ff-"]) {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-weight: 600;
+    border-radius: 9px !important;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+}
+
+html.ff-enabled:not(.ff-dark) :is(.btn-primary, .btn-brand, .btn-accent):not([class*="ff-"]) {
+    background-color: #2563EB !important;
+    border-color: #2563EB !important;
+    color: #ffffff !important;
+}
+html.ff-enabled:not(.ff-dark) :is(.btn-primary, .btn-brand, .btn-accent):not([class*="ff-"]):hover {
+    background-color: #1D4ED8 !important;
+    border-color: #1D4ED8 !important;
+}
+
+html.ff-dark :is(.btn-primary, .btn-brand, .btn-accent):not([class*="ff-"]) {
+    background-color: #38BDF8 !important;
+    border-color: #38BDF8 !important;
+    color: #0B1324 !important;
+    font-weight: 700 !important;
+}
+html.ff-dark :is(.btn-primary, .btn-brand, .btn-accent):not([class*="ff-"]):hover {
+    background-color: #7DD3FC !important;
+    border-color: #7DD3FC !important;
+}
+
 html.ff-dark .btn-default,
 html.ff-dark .btn-secondary,
 html.ff-dark button:not([class]),
@@ -1697,13 +1727,19 @@ html.ff-dark table td button {
     background: #162544 !important;
     border: 1px solid #1E2F4D !important;
     color: #F4EDE0 !important;
-    padding: 4px 10px;
-    border-radius: 4px;
+    padding: 6px 12px;
+    border-radius: 9px !important;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-weight: 600;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
 }
+html.ff-dark .btn-default:hover,
+html.ff-dark .btn-secondary:hover,
 html.ff-dark button:not([class]):hover,
 html.ff-dark table td button:hover {
     background: #1E2F4D !important;
     border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
 }
 
 html.ff-dark .m-subheader,
@@ -2083,18 +2119,176 @@ html.ff-dark .m-portlet__head-text * {
     font-weight: 700 !important;
 }
 
-/* ── Attendance Bar Overlay (ff-attendance.js override) ──────────────────── */
-html.ff-dark .ff-att-bar {
-    background: #0D182B !important;
-    border: 1px solid #1E2F4D !important;
+/* ── Attendance Bar & Filter Button (ff-attendance.js) ───────────────────── */
+.ff-att-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    font-size: 0.875rem;
+    font-family: 'Inter', -apple-system, sans-serif;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
 }
-html.ff-dark .ff-att-bar button {
+.ff-att-counter {
+    font-weight: 700;
+}
+.ff-att-warn {
+    font-weight: 700;
+    font-style: italic;
+    cursor: pointer;
+    user-select: none;
+    display: inline-block;
+    transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.15s ease;
+}
+.ff-att-filter-btn {
+    margin-left: auto;
+    padding: 6px 14px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: #2563EB;
+    color: #ffffff;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+}
+.ff-att-filter-btn:hover {
+    background: #1D4ED8;
+}
+.ff-att-filter-btn.is-active {
+    background: #ffffff;
+    color: #2563EB;
+    border-color: #2563EB;
+}
+.ff-att-filter-btn.is-active:hover {
+    background: rgba(37, 99, 235, 0.08);
+}
+
+html.ff-dark .ff-att-bar {
+    background: #111D33 !important;
+    border: 1px solid #1E2F4D !important;
+    box-shadow: none !important;
+}
+html.ff-dark .ff-att-bar button,
+html.ff-dark .ff-att-filter-btn {
     background: #38BDF8 !important;
     color: #0B1324 !important;
     font-weight: 700 !important;
-    border: none !important;
+    border: 1px solid transparent !important;
 }
-html.ff-dark .ff-att-bar button:hover {
+html.ff-dark .ff-att-bar button:hover,
+html.ff-dark .ff-att-filter-btn:hover {
+    background: #7DD3FC !important;
+}
+html.ff-dark .ff-att-filter-btn.is-active {
+    background: rgba(56, 189, 248, 0.12) !important;
+    color: #38BDF8 !important;
+    border: 1px solid #38BDF8 !important;
+}
+html.ff-dark .ff-att-filter-btn.is-active:hover {
+    background: rgba(56, 189, 248, 0.22) !important;
+}
+
+/* ── Course Feedback Auto-Fill Panel (ff-feedback.js) ────────────────────── */
+#ff-autofill-panel.ff-autofill-panel {
+    margin: 0 0 18px 0 !important;
+    padding: 14px 16px !important;
+    border-radius: 12px !important;
+    background: #f8fafc !important;
+    border: 1px solid #e2e8f0 !important;
+    color: #1e293b !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+}
+html.ff-dark #ff-autofill-panel.ff-autofill-panel {
+    background: #111D33 !important;
+    border: 1px solid #1E2F4D !important;
+    color: #F4EDE0 !important;
+    box-shadow: none !important;
+}
+.ff-af-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+.ff-af-title {
+    margin-right: 6px;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: inherit;
+}
+.ff-af-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+}
+.ff-af-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+    line-height: 1.25;
+}
+.ff-af-strong-agree { background: #16a34a; color: #ffffff; }
+.ff-af-strong-agree:hover { background: #15803d; }
+.ff-af-agree { background: #0284c7; color: #ffffff; }
+.ff-af-agree:hover { background: #0369a1; }
+.ff-af-random { background: #d97706; color: #ffffff; }
+.ff-af-random:hover { background: #b45309; }
+.ff-af-disagree { background: #6366f1; color: #ffffff; }
+.ff-af-disagree:hover { background: #4f46e5; }
+.ff-af-strong-disagree { background: #dc2626; color: #ffffff; }
+.ff-af-strong-disagree:hover { background: #b91c1c; }
+.ff-af-clear {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    color: #475569;
+}
+.ff-af-clear:hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+    color: #1e293b;
+}
+.ff-af-submit {
+    margin-left: auto;
+    background: #2563EB;
+    color: #ffffff;
+    padding: 7px 18px;
+}
+.ff-af-submit:hover { background: #1D4ED8; }
+
+html.ff-dark .ff-af-clear {
+    background: #0D182B !important;
+    border-color: #1E2F4D !important;
+    color: #CBD5E1 !important;
+}
+html.ff-dark .ff-af-clear:hover {
+    background: #162544 !important;
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
+}
+html.ff-dark .ff-af-submit {
+    background: #38BDF8 !important;
+    color: #0B1324 !important;
+    font-weight: 700 !important;
+}
+html.ff-dark .ff-af-submit:hover {
     background: #7DD3FC !important;
 }
 
@@ -2359,9 +2553,34 @@ html.ff-dark .ff-updates-drawer-content {
     color: #1e293b;
 }
 
-/* ── CSP-Compliant Button Hovers ───────────────────────── */
+/* ── CSP-Compliant Button Hovers & Drawer Buttons ───────────────────────── */
+.ff-mark-read-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted, #64748b);
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1;
+    transition: color 0.18s ease, background-color 0.18s ease;
+}
 .ff-mark-read-btn:hover {
     color: var(--success-color, #10b981) !important;
+    background: rgba(16, 185, 129, 0.1);
+}
+#ff-mark-all-read {
+    background: transparent;
+    border: 1px solid var(--border-color, #e2e8f0);
+    color: var(--text-muted, #64748b);
+    padding: 5px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.18s ease;
 }
 #ff-mark-all-read:hover {
     background-color: rgba(16,185,129,0.1) !important;
@@ -2963,33 +3182,40 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
     display: inline-block;
 }
 
-/* ── Semester Selector Button ──────────────────────────── */
-.ff-semester-selector {
+/* ── Semester Selector & Header Action Buttons ─────────────────────────── */
+.ff-semester-selector,
+.ff-header-action-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
-    height: 32px;
-    padding: 0 14px;
+    height: 34px;
+    padding: 0 13px;
     background: var(--card-bg, #ffffff);
     border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: 6px;
+    border-radius: 9px;
     color: var(--text-color, #1e293b);
     font-family: 'Inter', -apple-system, sans-serif;
-    font-size: 0.85rem;
+    font-size: 0.84rem;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
     white-space: nowrap;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     outline: none;
     user-select: none;
 }
-.ff-semester-selector:hover {
-    background: #f8fafc;
-    border-color: #cbd5e1;
-    color: #334155;
+.ff-header-action-btn {
+    color: var(--text-muted, #64748b);
 }
-.ff-semester-selector:focus-visible {
+.ff-semester-selector:hover,
+.ff-header-action-btn:hover {
+    background: var(--hover-bg, #f8fafc);
+    border-color: var(--primary-color, #2563EB);
+    color: var(--primary-color, #2563EB);
+}
+.ff-semester-selector:focus-visible,
+.ff-header-action-btn:focus-visible {
     border-color: #2563EB;
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
@@ -3211,18 +3437,24 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
 }
 
 /* ── Dark Mode: Semester Switching ──────────────────────── */
-html.ff-dark .ff-semester-selector {
+html.ff-dark .ff-semester-selector,
+html.ff-dark .ff-header-action-btn {
     background: #0D182B !important;
     border: 1px solid #1E2F4D !important;
     color: #F4EDE0 !important;
     box-shadow: none !important;
 }
-html.ff-dark .ff-semester-selector:hover {
+html.ff-dark .ff-header-action-btn {
+    color: #CBD5E1 !important;
+}
+html.ff-dark .ff-semester-selector:hover,
+html.ff-dark .ff-header-action-btn:hover {
     background: #162544 !important;
     border-color: #38BDF8 !important;
-    color: #F4EDE0 !important;
+    color: #38BDF8 !important;
 }
-html.ff-dark .ff-semester-selector:focus-visible {
+html.ff-dark .ff-semester-selector:focus-visible,
+html.ff-dark .ff-header-action-btn:focus-visible {
     border-color: #38BDF8 !important;
     box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25) !important;
 }
@@ -3297,15 +3529,17 @@ html.ff-dark .ff-marks-empty-btn {
 
 /* ── Buttons ────────────────────────────────────────────── */
 .ff-btn {
-    display: flex;
+    display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
     padding: 8px 16px;
-    border-radius: 8px;
-    font-size: 0.9rem;
+    border-radius: 9px;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.88rem;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
     border: 1px solid transparent;
 }
 .ff-btn svg { width: 16px; height: 16px; }
@@ -3468,23 +3702,112 @@ html.ff-dark .ff-skeleton-bar {
     background: #162544 !important;
 }
 
-/* ── Tutorial Engine Tooltip in Dark Mode ────────────────────────────────── */
+/* ── Tutorial Engine Tooltip (Light & Dark) ──────────────────────────────── */
+.ff-tutorial-tooltip {
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+    color: #1e293b;
+    font-family: 'Inter', -apple-system, sans-serif;
+    transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ff-tutorial-title {
+    margin: 0 0 8px 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #2563EB;
+}
+.ff-tutorial-text {
+    margin: 0 0 18px 0;
+    font-size: 0.88rem;
+    line-height: 1.5;
+    color: #475569;
+}
+.ff-tutorial-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+.ff-tutorial-counter {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #64748b;
+}
+.ff-tutorial-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ff-tutorial-skip {
+    background: transparent;
+    border: 1px solid #e2e8f0;
+    color: #64748b;
+    padding: 7px 13px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+}
+.ff-tutorial-skip:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+    color: #1e293b;
+}
+.ff-tutorial-next {
+    background: #2563EB;
+    border: 1px solid transparent;
+    color: #ffffff;
+    padding: 7px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: background-color 0.18s ease, transform 0.12s ease;
+}
+.ff-tutorial-next:hover {
+    background: #1D4ED8;
+}
+
 html.ff-dark .ff-tutorial-tooltip {
     background: #0D182B !important;
-    border: 1.5px solid #38BDF8 !important;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6) !important;
+    border: 1.5px solid #1E2F4D !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65) !important;
     color: #F4EDE0 !important;
 }
-html.ff-dark .ff-tutorial-tooltip h3 {
+html.ff-dark .ff-tutorial-title {
     color: #38BDF8 !important;
 }
-html.ff-dark .ff-tutorial-tooltip p {
+html.ff-dark .ff-tutorial-text {
     color: #CBD5E1 !important;
 }
-html.ff-dark .ff-tutorial-tooltip button {
+html.ff-dark .ff-tutorial-counter {
+    color: #94A3B8 !important;
+}
+html.ff-dark .ff-tutorial-skip {
+    background: transparent !important;
+    border: 1px solid #1E2F4D !important;
+    color: #94A3B8 !important;
+    font-weight: 600 !important;
+}
+html.ff-dark .ff-tutorial-skip:hover {
+    background: #162544 !important;
+    border-color: #38BDF8 !important;
+    color: #F4EDE0 !important;
+}
+html.ff-dark .ff-tutorial-next {
     background: #38BDF8 !important;
     color: #0B1324 !important;
     font-weight: 700 !important;
+    border: 1px solid transparent !important;
+}
+html.ff-dark .ff-tutorial-next:hover {
+    background: #7DD3FC !important;
 }
 
 /* ── Post-Login Update Note (v2.5) — Option B (Expandable Pill) ─────────── */
@@ -4524,6 +4847,20 @@ html.ff-enabled:not(.ff-dark) {
 :where(
     .ff-tab,
     .ff-switch,
+    .ff-theme-switch,
+    .ff-header-action-btn,
+    .ff-semester-selector,
+    .ff-btn,
+    .ff-att-filter-btn,
+    .ff-tutorial-skip,
+    .ff-tutorial-next,
+    .ff-mark-read-btn,
+    #ff-mark-all-read,
+    .ff-updates-pull-tab,
+    .ff-gpa-close,
+    .ff-gpa-reset,
+    .m-scroll-top,
+    #ff-autofill-panel button,
     .ff-note-btn-primary,
     .ff-note-btn-gotit,
     .ff-note-close,
@@ -4542,6 +4879,20 @@ html.ff-enabled:not(.ff-dark) {
 html.ff-dark :where(
     .ff-tab,
     .ff-switch,
+    .ff-theme-switch,
+    .ff-header-action-btn,
+    .ff-semester-selector,
+    .ff-btn,
+    .ff-att-filter-btn,
+    .ff-tutorial-skip,
+    .ff-tutorial-next,
+    .ff-mark-read-btn,
+    #ff-mark-all-read,
+    .ff-updates-pull-tab,
+    .ff-gpa-close,
+    .ff-gpa-reset,
+    .m-scroll-top,
+    #ff-autofill-panel button,
     .ff-note-btn-primary,
     .ff-note-btn-gotit,
     .ff-note-close,
@@ -4554,6 +4905,26 @@ html.ff-dark :where(
     #ff-sidebar-toggle
 ):focus-visible {
     outline-color: #38BDF8 !important;
+}
+
+/* Tactile press feedback under reduced-motion safety */
+@media (prefers-reduced-motion: no-preference) {
+    :where(
+        .ff-btn,
+        .ff-header-action-btn,
+        .ff-semester-selector,
+        .ff-att-filter-btn,
+        .ff-tutorial-skip,
+        .ff-tutorial-next,
+        .ff-af-btn,
+        .ff-tab,
+        .ff-note-btn-primary,
+        .ff-note-btn-gotit,
+        .m-scroll-top,
+        html.ff-enabled .btn:not(.btn-link):not([class*="ff-"])
+    ):active {
+        transform: scale(0.98);
+    }
 }
 
 /* Respect user reduced-motion preference on page/skeleton animations

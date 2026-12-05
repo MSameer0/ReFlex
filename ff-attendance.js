@@ -291,31 +291,18 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // ─ build bar ─
     const bar = document.createElement('div');
     bar.className = 'ff-att-bar';
-    bar.style.cssText = [
-        'display:flex', 'align-items:center', 'flex-wrap:wrap', 'gap:10px',
-        'padding:7px 12px', 'margin-bottom:8px',
-        isDark ? 'background:#1e293b' : 'background:#f0f4ff',
-        isDark ? 'border:1px solid rgba(255,255,255,0.08)' : 'border:1px solid #c8d6f0',
-        'border-radius:5px', 'font-size:0.875rem', 'font-family:inherit'
-    ].join(';');
 
     // Counter pill
     const counter = document.createElement('span');
-    counter.style.cssText = `font-weight:700;color:${activeColor};`;
+    counter.className = 'ff-att-counter';
+    counter.style.color = activeColor;
     counter.textContent = `Absent Hours: ${absents} / ${maxAbsents}h`;
 
     // Warning or 100% attendance message
     const warn = document.createElement('span');
     if (danger || isPerfect) {
-        warn.style.cssText = [
-            `color:${activeColor}`,
-            'font-weight:700',
-            'font-style:italic',
-            'cursor:pointer',
-            'user-select:none',
-            'display:inline-block',
-            'transition:transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.15s ease'
-        ].join(';');
+        warn.className = 'ff-att-warn';
+        warn.style.color = activeColor;
         warn.title = 'Click to roll';
         warn.textContent = getWarningMessage(table, absents, warnAt, maxAbsents, false, isPerfect);
 
@@ -337,14 +324,9 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // Filter button
     let filtered = Boolean(table._ffAttFiltered);
     const sortBtn = document.createElement('button');
+    sortBtn.type = 'button';
+    sortBtn.className = 'ff-att-filter-btn' + (filtered ? ' is-active' : '');
     sortBtn.textContent = filtered ? 'Show All' : 'Show Absents Only';
-    sortBtn.style.cssText = [
-        'margin-left:auto', 'padding:4px 13px',
-        isDark ? 'background:#3b4fd8' : 'background:#2980b9',
-        'color:#fff',
-        'border:none', 'border-radius:4px',
-        'cursor:pointer', 'font-size:0.8rem', 'font-weight:600'
-    ].join(';');
 
     sortBtn.addEventListener('click', () => {
         const rows = getDataRows(table);
@@ -361,6 +343,7 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
             sortBtn.textContent = 'Show Absents Only';
             filtered = false;
         }
+        sortBtn.classList.toggle('is-active', filtered);
         table._ffAttFiltered = filtered;
     });
 

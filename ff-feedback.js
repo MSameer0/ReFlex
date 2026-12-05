@@ -17,41 +17,34 @@
         // Create Panel
         const panel = document.createElement('div');
         panel.id = 'ff-autofill-panel';
-        panel.className = 'm-alert m-alert--icon m-alert--outline alert alert-primary fade show';
-        panel.style.margin = '0 0 20px 0';
-        panel.style.padding = '15px';
-        panel.style.borderRadius = '4px';
+        panel.className = 'ff-autofill-panel m-alert m-alert--icon alert fade show';
 
         panel.innerHTML = `
-            <style>
-                .ff-btn-purple { background-color: #716aca !important; border-color: #716aca !important; color: white !important; }
-                .ff-btn-purple:hover { background-color: #5c55a5 !important; border-color: #5c55a5 !important; }
-            </style>
-            <div class="m-alert__text" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-                <strong style="margin-right: 10px; font-size: 1.1rem;">ReFlex Auto-Fill:</strong>
-                <button type="button" class="btn btn-sm btn-success m-btn m-btn--custom m-btn--icon" id="ff-btn-strongly-agree">
-                    <span><i class="la la-check"></i><span>Strongly Agree</span></span>
-                </button>
-                <button type="button" class="btn btn-sm btn-info m-btn m-btn--custom m-btn--icon" id="ff-btn-agree">
-                    <span><i class="la la-check"></i><span>Agree</span></span>
-                </button>
-                <button type="button" class="btn btn-sm btn-warning m-btn m-btn--custom m-btn--icon" id="ff-btn-random">
-                    <span><i class="la la-magic"></i><span>Random</span></span>
-                </button>
-                <button type="button" class="btn btn-sm ff-btn-purple m-btn m-btn--custom m-btn--icon" id="ff-btn-disagree">
-                    <span><i class="la la-close"></i><span>Disagree</span></span>
-                </button>
-                <div style="position: relative; display: inline-block;">
-                    <button type="button" class="btn btn-sm btn-secondary m-btn" style="position: absolute; top: -24px; right: 0px; padding: 2px 6px; font-size: 0.75rem; line-height: 1; height: auto; z-index: 10;" id="ff-btn-clear">
-                        <span><i class="la la-eraser" style="font-size: 0.8rem;"></i> Clear</span>
+            <div class="ff-af-row">
+                <strong class="ff-af-title">ReFlex Auto-Fill</strong>
+                <div class="ff-af-actions">
+                    <button type="button" class="ff-af-btn ff-af-strong-agree" id="ff-btn-strongly-agree">
+                        <i class="la la-check" aria-hidden="true"></i><span>Strongly Agree</span>
                     </button>
-                    <button type="button" class="btn btn-sm btn-danger m-btn m-btn--custom m-btn--icon" id="ff-btn-strongly-disagree">
-                        <span><i class="la la-close"></i><span>Strongly Disagree</span></span>
+                    <button type="button" class="ff-af-btn ff-af-agree" id="ff-btn-agree">
+                        <i class="la la-check" aria-hidden="true"></i><span>Agree</span>
+                    </button>
+                    <button type="button" class="ff-af-btn ff-af-random" id="ff-btn-random">
+                        <i class="la la-magic" aria-hidden="true"></i><span>Random</span>
+                    </button>
+                    <button type="button" class="ff-af-btn ff-af-disagree" id="ff-btn-disagree">
+                        <i class="la la-close" aria-hidden="true"></i><span>Disagree</span>
+                    </button>
+                    <button type="button" class="ff-af-btn ff-af-strong-disagree" id="ff-btn-strongly-disagree">
+                        <i class="la la-close" aria-hidden="true"></i><span>Strongly Disagree</span>
+                    </button>
+                    <button type="button" class="ff-af-btn ff-af-clear" id="ff-btn-clear">
+                        <i class="la la-eraser" aria-hidden="true"></i><span>Clear</span>
+                    </button>
+                    <button type="button" class="ff-af-btn ff-af-submit" id="ff-btn-submit">
+                        <span>Submit</span>
                     </button>
                 </div>
-                <button type="button" class="btn btn-sm btn-brand m-btn m-btn--custom" style="margin-left: 10px;" id="ff-btn-submit">
-                    <span>Submit</span>
-                </button>
             </div>
         `;
 

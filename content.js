@@ -1583,7 +1583,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     <div class="ff-updates-drawer-row-right" style="display: flex; align-items: center; gap: 8px;">
                         <span class="ff-updates-drawer-row-score">${esc(String(obtainedStr))} / ${esc(String(upd.item.total))}</span>
                         <span class="${badgeClass}">${upd.type}</span>
-                        <button class="ff-mark-read-btn" data-course-key="${esc(upd.courseKey)}" data-queue-string="${esc(upd.queueString)}" title="Mark as Read" style="background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0 4px; font-weight: bold; font-size: 14px; transition: color 0.2s;">✓</button>
+                        <button type="button" class="ff-mark-read-btn" data-course-key="${esc(upd.courseKey)}" data-queue-string="${esc(upd.queueString)}" title="Mark as Read" aria-label="Mark as read">✓</button>
                     </div>
                 </div>
             `;
@@ -1605,7 +1605,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         <div class="ff-updates-drawer-content">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                 <h4 style="margin: 0;">🔔 Recent Updates</h4>
-                ${recentUpdates.length > 0 ? `<button id="ff-mark-all-read" style="background: none; border: 1px solid var(--border-color); color: var(--text-muted); padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: all 0.2s;">Mark All ✓</button>` : ''}
+                ${recentUpdates.length > 0 ? `<button type="button" id="ff-mark-all-read">Mark All ✓</button>` : ''}
             </div>
             <div class="ff-updates-list">
                 ${updatesHtml}
@@ -1783,7 +1783,8 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         semWrapper.className = 'ff-semester-wrapper';
 
         const currentSemName = semesterInfo.selectedName || semesterInfo.options[0]?.name || 'Current';
-        const semBtn = document.createElement('div');
+        const semBtn = document.createElement('button');
+        semBtn.type = 'button';
         semBtn.className = 'ff-semester-selector';
         semBtn.innerHTML = `<span>${esc(currentSemName)}</span><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
@@ -1850,20 +1851,13 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         document.addEventListener('click', _semDropdownCloseHandler);
     }
 
-    const syncBtn = document.createElement('div');
+    const syncBtn = document.createElement('button');
+    syncBtn.type = 'button';
     syncBtn.id = 'ff-sync-marks-btn';
+    syncBtn.className = 'ff-header-action-btn';
     syncBtn.title = 'Sync Marks';
-    syncBtn.style.cssText = 'cursor: pointer; height: 32px; padding: 0 12px; border-radius: 6px; background: var(--card-bg); display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border-color); color: var(--text-muted); font-size: 13px; font-weight: 500; transition: all 0.2s;';
     syncBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition: transform 0.4s;"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg><span>Sync marks</span>`;
-    
-    syncBtn.addEventListener('mouseover', () => {
-        syncBtn.style.borderColor = 'var(--text-color)';
-        syncBtn.style.color = 'var(--text-color)';
-    });
-    syncBtn.addEventListener('mouseout', () => {
-        syncBtn.style.borderColor = 'var(--border-color)';
-        syncBtn.style.color = 'var(--text-muted)';
-    });
+
     syncBtn.addEventListener('click', () => {
         if (syncBtn.style.pointerEvents === 'none') return;
         syncBtn.style.pointerEvents = 'none';
@@ -1875,21 +1869,14 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             chrome.runtime.sendMessage({ action: 'syncSpecificSemester', semId: window._ffCurrentSemesterId || 'unknown' }).catch(()=>{});
         } catch(e) {}
     });
-    
-    const gpaBtn = document.createElement('div');
+
+    const gpaBtn = document.createElement('button');
+    gpaBtn.type = 'button';
     gpaBtn.id = 'ff-gpa-planner-btn';
+    gpaBtn.className = 'ff-header-action-btn';
     gpaBtn.title = 'GPA Planner';
-    gpaBtn.style.cssText = 'cursor: pointer; height: 32px; padding: 0 12px; border-radius: 6px; background: var(--card-bg); display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--border-color); color: var(--text-muted); font-size: 13px; font-weight: 500; transition: all 0.2s;';
     gpaBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg><span>GPA Planner</span>`;
-    
-    gpaBtn.addEventListener('mouseover', () => {
-        gpaBtn.style.borderColor = 'var(--text-color)';
-        gpaBtn.style.color = 'var(--text-color)';
-    });
-    gpaBtn.addEventListener('mouseout', () => {
-        gpaBtn.style.borderColor = 'var(--border-color)';
-        gpaBtn.style.color = 'var(--text-muted)';
-    });
+
     gpaBtn.addEventListener('click', () => {
         if (window.ffToggleGpaPlanner) window.ffToggleGpaPlanner(marksData);
     });
@@ -2993,34 +2980,32 @@ window.ffRunTutorial = function() {
     
     const tooltip = document.createElement('div');
     tooltip.className = 'ff-tutorial-tooltip';
-    tooltip.style.cssText = 'position: absolute; width: 320px; background: var(--card-bg, #1e1e2d); border: 1px solid var(--primary-color, #716aca); border-radius: 8px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); z-index: 100000; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); opacity: 0; transform: translateY(10px); color: var(--text-color, #fff); font-family: inherit; pointer-events: all;';
-    
+    tooltip.style.cssText = 'position: absolute; width: 320px; z-index: 100000; opacity: 0; transform: translateY(10px); pointer-events: all;';
+
     const tooltipTitle = document.createElement('h3');
-    tooltipTitle.style.cssText = 'margin: 0 0 10px 0; font-size: 16px; font-weight: 600; color: var(--primary-color, #716aca);';
-    
+    tooltipTitle.className = 'ff-tutorial-title';
+
     const tooltipText = document.createElement('p');
-    tooltipText.style.cssText = 'margin: 0 0 20px 0; font-size: 14px; line-height: 1.5; color: var(--text-muted, #a2a5b9);';
-    
+    tooltipText.className = 'ff-tutorial-text';
+
     const tooltipFooter = document.createElement('div');
-    tooltipFooter.style.cssText = 'display: flex; justify-content: space-between; align-items: center;';
-    
+    tooltipFooter.className = 'ff-tutorial-footer';
+
     const tooltipCounter = document.createElement('span');
-    tooltipCounter.style.cssText = 'font-size: 12px; font-weight: 600; color: var(--text-muted, #a2a5b9);';
-    
+    tooltipCounter.className = 'ff-tutorial-counter';
+
     const tooltipBtns = document.createElement('div');
-    tooltipBtns.style.cssText = 'display: flex; gap: 10px;';
-    
+    tooltipBtns.className = 'ff-tutorial-btns';
+
     const skipBtn = document.createElement('button');
+    skipBtn.type = 'button';
+    skipBtn.className = 'ff-tutorial-skip';
     skipBtn.textContent = 'Skip';
-    skipBtn.style.cssText = 'background: none; border: none; color: var(--text-muted, #a2a5b9); cursor: pointer; font-size: 13px; font-weight: 500; transition: color 0.2s;';
-    skipBtn.onmouseover = () => skipBtn.style.color = '#fff';
-    skipBtn.onmouseout = () => skipBtn.style.color = 'var(--text-muted, #a2a5b9)';
-    
+
     const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'ff-tutorial-next';
     nextBtn.textContent = 'Next';
-    nextBtn.style.cssText = 'background: var(--primary-color, #716aca); border: none; color: white; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 500; transition: background 0.2s;';
-    nextBtn.onmouseover = () => nextBtn.style.background = '#5c54ad';
-    nextBtn.onmouseout = () => nextBtn.style.background = 'var(--primary-color, #716aca)';
     
     tooltipBtns.appendChild(skipBtn);
     tooltipBtns.appendChild(nextBtn);
