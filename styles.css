@@ -826,7 +826,10 @@ html.ff-enabled #m_aside_left .mCSB_scrollTools {
     z-index: 20 !important;
 }
 html.ff-enabled #m_aside_left:hover .mCSB_scrollTools,
-html.ff-enabled #m_aside_left .mCSB_scrollTools:hover {
+html.ff-enabled #m_aside_left .mCSB_scrollTools:hover,
+html.ff-enabled #m_aside_left .mCSB_scrollTools.mCSB_scrollTools_onDrag,
+html.ff-enabled #m_aside_left .mCSB_scrollTools:has(.mCSB_dragger_onDrag),
+html.ff-enabled #m_aside_left .mCSB_scrollTools:active {
     opacity: 1 !important;
 }
 html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger .mCSB_dragger_bar {
@@ -836,8 +839,9 @@ html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger .
     background-color: rgba(255, 255, 255, 0.28) !important;
 }
 html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:active .mCSB_dragger_bar,
-html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:hover .mCSB_dragger_bar {
-    background-color: rgba(255, 255, 255, 0.45) !important;
+html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:hover .mCSB_dragger_bar,
+html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger.mCSB_dragger_onDrag .mCSB_dragger_bar {
+    background-color: rgba(255, 255, 255, 0.5) !important;
 }
 
 /* Dark mode thumb */
@@ -845,7 +849,8 @@ html.ff-dark.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_d
     background-color: #1E2F4D !important;
 }
 html.ff-dark.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:active .mCSB_dragger_bar,
-html.ff-dark.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:hover .mCSB_dragger_bar {
+html.ff-dark.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:hover .mCSB_dragger_bar,
+html.ff-dark.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger.mCSB_dragger_onDrag .mCSB_dragger_bar {
     background-color: #38BDF8 !important;
 }
 
@@ -1011,12 +1016,96 @@ html.ff-dark .m-topbar__nav.m-nav > .m-nav__item {
 }
 
 #ff-topbar-controls {
+    position: relative;
     display: inline-flex !important;
     align-items: center !important;
     gap: 10px;
-    padding: 0 12px 0 4px !important;
+    padding: 0 16px 0 4px !important;
+    margin-right: 6px !important;
     list-style: none !important;
     height: 100%;
+}
+
+#ff-topbar-controls::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1px;
+    height: 22px;
+    background: rgba(255, 255, 255, 0.2);
+}
+
+html.ff-dark #ff-topbar-controls::after {
+    background: #1E2F4D;
+}
+
+/* ── Top Header Alignment & Profile Trigger Pill ─────────────────────────── */
+html.ff-enabled .m-header .m-header-head:has(.m-subheader__title),
+html.ff-dark .m-header .m-header-head:has(.m-subheader__title) {
+    display: flex !important;
+    align-items: center !important;
+    padding-left: 28px !important;
+}
+
+html.ff-enabled .m-header .m-header-head:has(.m-subheader__title) > div,
+html.ff-dark .m-header .m-header-head:has(.m-subheader__title) > div {
+    text-align: left !important;
+    margin: 0 !important;
+}
+
+html.ff-enabled .m-header .m-subheader__title,
+html.ff-dark .m-header .m-subheader__title {
+    font-size: 1.15rem !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.015em;
+    line-height: 1.25 !important;
+    white-space: nowrap;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+html.ff-enabled .m-topbar__user-profile > .m-nav__link,
+html.ff-dark .m-topbar__user-profile > .m-nav__link {
+    display: inline-flex !important;
+    align-items: center !important;
+    height: auto !important;
+    padding: 5px 8px 5px 14px !important;
+    border-radius: 999px !important;
+    border: 1px solid transparent;
+    transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+html.ff-enabled:not(.ff-dark) .m-topbar__user-profile > .m-nav__link:hover,
+html.ff-enabled:not(.ff-dark) .m-topbar__user-profile.m-dropdown--open > .m-nav__link {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+html.ff-dark .m-topbar__user-profile > .m-nav__link:hover,
+html.ff-dark .m-topbar__user-profile.m-dropdown--open > .m-nav__link {
+    background: #162544 !important;
+    border-color: #1E2F4D !important;
+}
+
+html.ff-enabled .m-topbar__userpic img,
+html.ff-dark .m-topbar__userpic img {
+    width: 34px !important;
+    height: 34px !important;
+    object-fit: cover;
+    border-radius: 50% !important;
+    border: 2px solid rgba(255, 255, 255, 0.35) !important;
+}
+
+html.ff-dark .m-topbar__userpic img {
+    border-color: rgba(56, 189, 248, 0.38) !important;
+}
+
+html.ff-enabled .m-topbar__username .m-link,
+html.ff-dark .m-topbar__username .m-link {
+    font-weight: 600 !important;
+    text-decoration: none !important;
 }
 
 /* ── Topbar Toggle Switch ────────────────────────────────────────────────── */
@@ -1430,7 +1519,7 @@ html.ff-dark .m-header,
 html.ff-dark #m_header {
     background: #0E182A !important;
     border-bottom: 1px solid #1E2F4D !important;
-    box-shadow: none !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
 }
 html.ff-dark .m-topbar,
 html.ff-dark .m-header-head,
@@ -2396,13 +2485,72 @@ html.ff-dark .ff-af-submit:hover {
     border: none;
 }
 
-/* ── Dark Mode: Dropdowns & Profile Menu ─────────────────────────────────── */
+/* ── Dropdowns & Profile Menu (Single-Card Light & Dark) ─────────────────── */
+html.ff-enabled .m-topbar__user-profile .m-dropdown__wrapper,
+html.ff-dark .m-dropdown__wrapper {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+html.ff-enabled .m-topbar__user-profile .m-dropdown__arrow,
+html.ff-dark .m-topbar__user-profile .m-dropdown__arrow {
+    display: none !important;
+}
+
+html.ff-enabled .m-topbar__user-profile .m-dropdown__inner,
+html.ff-dark .m-topbar__user-profile .m-dropdown__inner {
+    width: 240px !important;
+    margin: 6px 0 0 auto !important;
+    border-radius: 14px !important;
+    overflow: hidden !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-topbar__user-profile .m-dropdown__inner {
+    background-color: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14) !important;
+}
+
 html.ff-dark .dropdown-menu,
-html.ff-dark .m-dropdown__wrapper,
 html.ff-dark .m-dropdown__inner {
     background-color: #0D182B !important;
     border: 1px solid #1E2F4D !important;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45) !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
+}
+
+html.ff-enabled .m-topbar__user-profile .m-dropdown__body,
+html.ff-dark .m-topbar__user-profile .m-dropdown__body {
+    padding: 12px !important;
+}
+
+html.ff-enabled .m-topbar__user-profile .m-nav .m-nav__item > .m-nav__link,
+html.ff-dark .m-topbar__user-profile .m-nav .m-nav__item > .m-nav__link {
+    border-radius: 9px !important;
+    padding: 9px 12px !important;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+html.ff-enabled:not(.ff-dark) .m-topbar__user-profile .m-nav .m-nav__item > .m-nav__link:hover {
+    background-color: #f1f5f9 !important;
+    color: #2563EB !important;
+}
+
+html.ff-enabled .m-topbar__user-profile .m-nav__separator {
+    margin: 8px 0 !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+}
+
+html.ff-dark .m-topbar__user-profile .m-nav__separator {
+    border-bottom: 1px solid #1E2F4D !important;
+}
+
+html.ff-enabled .m-topbar__user-profile .m-dropdown__body .btn,
+html.ff-dark .m-topbar__user-profile .m-dropdown__body .btn {
+    width: 100%;
+    justify-content: center;
+    border-radius: 9px !important;
+    padding: 9px 14px !important;
 }
 
 html.ff-dark .m-dropdown__header {
