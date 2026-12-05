@@ -3467,12 +3467,12 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         const hasRestrictions = (ungradedWeight <= 0.01) || uniqueTiers.some(t => !(maxPossibleAbsolutePct >= t.pct || t.gpa <= currentTier.gpa));
         let unlockIconHtml = '';
         if (hasRestrictions) {
-            const svgLock = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
-            const svgUnlock = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
+            const svgLock = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+            const svgUnlock = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
             if (_gpaUnlocked[code]) {
-                unlockIconHtml = `<div class="ff-unlock-btn ff-unlocked" data-code="${esc(code)}" title="Restrictions Disabled (Click to Restore)">${svgUnlock}</div>`;
+                unlockIconHtml = `<button type="button" class="ff-unlock-btn ff-unlocked" data-code="${esc(code)}" title="Restrictions Disabled (Click to Restore)" aria-label="Restore grade restrictions for ${esc(code)}" aria-pressed="true">${svgUnlock}</button>`;
             } else {
-                unlockIconHtml = `<div class="ff-unlock-btn" data-code="${esc(code)}" title="Unlock All Restrictions">${svgLock}</div>`;
+                unlockIconHtml = `<button type="button" class="ff-unlock-btn" data-code="${esc(code)}" title="Unlock All Restrictions" aria-label="Unlock all grade restrictions for ${esc(code)}" aria-pressed="false">${svgLock}</button>`;
             }
         }
 
@@ -3621,16 +3621,19 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 }
             });
 
-            const svgLock = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
-            const svgUnlock = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
+            const svgLock = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+            const svgUnlock = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
             
             btn.classList.toggle('ff-unlocked', Boolean(isNowUnlocked));
+            btn.setAttribute('aria-pressed', String(Boolean(isNowUnlocked)));
             if (isNowUnlocked) {
                 btn.innerHTML = svgUnlock;
                 btn.title = "Restrictions Disabled (Click to Restore)";
+                btn.setAttribute('aria-label', `Restore grade restrictions for ${code}`);
             } else {
                 btn.innerHTML = svgLock;
                 btn.title = "Unlock All Restrictions";
+                btn.setAttribute('aria-label', `Unlock all grade restrictions for ${code}`);
             }
 
             recalculateSemesterGpa(coursesData, sidebar);

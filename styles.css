@@ -2513,6 +2513,10 @@ html.ff-dark .ff-grand-total-card {
 }
 
 .ff-unlock-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -4177,6 +4181,7 @@ html.ff-enabled:not(.ff-dark) {
     .ff-letter-dock-btn,
     .ff-letter-modal-close,
     .ff-letter-modal-btn,
+    .ff-unlock-btn,
     #ff-sidebar-toggle
 ):focus-visible {
     outline: 2px solid #2563EB !important;
@@ -4194,6 +4199,7 @@ html.ff-dark :where(
     .ff-letter-dock-btn,
     .ff-letter-modal-close,
     .ff-letter-modal-btn,
+    .ff-unlock-btn,
     #ff-sidebar-toggle
 ):focus-visible {
     outline-color: #38BDF8 !important;
