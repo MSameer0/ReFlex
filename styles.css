@@ -2568,6 +2568,7 @@ html.ff-dark .ff-grand-total-card {
     border: none;
     padding: 0;
     color: inherit;
+    outline: none;
     cursor: pointer;
     display: flex;
     align-items: center;

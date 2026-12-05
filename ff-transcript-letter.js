@@ -1,5 +1,5 @@
 // ff-transcript-letter.js — Celebratory semester transcript letter & dock controller
-// Depends on: ff-letter-messages.js (window.FF_LETTER_DATA)
+// Depends on: ff-letter-messages.json (lazy-loaded into window.FF_LETTER_DATA)
 (function () {
     'use strict';
 
@@ -33,10 +33,15 @@
         const existing = getData();
         if (existing) return Promise.resolve(existing);
         if (_letterDataPromise) return _letterDataPromise;
-        if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
+        let url = '';
+        try {
+            if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
+                return Promise.resolve(null);
+            }
+            url = chrome.runtime.getURL('ff-letter-messages.json');
+        } catch (e) {
             return Promise.resolve(null);
         }
-        const url = chrome.runtime.getURL('ff-letter-messages.json');
         _letterDataPromise = fetch(url)
             .then((res) => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -443,12 +448,15 @@
         return btn;
     }
 
-    function animateEnvelopeToDock(sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, isPreview) {
+    function animateEnvelopeToDock(sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, isPreview, focusOnFinish) {
         clearFlyArtifacts();
 
         if (!sourceEnvelope || !sourceEnvelope.isConnected || !mainCard || !mainCard.isConnected || prefersReducedMotion()) {
             if (sourceEnvelope && sourceEnvelope.parentNode) sourceEnvelope.remove();
-            mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: !prefersReducedMotion(), isPreview });
+            const dockBtn = mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: !prefersReducedMotion(), isPreview });
+            if (focusOnFinish && dockBtn && typeof dockBtn.focus === 'function') {
+                try { dockBtn.focus({ preventScroll: true }); } catch (e) {}
+            }
             return;
         }
 
@@ -464,6 +472,9 @@
             sourceEnvelope.remove();
             dockBtn.style.opacity = '1';
             dockBtn.classList.add('ff-letter-dock-pop');
+            if (focusOnFinish && typeof dockBtn.focus === 'function') {
+                try { dockBtn.focus({ preventScroll: true }); } catch (e) {}
+            }
             return;
         }
 
@@ -495,6 +506,9 @@
             if (dockBtn && dockBtn.isConnected) {
                 dockBtn.style.opacity = '1';
                 dockBtn.classList.add('ff-letter-dock-pop');
+                if (focusOnFinish && typeof dockBtn.focus === 'function') {
+                    try { dockBtn.focus({ preventScroll: true }); } catch (e) {}
+                }
             }
         };
 
@@ -596,11 +610,7 @@
             _lastTriggerEl = null;
             clearModalArtifacts();
             if (options.isFirstOpen && options.sourceEnvelope) {
-                animateEnvelopeToDock(options.sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, Boolean(options.isPreview));
-                const dock = mainCard.querySelector('.ff-letter-dock-btn');
-                if (dock && typeof dock.focus === 'function') {
-                    try { dock.focus({ preventScroll: true }); } catch (e) {}
-                }
+                animateEnvelopeToDock(options.sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, Boolean(options.isPreview), true);
             } else {
                 let dock = mainCard.querySelector('.ff-letter-dock-btn');
                 if (!dock) {
