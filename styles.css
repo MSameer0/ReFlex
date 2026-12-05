@@ -722,50 +722,51 @@ html.ff-enabled .m-menu__nav {
     padding: 8px 0 !important;
 }
 
-/* Each menu item — tighter spacing, positioned for arrow */
-html.ff-enabled .m-menu__item {
+/* Each menu item — transparent container so hover/active pill stays inside bounds */
+html.ff-enabled #m_aside_left .m-menu__item,
+html.ff-enabled #m_aside_left .m-menu__item:hover,
+html.ff-enabled #m_aside_left .m-menu__item--active,
+html.ff-enabled #m_aside_left .m-menu__item--open {
     margin: 0 !important;
     padding: 0 !important;
     position: relative !important;
+    background: transparent !important;
+    background-color: transparent !important;
 }
 
-/* Base style for every link — compact, contained */
-html.ff-enabled .m-menu__item > .m-menu__link {
+/* Base style for every link — compact, centered, contained */
+html.ff-enabled #m_aside_left .m-menu__item > .m-menu__link {
     padding: 11px 8px !important;
-    margin: 2px 12px 2px 8px !important;
-    border-radius: 8px !important;
-    transition: background-color 0.2s ease, color 0.2s ease !important;
+    margin: 3px 10px !important;
+    border-radius: 9px !important;
+    transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease !important;
     background-color: transparent !important;
     overflow: hidden !important;
     width: auto !important;
 }
 
 /* Hover — soft light glow, stays inside the pill */
-html.ff-enabled .m-menu__item > .m-menu__link:hover {
+html.ff-enabled #m_aside_left .m-menu__item > .m-menu__link:hover {
     background-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-/* Active/Open — slightly brighter */
-html.ff-enabled .m-menu__item--active > .m-menu__link,
-html.ff-enabled .m-menu__item--open > .m-menu__link {
-    background-color: rgba(255, 255, 255, 0.1) !important;
-    box-shadow: none !important;
+/* Active/Open — clean inner left accent bar + pill surface */
+html.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--active > .m-menu__link,
+html.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--open > .m-menu__link {
+    background-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 3px 0 0 #38BDF8 !important;
+}
+html.ff-dark.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--active > .m-menu__link,
+html.ff-dark.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--open > .m-menu__link {
+    background-color: rgba(56, 189, 248, 0.12) !important;
+    box-shadow: inset 3px 0 0 #38BDF8 !important;
 }
 
-/* ── Arrow pointer on active item (triangle on right edge) ──────────── */
+/* Remove clipped right-edge triangle pointer behind scrollbar */
 html.ff-enabled .m-menu__item--active::after,
 html.ff-enabled .m-menu__item--open::after {
-    content: '' !important;
-    position: absolute !important;
-    right: 0 !important;
-    top: 50% !important;
-    transform: translateY(-50%) !important;
-    width: 0 !important;
-    height: 0 !important;
-    border-top: 12px solid transparent !important;
-    border-bottom: 12px solid transparent !important;
-    border-right: 12px solid #f2f3f8 !important; /* matches the main content bg */
-    z-index: 10 !important;
+    display: none !important;
+    content: none !important;
 }
 
 /* Hide the native 'here' indicator */
@@ -775,20 +776,23 @@ html.ff-enabled .m-menu__item-here {
 
 /* Icons — softer, smaller */
 html.ff-enabled .m-menu__link-icon {
-    color: rgba(255, 255, 255, 0.45) !important;
+    color: rgba(255, 255, 255, 0.48) !important;
     font-size: 1.4rem !important;
     transition: color 0.2s ease !important;
     min-width: 32px !important;
 }
 
-html.ff-enabled .m-menu__item > .m-menu__link:hover .m-menu__link-icon,
-html.ff-enabled .m-menu__item--active > .m-menu__link .m-menu__link-icon {
-    color: rgba(255, 255, 255, 0.85) !important;
+html.ff-enabled .m-menu__item > .m-menu__link:hover .m-menu__link-icon {
+    color: rgba(255, 255, 255, 0.88) !important;
+}
+html.ff-enabled #m_aside_left .m-menu__item--active > .m-menu__link .m-menu__link-icon,
+html.ff-enabled #m_aside_left .m-menu__item--open > .m-menu__link .m-menu__link-icon {
+    color: #38BDF8 !important;
 }
 
 /* Text — clean Inter, compact */
 html.ff-enabled .m-menu__link-text {
-    color: rgba(255, 255, 255, 0.6) !important;
+    color: rgba(255, 255, 255, 0.65) !important;
     font-weight: 500 !important;
     font-family: 'Inter', -apple-system, sans-serif !important;
     font-size: 1.05rem !important;
@@ -799,20 +803,41 @@ html.ff-enabled .m-menu__link-text {
     line-height: 1.3 !important;
 }
 
-html.ff-enabled .m-menu__item > .m-menu__link:hover .m-menu__link-text,
-html.ff-enabled .m-menu__item--active > .m-menu__link .m-menu__link-text {
+html.ff-enabled .m-menu__item > .m-menu__link:hover .m-menu__link-text {
     color: #ffffff !important;
     font-weight: 600 !important;
 }
+html.ff-enabled #m_aside_left .m-menu__item--active > .m-menu__link .m-menu__link-text,
+html.ff-enabled #m_aside_left .m-menu__item--open > .m-menu__link .m-menu__link-text {
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+html.ff-dark.ff-enabled #m_aside_left .m-menu__item--active > .m-menu__link .m-menu__link-text,
+html.ff-dark.ff-enabled #m_aside_left .m-menu__item--open > .m-menu__link .m-menu__link-text {
+    color: #F4EDE0 !important;
+}
 
-/* ── Sidebar Custom Scrollbar (mCustomScrollbar Override) ────────────────── */
-/* Light mode thumb (translucent white against dark blue sidebar) */
+/* ── Sidebar Custom Scrollbar (Slim Overlay mCustomScrollbar Override) ────── */
+html.ff-enabled #m_aside_left .mCSB_scrollTools {
+    width: 6px !important;
+    right: 1px !important;
+    opacity: 0 !important;
+    transition: opacity 0.2s ease !important;
+    z-index: 20 !important;
+}
+html.ff-enabled #m_aside_left:hover .mCSB_scrollTools,
+html.ff-enabled #m_aside_left .mCSB_scrollTools:hover {
+    opacity: 1 !important;
+}
 html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger .mCSB_dragger_bar {
-    background-color: rgba(255, 255, 255, 0.2) !important;
+    width: 3px !important;
+    margin: 0 auto !important;
+    border-radius: 999px !important;
+    background-color: rgba(255, 255, 255, 0.28) !important;
 }
 html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:active .mCSB_dragger_bar,
 html.ff-enabled #m_aside_left .mCS-minimal-dark.mCSB_scrollTools .mCSB_dragger:hover .mCSB_dragger_bar {
-    background-color: rgba(255, 255, 255, 0.3) !important;
+    background-color: rgba(255, 255, 255, 0.45) !important;
 }
 
 /* Dark mode thumb */
@@ -909,14 +934,14 @@ html.ff-enabled .m-grid__item.m-footer {
         position: fixed;
         top: 50%;
         transform: translateY(-50%);
-        left: var(--ff-sidebar-width, 110px);
+        left: calc(var(--ff-sidebar-width, 110px) - 1px);
         z-index: 101;
         width: 20px;
         height: 42px;
-        padding: 0;
-        border-radius: 0 8px 8px 0;
+        padding: 0 !important;
+        border-radius: 0 8px 8px 0 !important;
         border: 1px solid rgba(255, 255, 255, 0.14);
-        border-left: none;
+        border-left: none !important;
         background: #1e2a4a;
         color: rgba(255, 255, 255, 0.65);
         box-shadow: none;
@@ -1368,10 +1393,13 @@ html.ff-dark .m-header-menu .m-menu__link-text {
     color: #F4EDE0 !important;
 }
 html.ff-dark .m-brand,
-html.ff-dark .m-brand__logo,
 html.ff-dark .m-stack__item.m-brand {
     background: #0E182A !important;
     border-right: 1px solid #1E2F4D !important;
+}
+html.ff-dark .m-brand__logo {
+    background: transparent !important;
+    border-right: none !important;
 }
 html.ff-dark .m-topbar .m-nav__link-text,
 html.ff-dark .m-topbar span,
@@ -1726,7 +1754,7 @@ html.ff-dark :is(.btn-primary, .btn-brand, .btn-accent):not([class*="ff-"]):hove
 
 html.ff-dark .btn-default,
 html.ff-dark .btn-secondary,
-html.ff-dark button:not([class]),
+html.ff-dark button:not([class]):not([id^="ff-"]),
 html.ff-dark table td button {
     background: #162544 !important;
     border: 1px solid #1E2F4D !important;
@@ -1739,7 +1767,7 @@ html.ff-dark table td button {
 }
 html.ff-dark .btn-default:hover,
 html.ff-dark .btn-secondary:hover,
-html.ff-dark button:not([class]):hover,
+html.ff-dark button:not([class]):not([id^="ff-"]):hover,
 html.ff-dark table td button:hover {
     background: #1E2F4D !important;
     border-color: #38BDF8 !important;
@@ -1969,12 +1997,6 @@ html.ff-dark .ff-course-item:hover { background: #162544 !important; }
 html.ff-dark .ff-course-name { color: #F4EDE0 !important; }
 html.ff-dark .ff-course-meta { color: #94A3B8 !important; }
 html.ff-dark .ff-weight-text { color: #38bdf8 !important; }
-
-/* Sidebar pointer arrow in dark mode */
-html.ff-dark.ff-enabled .m-menu__item--active::after,
-html.ff-dark.ff-enabled .m-menu__item--open::after {
-    border-right-color: #0A1120 !important;
-}
 
 /* ── Dark Mode: Override portal inline-style white backgrounds on rows ───── */
 html.ff-dark tr[style] {
