@@ -1,0 +1,12 @@
+# Cloudflare Wrangler local cache, temp bundles, and secrets
+.wrangler/
+.dev.vars
+.env
+
+# Dependencies & release packages
+node_modules/
+*.zip
+
+# OS junk
+.DS_Store
+Thumbs.db
