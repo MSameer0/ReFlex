@@ -6,58 +6,44 @@
     font-style: normal;
     font-weight: 400;
     font-display: swap;
-    src: url('fonts/Inter-Regular.ttf') format('truetype');
+    src: url('fonts/Inter-Regular.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Inter';
     font-style: normal;
     font-weight: 500;
     font-display: swap;
-    src: url('fonts/Inter-Medium.ttf') format('truetype');
+    src: url('fonts/Inter-Medium.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Inter';
     font-style: normal;
     font-weight: 600;
     font-display: swap;
-    src: url('fonts/Inter-SemiBold.ttf') format('truetype');
+    src: url('fonts/Inter-SemiBold.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Inter';
     font-style: normal;
     font-weight: 700;
     font-display: swap;
-    src: url('fonts/Inter-Bold.ttf') format('truetype');
+    src: url('fonts/Inter-Bold.woff2') format('woff2');
 }
 
 /* ── Bundled Playpen Sans & Fredoka Fonts (Transcript Letter) ── */
 @font-face {
     font-family: 'Playpen Sans';
     font-style: normal;
-    font-weight: 400;
+    font-weight: 400 600;
     font-display: swap;
-    src: url('chrome-extension://__MSG_@@extension_id__/fonts/PlaypenSans-Regular.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Playpen Sans';
-    font-style: normal;
-    font-weight: 600;
-    font-display: swap;
-    src: url('chrome-extension://__MSG_@@extension_id__/fonts/PlaypenSans-SemiBold.woff2') format('woff2');
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/PlaypenSans-Variable.woff2') format('woff2');
 }
 @font-face {
     font-family: 'Fredoka';
     font-style: normal;
-    font-weight: 600;
+    font-weight: 600 700;
     font-display: swap;
-    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Fredoka-SemiBold.woff2') format('woff2');
-}
-@font-face {
-    font-family: 'Fredoka';
-    font-style: normal;
-    font-weight: 700;
-    font-display: swap;
-    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Fredoka-Bold.woff2') format('woff2');
+    src: url('chrome-extension://__MSG_@@extension_id__/fonts/Fredoka-Variable.woff2') format('woff2');
 }
 
 #ff-root {
