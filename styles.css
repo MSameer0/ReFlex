@@ -736,6 +736,7 @@ html.ff-enabled #m_aside_left .m-menu__item--open {
 
 /* Base style for every link — compact, centered, contained */
 html.ff-enabled #m_aside_left .m-menu__item > .m-menu__link {
+    position: relative !important;
     padding: 11px 8px !important;
     margin: 3px 10px !important;
     border-radius: 9px !important;
@@ -750,16 +751,27 @@ html.ff-enabled #m_aside_left .m-menu__item > .m-menu__link:hover {
     background-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-/* Active/Open — clean inner left accent bar + pill surface */
+/* Active/Open — clean straight left accent bar + pill surface */
 html.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--active > .m-menu__link,
 html.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--open > .m-menu__link {
     background-color: rgba(255, 255, 255, 0.14) !important;
-    box-shadow: inset 3px 0 0 #38BDF8 !important;
+    box-shadow: none !important;
 }
 html.ff-dark.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--active > .m-menu__link,
 html.ff-dark.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--open > .m-menu__link {
     background-color: rgba(56, 189, 248, 0.12) !important;
-    box-shadow: inset 3px 0 0 #38BDF8 !important;
+    box-shadow: none !important;
+}
+html.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--active > .m-menu__link::before,
+html.ff-enabled #m_aside_left .m-aside-menu .m-menu__nav > .m-menu__item--open > .m-menu__link::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: #38BDF8;
 }
 
 /* Remove clipped right-edge triangle pointer behind scrollbar */
@@ -897,6 +909,13 @@ html.ff-enabled .m-grid__item.m-footer {
                     border-color 0.2s ease,
                     color 0.2s ease,
                     box-shadow 0.2s ease !important;
+    }
+
+    html.ff-enabled.ff-sidebar-animating .ff-updates-drawer {
+        transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+                    background-color 0.3s ease,
+                    border-color 0.3s ease,
+                    box-shadow 0.3s ease !important;
     }
 
     /* Collapsed: Fixed-position Metronic sidebar mode */
@@ -1044,15 +1063,26 @@ html.ff-dark #ff-topbar-controls::after {
 /* ── Top Header Alignment & Profile Trigger Pill ─────────────────────────── */
 html.ff-enabled .m-header .m-header-head:has(.m-subheader__title),
 html.ff-dark .m-header .m-header-head:has(.m-subheader__title) {
-    display: flex !important;
-    align-items: center !important;
+    display: table-cell !important;
+    vertical-align: middle !important;
+    text-align: left !important;
     padding-left: 28px !important;
 }
 
 html.ff-enabled .m-header .m-header-head:has(.m-subheader__title) > div,
 html.ff-dark .m-header .m-header-head:has(.m-subheader__title) > div {
+    display: flex !important;
+    align-items: center !important;
     text-align: left !important;
     margin: 0 !important;
+}
+
+html.ff-enabled .m-header .m-header-head:has(.m-subheader__title) .mr-auto,
+html.ff-dark .m-header .m-header-head:has(.m-subheader__title) .mr-auto {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
 }
 
 html.ff-enabled .m-header .m-subheader__title,
@@ -1061,9 +1091,30 @@ html.ff-dark .m-header .m-subheader__title {
     font-weight: 700 !important;
     letter-spacing: -0.015em;
     line-height: 1.25 !important;
-    white-space: nowrap;
+    white-space: nowrap !important;
     margin: 0 !important;
     padding: 0 !important;
+}
+
+html.ff-enabled .m-header .m-header-head:has(.m-subheader__title) label,
+html.ff-dark .m-header .m-header-head:has(.m-subheader__title) label {
+    margin: 0 !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    line-height: 1.25 !important;
+    white-space: nowrap !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-header .m-header-head:has(.m-subheader__title) label {
+    color: rgba(255, 255, 255, 0.8) !important;
+}
+
+html.ff-dark .m-header .m-header-head:has(.m-subheader__title) label {
+    color: #94A3B8 !important;
+}
+
+html.ff-dark .m-header .m-header-head:has(.m-subheader__title) label a {
+    color: #38BDF8 !important;
 }
 
 html.ff-enabled .m-topbar__user-profile > .m-nav__link,
@@ -2668,14 +2719,14 @@ html.ff-dark .ff-subject-gpa { color: #F4EDE0 !important; }
 /* ── Updates Drawer ─────────────────────────────────────── */
 .ff-updates-drawer {
     position: fixed;
-    top: 70px; /* aligns flush under the 70px native topbar */
-    left: 55%;
+    top: 80px; /* aligns flush under the 80px native topbar */
+    left: calc(50% + var(--ff-sidebar-width, 110px) / 2);
     transform: translateX(-50%);
     width: calc(100% - 56px);
     max-width: 600px;
     background: transparent;
     border: 1px solid transparent;
-    border-top: none;
+    border-top: none !important;
     border-radius: 0 0 16px 16px;
     box-shadow: none;
     z-index: 1001;
@@ -2683,9 +2734,13 @@ html.ff-dark .ff-subject-gpa { color: #F4EDE0 !important; }
     box-sizing: border-box;
     overflow: visible !important;
 }
+html.ff-sidebar-collapsed .ff-updates-drawer {
+    left: 50%;
+}
 .ff-updates-drawer.open {
     background: #ffffff;
     border-color: #e2e8f0;
+    border-top: none !important;
     box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
 }
 .ff-updates-drawer-content {
@@ -2872,6 +2927,7 @@ html.ff-dark .ff-updates-drawer-content {
 html.ff-dark .ff-updates-drawer.open {
     background: #0D182B !important;
     border: 1px solid #1E2F4D !important;
+    border-top: none !important;
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45) !important;
 }
 html.ff-dark .ff-updates-drawer-content h4 {
@@ -5172,7 +5228,8 @@ html.ff-dark :where(
     .m-wrapper,
     .m-footer,
     #ff-sidebar-toggle,
-    #ff-sidebar-toggle svg {
+    #ff-sidebar-toggle svg,
+    .ff-updates-drawer {
         transition: none !important;
     }
 }
