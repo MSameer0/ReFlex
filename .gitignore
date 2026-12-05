@@ -10,3 +10,7 @@ node_modules/
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Local maintainer tools & agent instructions
+AGENTS.md
+scripts/
