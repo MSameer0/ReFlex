@@ -898,8 +898,9 @@ function hideNative() {
     });
 }
 
-// Credit-hour cache for attendance & GPA planner
+// Credit-hour & CGPA baseline caches for attendance & GPA planner
 const _crCache = {};
+let _cgpaBaseline = null;
 let _crCacheLoaded = false;
 let _crCacheLoadPromise = null;
 let _ghostTranscriptPromise = null;
@@ -928,6 +929,56 @@ function persistCreditAndNcCaches() {
     } catch (e) {}
 }
 
+function gradeToPoints(grade) {
+    const g = (grade || '').trim().toUpperCase();
+    const match = GPA_TIERS.find(t => t.label === g);
+    return match ? match.gpa : null;
+}
+
+function buildCgpaBaselineFromCourseList(courseEntries) {
+    const courses = {};
+    (courseEntries || []).forEach(c => {
+        if (!c) return;
+        const code = normalizeCourseCode(c.code || c.name || c.courseName);
+        const cr = parseFloat(c.crhrs ?? c.cr);
+        const grade = (c.grade || '').trim().toUpperCase();
+        const remarks = (c.remarks || '').trim().toUpperCase();
+        const type = (c.type || '').trim().toUpperCase();
+        if (!code || !(cr > 0) || cr > 12) return;
+        if (!isGpaGrade(grade, remarks, type, { ...c, code })) return;
+
+        const parsedPts = parseFloat(c.points);
+        const pts = !isNaN(parsedPts) ? parsedPts : gradeToPoints(grade);
+        if (pts === null || isNaN(pts) || pts < 0 || pts > 4.01) return;
+
+        // Deduplicate by course code, keeping the latest finalized attempt
+        courses[code] = { cr, pts };
+    });
+
+    let totalPoints = 0;
+    let totalCrHrs = 0;
+    Object.values(courses).forEach(entry => {
+        totalPoints += entry.pts * entry.cr;
+        totalCrHrs += entry.cr;
+    });
+
+    return {
+        version: 1,
+        courses,
+        totalPoints,
+        totalCrHrs,
+        updatedAt: Date.now()
+    };
+}
+
+function persistCgpaBaseline(baseline) {
+    if (!baseline || typeof baseline.courses !== 'object') return;
+    _cgpaBaseline = baseline;
+    try {
+        chrome.storage.local.set({ ff_cgpa_baseline: baseline });
+    } catch (e) {}
+}
+
 function applyCourseCreditEntry(c) {
     if (!c) return false;
     const upperCode = normalizeCourseCode(c.code || c.name || c.courseName);
@@ -953,6 +1004,8 @@ function applyCourseCreditEntry(c) {
 function extractCreditHoursFromDoc(doc) {
     if (!doc) return 0;
     let updatedCount = 0;
+    let foundTranscriptTable = false;
+    const baselineEntries = [];
     const tables = doc.querySelectorAll('table');
     tables.forEach(table => {
         const rows = Array.from(table.querySelectorAll('tr'));
@@ -978,10 +1031,12 @@ function extractCreditHoursFromDoc(doc) {
             }
         }
         if (headerRowIdx === -1) return;
+        foundTranscriptTable = true;
 
         const exactNameIdx = hCells.findIndex(h => h === 'course name' || h === 'course title' || h === 'course');
         const nameIdx = exactNameIdx !== -1 ? exactNameIdx : hCells.findIndex((h, idx) => idx !== codeIdx && h.includes('course'));
         const gradeIdx = hCells.indexOf('grade');
+        const pointsIdx = hCells.findIndex(h => h === 'points' || h.includes('point'));
         const typeIdx = hCells.findIndex(h => h === 'type' || h.includes('type'));
         const remarksIdx = hCells.findIndex(h => h === 'remarks' || h.includes('remark'));
 
@@ -996,17 +1051,24 @@ function extractCreditHoursFromDoc(doc) {
             const crhrs = readCell(tds, crIdx);
             if (!code || !crhrs) continue;
 
-            const ok = applyCourseCreditEntry({
+            const entry = {
                 code,
                 name: readCell(tds, nameIdx),
                 grade: readCell(tds, gradeIdx),
+                points: readCell(tds, pointsIdx),
                 crhrs,
                 type: readCell(tds, typeIdx),
                 remarks: readCell(tds, remarksIdx)
-            });
+            };
+            baselineEntries.push(entry);
+
+            const ok = applyCourseCreditEntry(entry);
             if (ok) updatedCount++;
         }
     });
+    if (foundTranscriptTable) {
+        persistCgpaBaseline(buildCgpaBaselineFromCourseList(baselineEntries));
+    }
     return updatedCount;
 }
 
@@ -1023,8 +1085,8 @@ function findPortalMenuUrl(matcher) {
     return found;
 }
 
-async function fetchAndExtractCreditHours(url) {
-    if (!url || _ghostFetchedUrls.has(url)) return 0;
+async function fetchAndExtractCreditHours(url, opts = {}) {
+    if (!url || (!opts.force && _ghostFetchedUrls.has(url))) return 0;
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return 0;
     if (isLoginOrLoggedOutPage()) return 0;
     _ghostFetchedUrls.add(url);
@@ -1049,7 +1111,7 @@ function loadCreditAndNcCaches() {
     if (_crCacheLoadPromise) return _crCacheLoadPromise;
     _crCacheLoadPromise = new Promise((resolve) => {
         try {
-            chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_marks_url'], (res) => {
+            chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_marks_url'], (res) => {
                 if (res && res.ff_credit_cache) {
                     Object.entries(res.ff_credit_cache).forEach(([k, v]) => {
                         const norm = normalizeCourseCode(k) || k.toUpperCase();
@@ -1061,6 +1123,9 @@ function loadCreditAndNcCaches() {
                         const norm = normalizeCourseCode(k) || k.toUpperCase();
                         if (_ncCache[norm] === undefined) _ncCache[norm] = v;
                     });
+                }
+                if (res && res.ff_cgpa_baseline && typeof res.ff_cgpa_baseline.courses === 'object') {
+                    if (!_cgpaBaseline) _cgpaBaseline = res.ff_cgpa_baseline;
                 }
                 if (res && typeof res.ff_marks_url === 'string' && res.ff_marks_url.startsWith('https://flexstudent.nu.edu.pk/')) {
                     _cachedMarksUrl = res.ff_marks_url;
@@ -1077,7 +1142,7 @@ function loadCreditAndNcCaches() {
     return _crCacheLoadPromise;
 }
 
-window.ffEnsureCreditHoursForCodes = async function(codes = []) {
+window.ffEnsureCreditHoursForCodes = async function(codes = [], opts = {}) {
     await loadCreditAndNcCaches();
 
     const normalized = (Array.isArray(codes) ? codes : [])
@@ -1086,8 +1151,9 @@ window.ffEnsureCreditHoursForCodes = async function(codes = []) {
     const hasMissing = normalized.length > 0
         ? normalized.some(c => _crCache[c] === undefined)
         : Object.keys(_crCache).length === 0;
+    const needBaseline = Boolean(opts && opts.ensureCgpaBaseline && !_cgpaBaseline);
 
-    if (!hasMissing) return false;
+    if (!hasMissing && !needBaseline) return false;
 
     if (_ghostTranscriptPromise) {
         return await _ghostTranscriptPromise;
@@ -1096,13 +1162,13 @@ window.ffEnsureCreditHoursForCodes = async function(codes = []) {
     _ghostTranscriptPromise = (async () => {
         const transcriptUrl = findPortalMenuUrl(r => r === 'student/transcript' || r === 'transcript')
             || `${location.origin}/Student/Transcript`;
-        const added = await fetchAndExtractCreditHours(transcriptUrl);
+        const added = await fetchAndExtractCreditHours(transcriptUrl, { force: needBaseline });
 
         if (added > 0) {
             persistCreditAndNcCaches();
             dispatchCreditCacheUpdated();
         }
-        return added > 0;
+        return added > 0 || Boolean(_cgpaBaseline);
     })();
 
     try {
@@ -2616,12 +2682,14 @@ function renderTranscriptDashboard(semesters) {
         // Pre-calculate running points, SGPA/CGPA, and credit hours for all semesters
     let runningPoints = 0, runningGpaCrHrs = 0;
     let runningCalcAttempted = 0, runningCalcEarned = 0;
+    const allTranscriptCourses = [];
 
     semesters.forEach(sem => {
         let semPoints = 0, semGpaCrHrs = 0;
         let semAttemptedCr = 0, semEarnedCr = 0;
 
         sem.courses.forEach(c => {
+            allTranscriptCourses.push(c);
             const cr = parseFloat(c.crhrs) || 0;
             const pts = parseFloat(c.points) || 0;
             const grade = (c.grade || '').trim().toUpperCase();
@@ -2669,8 +2737,9 @@ function renderTranscriptDashboard(semesters) {
         sem.cumEarnedCrHrs = (sem.portalCrErnd !== null && sem.portalCrErnd !== undefined) ? sem.portalCrErnd : runningCalcEarned;
     });
 
-    // Persist credit-hour cache to storage for Attendance & GPA Planner
+    // Persist credit-hour & CGPA baseline caches to storage for Attendance & GPA Planner
     persistCreditAndNcCaches();
+    persistCgpaBaseline(buildCgpaBaselineFromCourseList(allTranscriptCourses));
     dispatchCreditCacheUpdated();
 
     // Create Semester Tabs
@@ -3172,6 +3241,7 @@ let _gpaSelections = {};
 let _gpaUnlocked = {};
 let _gpaCreditCache = {};
 let _gpaNcCache = {};
+let _gpaCgpaBaseline = null;
 let _gpaSaveTimer = null;
 const GPA_TIERS_PLANNER = [
     { label: 'A',   gpa: 4.00, pct: 86 },
@@ -3226,9 +3296,10 @@ window.ffToggleGpaPlanner = function(marksData) {
     root.appendChild(sidebar);
     
     // Read async data
-    chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
+    chrome.storage.local.get(['ff_credit_cache', 'ff_nc_cache', 'ff_cgpa_baseline', 'ff_gpa_planner_selections', 'ff_gpa_planner_unlocked'], (res) => {
         _gpaCreditCache = { ...(res.ff_credit_cache || {}), ..._crCache };
         _gpaNcCache = { ...(res.ff_nc_cache || {}), ..._ncCache };
+        _gpaCgpaBaseline = _cgpaBaseline || res.ff_cgpa_baseline || null;
         _gpaSelections = res.ff_gpa_planner_selections || {};
         _gpaUnlocked = res.ff_gpa_planner_unlocked || {};
 
@@ -3250,13 +3321,15 @@ window.ffToggleGpaPlanner = function(marksData) {
         cleanSelections();
 
         const currentCodesArr = Array.from(currentCodes);
-        const needsSync = currentCodesArr.length > 0 && (
+        const needsCreditSync = currentCodesArr.length > 0 && (
             Object.keys(_gpaCreditCache).length === 0 ||
             currentCodesArr.some(code => _gpaCreditCache[code] === undefined)
         );
-        const showSyncState = needsSync && Object.keys(_gpaCreditCache).length === 0;
+        const needsCgpaSync = !_gpaCgpaBaseline;
+        const needsSync = needsCreditSync || needsCgpaSync;
+        const showSyncState = needsCreditSync && Object.keys(_gpaCreditCache).length === 0;
 
-        renderGpaPlannerUI(marksData, sidebar, { isSyncing: showSyncState });
+        renderGpaPlannerUI(marksData, sidebar, { isSyncing: showSyncState, isSyncingCgpa: needsCgpaSync });
 
         // Slide in
         setTimeout(() => {
@@ -3265,12 +3338,13 @@ window.ffToggleGpaPlanner = function(marksData) {
         }, 10);
 
         if (needsSync && typeof window.ffEnsureCreditHoursForCodes === 'function') {
-            window.ffEnsureCreditHoursForCodes(currentCodesArr).then(() => {
+            window.ffEnsureCreditHoursForCodes(currentCodesArr, { ensureCgpaBaseline: needsCgpaSync }).then(() => {
                 if (!sidebar.isConnected) return;
                 _gpaCreditCache = { ..._gpaCreditCache, ..._crCache };
                 _gpaNcCache = { ..._gpaNcCache, ..._ncCache };
+                _gpaCgpaBaseline = _cgpaBaseline || _gpaCgpaBaseline;
                 cleanSelections();
-                renderGpaPlannerUI(marksData, sidebar, { isSyncing: false });
+                renderGpaPlannerUI(marksData, sidebar, { isSyncing: false, isSyncingCgpa: false });
             });
         }
     });
@@ -3313,9 +3387,19 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             <span class="ff-gpa-close" id="ff-gpa-close-btn">&times;</span>
         </div>
         <div class="ff-gpa-hero">
-            <span id="ff-gpa-reset-btn" class="ff-gpa-reset" title="Reset all to Current">↺</span>
-            <div style="font-size: 13px; color: var(--text-muted); font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase;">Projected Semester GPA</div>
-            <div id="ff-gpa-hero-value" class="ff-gpa-hero-value">0.00</div>
+            <span id="ff-gpa-reset-btn" class="ff-gpa-reset" title="Reset all to Current"><span>↺</span></span>
+            <div class="ff-gpa-hero-grid">
+                <div class="ff-gpa-hero-col ff-gpa-hero-col-left">
+                    <div class="ff-gpa-hero-label">Projected SGPA</div>
+                    <div id="ff-gpa-hero-value" class="ff-gpa-hero-value">0.00</div>
+                    <div id="ff-sgpa-hero-sub" class="ff-gpa-hero-sub"></div>
+                </div>
+                <div class="ff-gpa-hero-col">
+                    <div class="ff-gpa-hero-label">Projected CGPA</div>
+                    <div id="ff-cgpa-hero-value" class="ff-gpa-hero-value">—</div>
+                    <div id="ff-cgpa-hero-delta" class="ff-gpa-delta-pill"></div>
+                </div>
+            </div>
         </div>
         <div class="ff-gpa-list">
     `;
@@ -3565,39 +3649,153 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         });
     }
 
-    recalculateSemesterGpa(coursesData, sidebar);
+    recalculateSemesterGpa(coursesData, sidebar, opts);
 }
 
-function recalculateSemesterGpa(coursesData, sidebar) {
-    let sumPts = 0;
-    let sumCr = 0;
-    coursesData.forEach(c => {
-        sumPts += c.selectedGpa * c.cr;
-        sumCr += c.cr;
+function getGpaTierStyle(gpa) {
+    const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('ff-dark');
+    const g = Number(gpa.toFixed(2));
+    if (g >= 4.00) {
+        return {
+            color: isDark ? '#FFD700' : '#B45309',
+            shadow: isDark ? '0 0 14px rgba(255, 215, 0, 0.45)' : '0 0 10px rgba(234, 179, 8, 0.35)'
+        };
+    }
+    if (g >= 3.70) return { color: isDark ? '#F59E0B' : '#D97706', shadow: '' };
+    if (g >= 3.50) return { color: isDark ? '#059669' : '#047857', shadow: '' };
+    if (g >= 3.00) return { color: isDark ? '#34D399' : '#16A34A', shadow: '' };
+    if (g >= 2.50) return { color: isDark ? '#3B82F6' : '#2563EB', shadow: '' };
+    if (g >= 2.00) return { color: isDark ? '#EAB308' : '#CA8A04', shadow: '' };
+    return { color: isDark ? '#EF4444' : '#DC2626', shadow: '' };
+}
+
+function computeCgpaProjection(coursesData, baseline) {
+    let semPts = 0;
+    let semCr = 0;
+    (coursesData || []).forEach(c => {
+        semPts += c.selectedGpa * c.cr;
+        semCr += c.cr;
+    });
+    const semGpa = semCr > 0 ? (semPts / semCr) : 0;
+
+    if (!baseline || typeof baseline.courses !== 'object') {
+        return {
+            semGpa,
+            semCr,
+            hasBaseline: false,
+            projectedCgpa: null,
+            priorCgpa: null,
+            delta: null,
+            isFirstSem: false
+        };
+    }
+
+    let allPriorPts = 0;
+    let allPriorCr = 0;
+    let basePts = 0;
+    let baseCr = 0;
+    const activeCodes = new Set((coursesData || []).map(c => c.code));
+
+    Object.entries(baseline.courses).forEach(([code, entry]) => {
+        if (!entry || !(entry.cr > 0)) return;
+        const pts = Number(entry.pts);
+        const cr = Number(entry.cr);
+        if (isNaN(pts) || isNaN(cr)) return;
+
+        allPriorPts += pts * cr;
+        allPriorCr += cr;
+
+        if (!activeCodes.has(code)) {
+            basePts += pts * cr;
+            baseCr += cr;
+        }
     });
 
-    const semGpa = sumCr > 0 ? (sumPts / sumCr) : 0;
-    
+    const projectedCr = baseCr + semCr;
+    const projectedPts = basePts + semPts;
+    const projectedCgpa = projectedCr > 0 ? (projectedPts / projectedCr) : null;
+    const isFirstSem = allPriorCr === 0;
+    const priorCgpa = allPriorCr > 0 ? (allPriorPts / allPriorCr) : null;
+    const delta = (priorCgpa !== null && projectedCgpa !== null)
+        ? Number((Number(projectedCgpa.toFixed(2)) - Number(priorCgpa.toFixed(2))).toFixed(2))
+        : null;
+
+    return {
+        semGpa,
+        semCr,
+        hasBaseline: true,
+        projectedCgpa,
+        priorCgpa,
+        delta,
+        isFirstSem
+    };
+}
+
+function recalculateSemesterGpa(coursesData, sidebar, opts = {}) {
+    const proj = computeCgpaProjection(coursesData, _gpaCgpaBaseline);
+    const { semGpa, semCr, hasBaseline, projectedCgpa, priorCgpa, delta, isFirstSem } = proj;
+
     coursesData.forEach(c => {
         const metaDiv = sidebar.querySelector(`#ff-planner-meta-${esc(c.code)}`);
-        if (metaDiv && sumCr > 0) {
-            const contrib = ((c.selectedGpa * c.cr) / sumCr).toFixed(3);
+        if (metaDiv && semCr > 0) {
+            const contrib = ((c.selectedGpa * c.cr) / semCr).toFixed(3);
             metaDiv.innerHTML = `<span class="ff-tr-code">${c.cr} Cr</span> <span class="ff-tr-sep">|</span> <span class="ff-tr-contrib">Contributes ${contrib} pts to SGPA</span>`;
         }
     });
 
     const hero = sidebar.querySelector('#ff-gpa-hero-value');
     if (hero) {
-        hero.textContent = sumCr > 0 ? semGpa.toFixed(2) : 'N/A';
-        
-        let color = 'var(--text-color)';
-        if (sumCr === 0) color = 'var(--text-muted)';
-        else if (semGpa >= 3.67) color = '#10b981';
-        else if (semGpa >= 3.0) color = '#3b82f6';
-        else if (semGpa >= 2.0) color = '#eab308';
-        else color = '#ef4444';
-        
-        hero.style.color = color;
+        hero.textContent = semCr > 0 ? semGpa.toFixed(2) : 'N/A';
+        if (semCr === 0) {
+            hero.style.color = 'var(--text-muted)';
+            hero.style.textShadow = '';
+        } else {
+            const st = getGpaTierStyle(semGpa);
+            hero.style.color = st.color;
+            hero.style.textShadow = st.shadow;
+        }
+    }
+
+    const sgpaSub = sidebar.querySelector('#ff-sgpa-hero-sub');
+    if (sgpaSub) {
+        sgpaSub.textContent = semCr > 0 ? `${semCr} Cr this sem` : '';
+    }
+
+    const cgpaHero = sidebar.querySelector('#ff-cgpa-hero-value');
+    const cgpaDelta = sidebar.querySelector('#ff-cgpa-hero-delta');
+    if (cgpaHero) {
+        if (!hasBaseline || projectedCgpa === null) {
+            cgpaHero.textContent = hasBaseline ? 'N/A' : '—';
+            cgpaHero.style.color = 'var(--text-muted)';
+            cgpaHero.style.textShadow = '';
+        } else {
+            const st = getGpaTierStyle(projectedCgpa);
+            cgpaHero.textContent = projectedCgpa.toFixed(2);
+            cgpaHero.style.color = st.color;
+            cgpaHero.style.textShadow = st.shadow;
+        }
+    }
+
+    if (cgpaDelta) {
+        if (!hasBaseline) {
+            cgpaDelta.className = 'ff-gpa-delta-pill ff-delta-neutral';
+            cgpaDelta.textContent = opts.isSyncingCgpa ? 'Syncing...' : 'Visit Transcript';
+        } else if (projectedCgpa === null) {
+            cgpaDelta.className = 'ff-gpa-delta-pill';
+            cgpaDelta.textContent = '';
+        } else if (isFirstSem) {
+            cgpaDelta.className = 'ff-gpa-delta-pill ff-delta-neutral';
+            cgpaDelta.textContent = 'First semester';
+        } else if (delta > 0) {
+            cgpaDelta.className = 'ff-gpa-delta-pill ff-delta-up';
+            cgpaDelta.textContent = `↑ +${delta.toFixed(2)} from ${priorCgpa.toFixed(2)}`;
+        } else if (delta < 0) {
+            cgpaDelta.className = 'ff-gpa-delta-pill ff-delta-down';
+            cgpaDelta.textContent = `↓ ${delta.toFixed(2)} from ${priorCgpa.toFixed(2)}`;
+        } else {
+            cgpaDelta.className = 'ff-gpa-delta-pill ff-delta-neutral';
+            cgpaDelta.textContent = `Unchanged (${priorCgpa.toFixed(2)})`;
+        }
     }
 }
 })();
