@@ -1130,7 +1130,8 @@ html.ff-dark .ff-theme-switch:hover,
 }
 
 /* ── ReFlex Light Mode Native Portal Polish ──────────────────────────────── */
-html.ff-enabled :is(.m-body, .m-header, .m-footer, .m-portlet, .m-subheader) {
+html.ff-enabled :is(.m-body, .m-header, .m-footer, .m-portlet, .m-subheader, .m-login, .m-login__wrapper),
+html.ff-dark :is(.m-login, .m-login__wrapper) {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -1175,10 +1176,17 @@ html.ff-enabled:not(.ff-dark) .panel-heading {
 }
 
 html.ff-enabled:not(.ff-dark) .m-portlet__head-title,
-html.ff-enabled:not(.ff-dark) .m-portlet__head-text,
-html.ff-enabled:not(.ff-dark) .m-subheader__title {
+html.ff-enabled:not(.ff-dark) .m-portlet__head-text {
     color: #0f172a;
     font-weight: 700;
+}
+
+html.ff-enabled:not(.ff-dark) .m-header .m-subheader__title {
+    color: #ffffff !important;
+    font-weight: 700;
+}
+html.ff-enabled:not(.ff-dark) .m-header .m-subheader__breadcrumbs a {
+    color: #bae6fd !important;
 }
 
 /* Native Alerts (Light & Dark) */
@@ -1234,6 +1242,56 @@ html.ff-enabled :is(select, .form-control),
 html.ff-dark :is(select, .form-control) {
     border-radius: 10px !important;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+/* Unified Login / Portal Input-Group Addon & Control Rounding */
+html.ff-enabled .input-group,
+html.ff-dark .input-group {
+    border-radius: 10px;
+}
+html.ff-enabled .input-group .input-group-addon:first-child,
+html.ff-enabled .input-group .input-group-prepend > .input-group-text,
+html.ff-dark .input-group .input-group-addon:first-child,
+html.ff-dark .input-group .input-group-prepend > .input-group-text {
+    border-radius: 10px 0 0 10px !important;
+    border-right: none !important;
+    transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+html.ff-enabled .input-group .input-group-addon:last-child,
+html.ff-enabled .input-group .input-group-append > .input-group-text,
+html.ff-dark .input-group .input-group-addon:last-child,
+html.ff-dark .input-group .input-group-append > .input-group-text {
+    border-radius: 0 10px 10px 0 !important;
+    border-left: none !important;
+    transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+html.ff-enabled .input-group > .form-control:not(:first-child),
+html.ff-dark .input-group > .form-control:not(:first-child) {
+    border-top-left-radius: 0 !important;
+    border-bottom-left-radius: 0 !important;
+}
+html.ff-enabled .input-group > .form-control:not(:last-child),
+html.ff-dark .input-group > .form-control:not(:last-child) {
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+html.ff-enabled:not(.ff-dark) .input-group .input-group-addon {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #64748b !important;
+}
+html.ff-dark .input-group .input-group-addon {
+    background: #111D33 !important;
+    border: 1px solid #1E2F4D !important;
+    color: #94A3B8 !important;
+}
+html.ff-enabled:not(.ff-dark) .input-group:focus-within .input-group-addon {
+    border-color: #2563EB !important;
+    color: #2563EB !important;
+}
+html.ff-dark .input-group:focus-within .input-group-addon {
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
 }
 
 html.ff-enabled:not(.ff-dark) :is(select, input, textarea, .form-control):focus {
@@ -2462,7 +2520,7 @@ html.ff-dark .ff-subject-gpa { color: #F4EDE0 !important; }
 /* ── Updates Drawer ─────────────────────────────────────── */
 .ff-updates-drawer {
     position: fixed;
-    top: 85px; /* aligns right under the native topbar */
+    top: 70px; /* aligns flush under the 70px native topbar */
     left: 55%;
     transform: translateX(-50%);
     width: calc(100% - 56px);
@@ -2738,12 +2796,6 @@ html.ff-dark .m-login__aside h5 {
 html.ff-dark .m-login__desc,
 html.ff-dark .m-form__help,
 html.ff-dark .m-login__aside .m-checkbox {
-    color: #94A3B8 !important;
-}
-
-html.ff-dark .input-group-addon {
-    background: #0D182B !important;
-    border-color: #1E2F4D !important;
     color: #94A3B8 !important;
 }
 
