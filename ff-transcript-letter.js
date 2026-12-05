@@ -21,9 +21,39 @@
     let _modalKeyHandler = null;
     let _flyCleanupTimer = null;
     let _sparkleCleanupTimer = null;
+    let _letterDataPromise = null;
+    let _lastTriggerEl = null;
+    let _inertShell = null;
 
     function getData() {
         return window.FF_LETTER_DATA || null;
+    }
+
+    function loadLetterData() {
+        const existing = getData();
+        if (existing) return Promise.resolve(existing);
+        if (_letterDataPromise) return _letterDataPromise;
+        if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') {
+            return Promise.resolve(null);
+        }
+        const url = chrome.runtime.getURL('ff-letter-messages.json');
+        _letterDataPromise = fetch(url)
+            .then((res) => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then((data) => {
+                if (!data || !Array.isArray(data.TIERS)) {
+                    throw new Error('Invalid letter data payload');
+                }
+                window.FF_LETTER_DATA = data;
+                return data;
+            })
+            .catch(() => {
+                _letterDataPromise = null;
+                return null;
+            });
+        return _letterDataPromise;
     }
 
     function ensureLetterFontsInjected() {
@@ -369,6 +399,10 @@
         }
         clearTimeout(_sparkleCleanupTimer);
         _sparkleCleanupTimer = null;
+        if (_inertShell) {
+            try { _inertShell.inert = false; } catch (e) {}
+            _inertShell = null;
+        }
         const existing = document.getElementById('ff-letter-modal-backdrop');
         if (existing) existing.remove();
     }
@@ -506,7 +540,9 @@
         }
 
         ensureLetterFontsInjected();
+        const prevActive = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : null;
         clearModalArtifacts();
+        _lastTriggerEl = prevActive;
 
         const backdrop = document.createElement('div');
         backdrop.id = 'ff-letter-modal-backdrop';
@@ -556,11 +592,24 @@
         const closeModal = () => {
             if (closed) return;
             closed = true;
+            const restoreTarget = _lastTriggerEl;
+            _lastTriggerEl = null;
             clearModalArtifacts();
             if (options.isFirstOpen && options.sourceEnvelope) {
                 animateEnvelopeToDock(options.sourceEnvelope, mainCard, sem, semInfo, record, tier, palette, Boolean(options.isPreview));
-            } else if (!mainCard.querySelector('.ff-letter-dock-btn')) {
-                mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: false, isPreview: Boolean(options.isPreview) });
+                const dock = mainCard.querySelector('.ff-letter-dock-btn');
+                if (dock && typeof dock.focus === 'function') {
+                    try { dock.focus({ preventScroll: true }); } catch (e) {}
+                }
+            } else {
+                let dock = mainCard.querySelector('.ff-letter-dock-btn');
+                if (!dock) {
+                    dock = mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: false, isPreview: Boolean(options.isPreview) });
+                }
+                const target = (restoreTarget && restoreTarget.isConnected) ? restoreTarget : dock;
+                if (target && typeof target.focus === 'function') {
+                    try { target.focus({ preventScroll: true }); } catch (e) {}
+                }
             }
         };
 
@@ -579,6 +628,14 @@
         document.addEventListener('keydown', _modalKeyHandler);
 
         document.body.appendChild(backdrop);
+
+        const shell = document.querySelector('.m-page');
+        if (shell && !shell.contains(backdrop)) {
+            try {
+                shell.inert = true;
+                _inertShell = shell;
+            } catch (e) {}
+        }
 
         if (options.isFirstOpen && !prefersReducedMotion()) {
             _sparkleCleanupTimer = setTimeout(() => {
@@ -642,23 +699,26 @@
         clearFlyArtifacts();
         clearCardLetterDecorations(mainCard);
 
-        if (!mainCard || !sem || !getData()) return;
+        if (!mainCard || !sem) return;
         if (!isSemesterEligible(sem.name)) return;
         if (!isSemesterFinalized(sem)) return;
 
         const semInfo = parseSemesterInfo(sem.name);
         if (!semInfo) return;
 
-        loadAllRecords((allRecords) => {
-            if (token !== _renderToken || !mainCard.isConnected) return;
-            const { record } = getOrCreateRecord(semInfo, String(sem.sgpa), allRecords);
-            if (!record) return;
+        loadLetterData().then((data) => {
+            if (!data || token !== _renderToken || !mainCard.isConnected) return;
+            loadAllRecords((allRecords) => {
+                if (token !== _renderToken || !mainCard.isConnected) return;
+                const { record } = getOrCreateRecord(semInfo, String(sem.sgpa), allRecords);
+                if (!record) return;
 
-            if (record.opened) {
-                mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: false });
-            } else {
-                mountUnopenedEnvelope(mainCard, sem, semInfo, record);
-            }
+                if (record.opened) {
+                    mountDockedIcon(mainCard, sem, semInfo, record, { animatePop: false });
+                } else {
+                    mountUnopenedEnvelope(mainCard, sem, semInfo, record);
+                }
+            });
         });
     }
 
@@ -674,6 +734,12 @@
         const card = document.querySelector('.ff-transcript-card');
         if (!card) {
             console.warn('ReFlex Letter Preview: Open the Transcript page first so .ff-transcript-card exists.');
+            return null;
+        }
+        if (!getData()) {
+            loadLetterData().then((d) => {
+                if (d) previewTranscriptLetter(opts);
+            });
             return null;
         }
         const semName = options.semName || 'Fall 2026';
@@ -736,7 +802,8 @@
         mountDockedIcon,
         loadAllRecords,
         saveAllRecords,
+        loadLetterData,
         ensureLetterFontsInjected,
-        resetMemoryStoreForTest: () => { _memoryStore = null; }
+        resetMemoryStoreForTest: () => { _memoryStore = null; _letterDataPromise = null; }
     };
 })();

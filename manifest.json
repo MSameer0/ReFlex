@@ -30,7 +30,7 @@
     {
       "matches": ["*://flexstudent.nu.edu.pk/*"],
       "exclude_matches": ["*://flexstudent.nu.edu.pk/cdn-cgi/*"],
-      "js": ["ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "ff-letter-messages.js", "ff-transcript-letter.js", "content.js", "ff-feedback.js"],
+      "js": ["ff-observer.js", "ff-attendance.js", "runMarks.js", "runTranscript.js", "ff-transcript-letter.js", "content.js", "ff-feedback.js"],
       "run_at": "document_end"
     }
   ],
@@ -42,7 +42,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["fonts/*", "reflex-icon-24.png", "reflex-icon-16.png", "recaptcha-themer.js"],
+      "resources": ["fonts/*", "ff-letter-messages.json", "reflex-icon-24.png", "reflex-icon-16.png", "recaptcha-themer.js"],
       "matches": ["*://flexstudent.nu.edu.pk/*"]
     }
   ]
