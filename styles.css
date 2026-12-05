@@ -387,7 +387,7 @@ html.ff-dark .ff-threshold-pct.ff-threshold-golden {
 .ff-stats-row {
     display: flex;
     justify-content: space-between;
-    font-size: 0.9rem;
+    font-size: var(--ff-text-sm, 13px);
     color: #475569;
     margin-top: 48px; /* clear avg label below bar */
 }
@@ -653,7 +653,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 .ff-sem-title  { font-size: 1.6rem; font-weight: 700; color: #0f172a; }
 .ff-sem-header-right { display: flex; align-items: center; gap: 24px; }
 .ff-sem-cr-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.ff-sem-cr-item { font-size: 0.9rem; font-weight: 500; color: #475569; white-space: nowrap; cursor: default; line-height: 1.25; }
+.ff-sem-cr-item { font-size: var(--ff-text-xs, 12px); font-weight: 500; color: #475569; white-space: nowrap; cursor: default; line-height: 1.25; }
 .ff-sem-cr-item strong { font-weight: 700; color: #0f172a; margin-left: 4px; }
 .ff-sem-rings  { display: flex; gap: 18px; }
 .ff-ring {
@@ -784,7 +784,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 .ff-tier-sel:hover { background-color: rgba(37, 99, 235, 0.12); }
 /* "Need +X% → A- (3.67)" pill */
 .ff-gpa-next {
-    font-size: 0.9rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 700;
     color: #2563EB;
     background: rgba(37, 99, 235, 0.08);
@@ -805,7 +805,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 }
 /* Already at A */
 .ff-gpa-top {
-    font-size: 0.9rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 700;
     color: #047857;
     background: rgba(16,185,129,0.12);
@@ -815,7 +815,7 @@ html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
 }
 /* Mathematically impossible */
 .ff-gpa-impossible {
-    font-size: 0.9rem;
+    font-size: var(--ff-text-xs, 12px);
     font-weight: 700;
     color: #b91c1c;
     background: rgba(239,68,68,0.1);
@@ -3399,7 +3399,7 @@ html.ff-dark .ff-updates-drawer-content {
         background: #64748b;
     }
 }
-.ff-updates-drawer-content h4 {
+.ff-updates-drawer-content h3 {
     margin: 0 0 12px 0;
     font-size: 1.1rem;
     font-weight: 700;
@@ -3509,7 +3509,7 @@ html.ff-dark .ff-updates-drawer {
     border: 1px solid #1E2F4D !important;
     box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5) !important;
 }
-html.ff-dark .ff-updates-drawer-content h4 {
+html.ff-dark .ff-updates-drawer-content h3 {
     color: #F4EDE0 !important;
 }
 html.ff-dark .ff-updates-drawer-row {
@@ -3538,7 +3538,7 @@ html.ff-dark .ff-pulse-highlight {
     text-align: center;
     color: #64748b;
     padding: 30px 16px;
-    font-size: 0.9rem;
+    font-size: var(--ff-text-sm, 13px);
     font-weight: 500;
     display: flex;
     flex-direction: column;
