@@ -1062,8 +1062,8 @@ html.ff-dark .m-topbar__nav.m-nav > .m-nav__item {
     padding: 0;
     margin: 0;
     border-radius: 50%;
-    background: #f1f5f9;
-    border: 1px solid #cbd5e1;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.28);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1074,8 +1074,8 @@ html.ff-dark .m-topbar__nav.m-nav > .m-nav__item {
     -webkit-appearance: none;
 }
 .ff-theme-switch:hover {
-    background: #e2e8f0;
-    border-color: #2563EB;
+    background: rgba(255, 255, 255, 0.24);
+    border-color: rgba(255, 255, 255, 0.55);
     transform: rotate(15deg);
 }
 html.ff-dark .ff-theme-switch,
@@ -1098,6 +1098,10 @@ html.ff-dark .ff-theme-switch:hover,
     background: #ffffff;
     border: 1px solid #cbd5e1;
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+}
+.ff-login-theme-switch:hover {
+    background: #f8fafc;
+    border-color: #2563EB;
 }
 
 /* ── ReFlex Light Mode Native Portal Polish ──────────────────────────────── */
