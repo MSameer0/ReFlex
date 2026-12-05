@@ -2396,6 +2396,42 @@ html.ff-dark table td .btn:not(.btn-link):not([class*="ff-"]):hover {
     color: #38BDF8 !important;
 }
 
+/* Fee Details semester expanders (#BtnhideshowInternal*) live outside tables;
+   give them the same quiet treatment as table expanders. */
+html.ff-enabled .m-content button.btn[id^="Btnhideshow"] {
+    width: 32px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin-right: 8px !important;
+    vertical-align: middle !important;
+}
+html.ff-enabled:not(.ff-dark) .m-content button.btn[id^="Btnhideshow"] {
+    background: #f1f5f9 !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #334155 !important;
+    box-shadow: none !important;
+}
+html.ff-enabled:not(.ff-dark) .m-content button.btn[id^="Btnhideshow"]:hover {
+    background: #e2e8f0 !important;
+    border-color: #2563EB !important;
+    color: #1D4ED8 !important;
+}
+html.ff-dark .m-content button.btn[id^="Btnhideshow"] {
+    background: #162544 !important;
+    border: 1px solid #1E2F4D !important;
+    color: #CBD5E1 !important;
+    box-shadow: none !important;
+}
+html.ff-dark .m-content button.btn[id^="Btnhideshow"]:hover {
+    background: #1E2F4D !important;
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
+}
+
 html.ff-dark .m-subheader,
 html.ff-dark .m-subheader__title { 
     background: transparent !important; 
