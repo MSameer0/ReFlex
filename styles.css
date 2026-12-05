@@ -1100,6 +1100,171 @@ html.ff-dark .ff-theme-switch:hover,
     box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
+/* ── ReFlex Light Mode Native Portal Polish ──────────────────────────────── */
+html.ff-enabled :is(.m-body, .m-header, .m-footer, .m-portlet, .m-subheader) {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+html.ff-enabled .m-portlet,
+html.ff-enabled .card,
+html.ff-enabled .panel,
+html.ff-dark .m-portlet,
+html.ff-dark .card,
+html.ff-dark .panel {
+    border-radius: 14px !important;
+}
+
+html.ff-enabled .m-portlet__head,
+html.ff-enabled .card-header,
+html.ff-enabled .panel-heading,
+html.ff-dark .m-portlet__head,
+html.ff-dark .card-header,
+html.ff-dark .panel-heading {
+    border-top-left-radius: 13px !important;
+    border-top-right-radius: 13px !important;
+}
+
+html.ff-enabled .m-portlet__body,
+html.ff-enabled .card-body,
+html.ff-dark .m-portlet__body,
+html.ff-dark .card-body {
+    border-bottom-left-radius: 13px !important;
+    border-bottom-right-radius: 13px !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-portlet,
+html.ff-enabled:not(.ff-dark) .card,
+html.ff-enabled:not(.ff-dark) .panel {
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05) !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-portlet__head,
+html.ff-enabled:not(.ff-dark) .card-header,
+html.ff-enabled:not(.ff-dark) .panel-heading {
+    border-bottom: 1px solid #f1f5f9 !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-portlet__head-title,
+html.ff-enabled:not(.ff-dark) .m-portlet__head-text,
+html.ff-enabled:not(.ff-dark) .m-subheader__title {
+    color: #0f172a;
+    font-weight: 700;
+}
+
+/* Native Alerts (Light & Dark) */
+html.ff-enabled .m-alert,
+html.ff-enabled .alert,
+html.ff-dark .m-alert,
+html.ff-dark .alert {
+    border-radius: 12px !important;
+    overflow: hidden;
+}
+
+html.ff-enabled:not(.ff-dark) .m-alert--outline.alert-info,
+html.ff-enabled:not(.ff-dark) .m-alert.alert-info {
+    border-color: #cbd5e1 !important;
+}
+
+html.ff-dark .m-alert .m-alert__icon {
+    background: #111D33 !important;
+    border-right: 1px solid #1E2F4D !important;
+    color: #38BDF8 !important;
+}
+
+/* Native Progress Bars (Attendance percentage tracks) */
+html.ff-enabled .progress,
+html.ff-dark .progress {
+    height: 22px;
+    border-radius: 999px !important;
+    overflow: hidden !important;
+    background-color: #e2e8f0 !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+html.ff-enabled .progress .progress-bar,
+html.ff-dark .progress .progress-bar {
+    border-radius: 999px !important;
+    font-weight: 700 !important;
+    font-size: 0.78rem !important;
+    line-height: 22px !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+html.ff-dark .progress {
+    background-color: #162544 !important;
+    border: 1px solid #1E2F4D !important;
+}
+
+html.ff-dark .progress .progress-bar {
+    color: #ffffff !important;
+}
+
+/* Native Select & Form Controls */
+html.ff-enabled :is(select, .form-control),
+html.ff-dark :is(select, .form-control) {
+    border-radius: 10px !important;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+html.ff-enabled:not(.ff-dark) :is(select, input, textarea, .form-control):focus {
+    border-color: #2563EB !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+    outline: none;
+}
+
+html.ff-dark :is(select, input, textarea, .form-control):focus {
+    border-color: #38BDF8 !important;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2) !important;
+    outline: none;
+}
+
+/* Native Tables (Light & Dark row hover) */
+html.ff-enabled:not(.ff-dark) .table th,
+html.ff-enabled:not(.ff-dark) .table td {
+    border-color: #e2e8f0 !important;
+}
+
+html.ff-enabled:not(.ff-dark) .table thead th {
+    background-color: #f8fafc !important;
+    color: #1e293b !important;
+    font-weight: 700;
+}
+
+html.ff-enabled:not(.ff-dark) .table tbody tr:hover td {
+    background-color: #f8fafc !important;
+}
+
+/* Native Light Mode Course Tabs (when ReFlex UI is ON) */
+html.ff-enabled:not(.ff-dark) .m-portlet__head-tools .nav-tabs .nav-link:not(.active),
+html.ff-enabled:not(.ff-dark) .m-tabs-line .m-tabs__link:not(.active) {
+    border: 1.5px solid transparent !important;
+    border-radius: 8px !important;
+    padding: 6px 14px !important;
+    margin: 0 2px !important;
+    color: #64748b !important;
+    font-weight: 500 !important;
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+html.ff-enabled:not(.ff-dark) .m-portlet__head-tools .nav-tabs .nav-link:not(.active):hover,
+html.ff-enabled:not(.ff-dark) .m-tabs-line .m-tabs__link:not(.active):hover {
+    color: #2563EB !important;
+    background: #f1f5f9 !important;
+    border-color: rgba(37, 99, 235, 0.25) !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-portlet__head-tools .nav-tabs .nav-link.active,
+html.ff-enabled:not(.ff-dark) .m-tabs-line .m-tabs__link.active {
+    color: #2563EB !important;
+    background: rgba(37, 99, 235, 0.08) !important;
+    border: 1.5px solid #2563EB !important;
+    border-radius: 8px !important;
+    padding: 6px 14px !important;
+    margin: 0 2px !important;
+    font-weight: 700 !important;
+}
+
 /* ── Light Mode Header & Scroll-to-Top Polish ────────────────────────────── */
 html.ff-enabled:not(.ff-dark) .m-header,
 html.ff-enabled:not(.ff-dark) #m_header {
@@ -1271,18 +1436,24 @@ html.ff-dark .ff-switch-thumb {
 
 /* ── Portlets, Cards & Surfaces (Native & ReFlex) ────────────────────────── */
 html.ff-dark .m-portlet,
-html.ff-dark .m-portlet__body,
 html.ff-dark .m-demo,
-html.ff-dark .m-demo__preview,
 html.ff-dark .card,
 html.ff-dark .ls-card,
-html.ff-dark .ls-card .card-body,
 html.ff-dark .bg-light,
 html.ff-dark .panel {
     background: #0D182B !important;
     border: 1px solid #1E2F4D !important;
     color: #CBD5E1 !important;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35) !important;
+}
+html.ff-dark .m-portlet__body,
+html.ff-dark .m-demo__preview,
+html.ff-dark .card-body,
+html.ff-dark .ls-card .card-body {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #CBD5E1 !important;
 }
 html.ff-dark .m-portlet__head,
 html.ff-dark .card-header,
@@ -1463,6 +1634,9 @@ html.ff-dark table.sum_table tr:nth-child(odd) td,
 html.ff-dark .m-datatable__row--odd {
     background: #0D182B !important;
 }
+html.ff-dark table tbody tr:hover td {
+    background-color: #162544 !important;
+}
 html.ff-dark .table-bordered { border: 1px solid #1E2F4D !important; }
 
 /* ── Table Total & Grand Total Rows (Bold Warm Cream) ─────────────────────── */
@@ -1553,18 +1727,7 @@ html.ff-dark .alert, html.ff-dark .m-alert {
 }
 
 /* ── ReFlex Dashboard — Dark Overrides ───────────────────────────────────── */
-html.ff-dark /* ── Semantic Theme Tokens ───────────────────────────────── */
-html.ff-enabled {
-    --card-bg: #ffffff;
-    --border-color: #e2e8f0;
-    --text-color: #1e293b;
-    --text-muted: #64748b;
-    --hover-bg: #f8fafc;
-    --primary-color: #2563EB;
-    --success-color: #10b981;
-}
-
-#ff-root { color: #CBD5E1 !important; }
+html.ff-dark #ff-root { color: #CBD5E1 !important; }
 html.ff-dark .ff-header h2 { color: #F4EDE0 !important; }
 
 /* Course Tabs */
@@ -1808,11 +1971,16 @@ html.ff-dark .m-checkbox,
 html.ff-dark .progress-bar,
 html.ff-dark [class*="progress"] { color: #F4EDE0 !important; }
 
-/* Attendance page course header */
-html.ff-dark [class*="portlet__head"][style],
-html.ff-dark [class*="portlet__body"][style] {
-    background: #0D182B !important;
+/* Attendance page course header & body */
+html.ff-dark [class*="portlet__head"][style] {
+    background: #111D33 !important;
     color: #F4EDE0 !important;
+}
+html.ff-dark [class*="portlet__body"][style] {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #CBD5E1 !important;
 }
 
 /* Grade Report: coloured grade cells */
