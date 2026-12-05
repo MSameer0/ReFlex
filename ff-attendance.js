@@ -150,12 +150,12 @@ const DESI_WARNS = {
         'Attendance short ho chuki hai. Good luck explaining this to your parents.',
         'Drop it before it drops your GPA.',
         'Limit cross ho chuki hai. Aglay saal milte hain.',
-        'Nalaik insaan, {maxAbsents} offs khatam ho chuki hain aur abhi bhi bunk maar rahe ho.'
+        'Bhai sahab, {maxAbsents} offs khatam ho chuki hain — ab toh attendance mushkil scene hai.'
     ],
     0: [
         'Itni azaadi kisne di thi bhai? Last line pe kharay ho.',
         'You\'ve used all {maxAbsents} offs. Good luck buddy.',
-        'Ab wheelchair pe bhi aana pare toh class aao, there\'s literally no margin left.',
+        'Zero margin left — 8 AM alarms set karlo, next off means drop.',
         'Subah 8 baje ki neend pyari hai ya repeat ki fee?',
         'Boundary line pe kharay ho, one more bunk and it\'s over.',
         'No more offs allowed. Khuda ka khof karo aur class jao.'
@@ -197,7 +197,7 @@ const PERFECT_COLOR = { dark: '#34d399', light: '#059669' };
 const TIER_COLORS = {
     drop: { dark: '#f87171', light: '#b91c1c' }, // Deep Velvet Red (Exceeded limit)
     0:    { dark: '#ef4444', light: '#dc2626' }, // Bright Crimson (0 offs left)
-    1:    { dark: '#f43f5e', light: '#e11d48' }, // Vivid Rose (1 off left)
+    1:    { dark: '#f59e0b', light: '#b45309' }, // Distinct Amber (1 off left)
     2:    { dark: '#fb923c', light: '#ea580c' }, // Warm Peach / Coral (2 offs left)
     3:    { dark: '#38bdf8', light: '#0284c7' }  // Sky Blue (3+ offs left)
 };
@@ -479,10 +479,26 @@ function syncTabWarningDot(table, tier, rowCount, isDark, cachedTabLinks) {
 
     tabLink.querySelectorAll('.ff-att-tab-dot').forEach(el => el.remove());
 
+    const courseCode = extractCourseCode(findCourseHeading(table) || tabLink.textContent || '') || 'Course';
     if (!tier.danger) {
         tabLink.classList.remove('ff-att-tab-host');
+        if (tier.tierKey === 'perfect') {
+            tabLink.setAttribute('title', `${courseCode} — 100% attendance`);
+            tabLink.setAttribute('aria-label', `${courseCode}, 100% attendance`);
+        } else {
+            tabLink.removeAttribute('title');
+            tabLink.removeAttribute('aria-label');
+        }
         return;
     }
+
+    const statusLabel = tier.tierKey === 'drop'
+        ? `${courseCode} — attendance limit exceeded`
+        : tier.remaining <= 0
+            ? `${courseCode} — 0 offs left`
+            : `${courseCode} — ${tier.remaining} ${tier.remaining === 1 ? 'off' : 'offs'} left`;
+    tabLink.setAttribute('title', statusLabel);
+    tabLink.setAttribute('aria-label', statusLabel);
 
     tabLink.classList.add('ff-att-tab-host');
     const dot = document.createElement('span');

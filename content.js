@@ -282,6 +282,27 @@ window.ffStartVisibilityAwarePolling = startVisibilityAwarePolling;
 // 2. THEME & TOPBAR TOGGLE — Instant single-frame switch + topbar injection
 // ══════════════════════════════════════════════════════════════════════════
 
+function getThemeIconSvg(isDark) {
+    if (isDark) {
+        return `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>`;
+    }
+    return `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>`;
+}
+
+function ffShowToast(message, type = 'info') {
+    document.querySelectorAll('.ff-toast').forEach(t => t.remove());
+    const toast = document.createElement('div');
+    toast.className = `ff-toast ff-toast-${type}`;
+    toast.setAttribute('role', 'status');
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    requestAnimationFrame(() => toast.classList.add('open'));
+    setTimeout(() => {
+        toast.classList.remove('open');
+        setTimeout(() => toast.remove(), 220);
+    }, 3600);
+}
+
 let _themeTransitionRaf = null;
 let _themeTransitionTimeout = null;
 
@@ -328,7 +349,7 @@ function ffToggleTheme() {
     document.querySelectorAll('.ff-theme-switch').forEach(btn => {
         btn.classList.toggle('dark', nowDark);
         const icon = btn.querySelector('.ff-theme-icon');
-        if (icon) icon.textContent = nowDark ? '☀️' : '🌙';
+        if (icon) icon.innerHTML = getThemeIconSvg(nowDark);
         btn.title = nowDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
         btn.setAttribute('aria-label', btn.title);
     });
@@ -365,8 +386,16 @@ function ffEnsureBrandLogoLabel() {
     });
 }
 
+function ffScrollActiveSidebarItem() {
+    const activeItem = document.querySelector('#m_aside_left .m-menu__item--active');
+    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+        try { activeItem.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
+}
+
 function ffInjectTopbarToggle() {
     ffEnsureBrandLogoLabel();
+    ffScrollActiveSidebarItem();
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
     if (isLoginOrLoggedOutPage()) return;
     cacheSidebarMarksUrl();
@@ -461,19 +490,24 @@ function ffInjectTopbarToggle() {
         }
     });
 
-    // ── Theme Toggle (☀️ / 🌙) ───────────────────────────────────────────
+    // ── Theme Toggle (Sun / Moon SVG) ────────────────────────────────────
     const isDark = document.documentElement.classList.contains('ff-dark');
     const themeBtn = document.createElement('button');
     themeBtn.type = 'button';
     themeBtn.className = 'ff-theme-switch' + (isDark ? ' dark' : '');
     themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
     themeBtn.setAttribute('aria-label', themeBtn.title);
-    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${isDark ? '☀️' : '🌙'}</span>`;
+    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${getThemeIconSvg(isDark)}</span>`;
     themeBtn.addEventListener('click', () => {
         ffToggleTheme();
     });
 
+    const swLabel = document.createElement('span');
+    swLabel.className = 'ff-switch-label';
+    swLabel.textContent = 'ReFlex';
+    swLabel.setAttribute('aria-hidden', 'true');
 
+    wrapper.appendChild(swLabel);
     wrapper.appendChild(sw);
     wrapper.appendChild(themeBtn);
     nav.prepend(wrapper);
@@ -495,7 +529,7 @@ function ffInjectLoginToggle() {
     themeBtn.className = 'ff-theme-switch ff-login-theme-switch' + (isDark ? ' dark' : '');
     themeBtn.title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
     themeBtn.setAttribute('aria-label', themeBtn.title);
-    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${isDark ? '☀️' : '🌙'}</span>`;
+    themeBtn.innerHTML = `<span class="ff-theme-icon" aria-hidden="true">${getThemeIconSvg(isDark)}</span>`;
     
     themeBtn.addEventListener('click', () => {
         ffToggleTheme();
@@ -1857,7 +1891,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         semBtn.className = 'ff-semester-selector';
         semBtn.setAttribute('aria-haspopup', 'listbox');
         semBtn.setAttribute('aria-expanded', 'false');
-        semBtn.innerHTML = `<span>${esc(currentSemName)}</span><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+        semBtn.innerHTML = `<span>${esc(currentSemName)}</span><svg class="ff-semester-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
         const dropdown = document.createElement('div');
         dropdown.className = 'ff-semester-dropdown';
@@ -2270,17 +2304,17 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             card.innerHTML = `
                 <div class="ff-card-top-row">
                     <span class="ff-card-weight-meta">${catTotalWeight.toFixed(1)}% of overall</span>
-                    ${catDiff !== null ? `<span class="ff-card-diff ${diffClass}">${diffSign}${catDiff.toFixed(2)}</span>` : ''}
+                    ${catDiff !== null ? `<span class="ff-card-diff ${diffClass}" title="Raw marks difference vs class average">${diffSign}${catDiff.toFixed(2)} vs avg</span>` : ''}
                 </div>
                 <p class="ff-cat-title">${esc(cat.name)}</p>
                 <div class="ff-card-scores">
                     <div class="ff-score-col ff-my-score-col" role="button" tabindex="0" style="cursor:pointer; user-select:none;" title="Click to toggle between marks and weightage">
-                        <span class="ff-score-label">MY SCORE</span>
+                        <span class="ff-score-label">MY SCORE <span class="ff-swap-cue" aria-hidden="true">⇄</span></span>
                         <span class="ff-score ff-my-score-val" style="transition: opacity 0.15s ease-in-out;">${catObtained.toFixed(2)} / ${catTotal.toFixed(2)}</span>
                     </div>
                     ${hasAvg ? `
                     <div class="ff-score-col right ff-avg-score-col" role="button" tabindex="0" style="cursor:pointer; user-select:none;" title="Click to toggle between marks and weightage">
-                        <span class="ff-score-label">CLASS AVG</span>
+                        <span class="ff-score-label">CLASS AVG <span class="ff-swap-cue" aria-hidden="true">⇄</span></span>
                         <span class="ff-score-avg ff-avg-score-val" style="transition: opacity 0.15s ease-in-out;">${catAvgObtained.toFixed(2)} / ${catAvgTotal.toFixed(2)}</span>
                     </div>` : ''}
                 </div>
@@ -2525,6 +2559,7 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             }
             const badge = bigScore.querySelector('.ff-gpa-badge');
             if (badge) {
+                badge.dataset.gradeTier = getGradeTierKey(tier.label);
                 badge.style.background = gs.bg;
                 badge.style.borderColor = gs.border;
                 badge.style.color = gs.text;
@@ -2702,10 +2737,16 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
 
 let _pdfGenerating = false;
 
-async function triggerTranscriptPrint(sems) {
+async function triggerTranscriptPrint(sems, triggerBtn = null) {
     if (!sems || !Array.isArray(sems) || sems.length === 0) return;
     if (_pdfGenerating) return;
     _pdfGenerating = true;
+    const origHtml = triggerBtn ? triggerBtn.innerHTML : null;
+    if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.classList.add('is-loading');
+        triggerBtn.innerHTML = `<span class="ff-spinner" aria-hidden="true"></span><span>Generating…</span>`;
+    }
 
     try {
         const userName = document.querySelector('.m-topbar .username, .m-topbar [class*="name"]')?.textContent?.trim() || 'Student';
@@ -2762,13 +2803,18 @@ async function triggerTranscriptPrint(sems) {
         }, 10000);
     } catch (e) {
         if (e?.message && e.message.includes('Extension context invalidated')) {
-            alert("ReFlex was updated in the background. Please refresh the page and try again.");
+            ffShowToast('ReFlex was updated in the background. Please refresh the page and try again.', 'error');
             return;
         }
-        console.error("PDF generation failed:", e);
-        alert("PDF generation failed. Check the console for details.");
+        console.error('PDF generation failed:', e);
+        ffShowToast('Could not generate the PDF right now. Please try again.', 'error');
     } finally {
         _pdfGenerating = false;
+        if (triggerBtn && origHtml !== null && triggerBtn.isConnected) {
+            triggerBtn.disabled = false;
+            triggerBtn.classList.remove('is-loading');
+            triggerBtn.innerHTML = origHtml;
+        }
     }
 }
 
@@ -2783,15 +2829,15 @@ function renderTranscriptDashboard(semesters) {
     header.className = 'ff-header';
     header.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap: wrap; gap: 16px;">
-            <h2 style="margin: 0;">Transcript Dashboard</h2>
+            <h2 style="margin: 0;">Transcript</h2>
             <div class="ff-transcript-actions" style="display:${semesters.length === 0 ? 'none' : 'flex'}; gap:12px;">
                 <button id="ff-dl-sem-btn" class="ff-btn ff-btn-outline" title="Download Current Semester PDF">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Current Semester
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Semester PDF</span>
                 </button>
                 <button id="ff-dl-all-btn" class="ff-btn ff-btn-primary" title="Download Full Transcript PDF">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                    Full Transcript
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Full PDF</span>
                 </button>
             </div>
         </div>
@@ -2821,8 +2867,8 @@ function renderTranscriptDashboard(semesters) {
     setTimeout(() => {
         const dlSemBtn = document.getElementById('ff-dl-sem-btn');
         const dlAllBtn = document.getElementById('ff-dl-all-btn');
-        if (dlSemBtn) dlSemBtn.onclick = () => triggerTranscriptPrint([semesters[currentSemesterIndex]]);
-        if (dlAllBtn) dlAllBtn.onclick = () => triggerTranscriptPrint(semesters);
+        if (dlSemBtn) dlSemBtn.onclick = () => triggerTranscriptPrint([semesters[currentSemesterIndex]], dlSemBtn);
+        if (dlAllBtn) dlAllBtn.onclick = () => triggerTranscriptPrint(semesters, dlAllBtn);
     }, 0);
 
         // Pre-calculate running points, SGPA/CGPA, and credit hours for all semesters
@@ -3124,13 +3170,13 @@ window.ffRunTutorial = function() {
         });
     }
 
-    // Step 7: Extension Popup
+    // Step 7: Topbar Controls & Extension Popup
     const topbarControls = document.getElementById('ff-topbar-controls');
     if (topbarControls) {
         steps.push({
             el: topbarControls,
-            title: 'The ReFlex Extension Menu',
-            text: 'Click the ReFlex icon in your browser toolbar to link your Google Account for live email alerts, toggle the UI, or replay this tutorial. If you love ReFlex, please star us on GitHub!',
+            title: 'Controls & Extension Menu',
+            text: 'Use these topbar switches anytime to toggle the ReFlex UI or Light/Dark mode. Open the ReFlex icon in your browser toolbar for Email Notifications, feedback, and tutorial replay!',
             pos: 'bottom'
         });
     }
@@ -3379,6 +3425,7 @@ window.ffRunTutorial = function() {
         const injectPortalFeatures = () => {
             if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
             ffEnsureBrandLogoLabel();
+            ffScrollActiveSidebarItem();
             cacheSidebarMarksUrl();
             if (window.ffInjectLoginToggle) window.ffInjectLoginToggle();
             if (window.ffInjectRecaptchaThemer) window.ffInjectRecaptchaThemer();
@@ -3838,13 +3885,28 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
 
     const resetBtn = sidebar.querySelector('#ff-gpa-reset-btn');
     if (resetBtn) {
+        let resetConfirmTimer = null;
         resetBtn.addEventListener('click', () => {
-            if (window.confirm("Are you sure you want to revert all projections back to their initial state?")) {
-                _gpaSelections = {};
-                _gpaUnlocked = {};
-                debounceSaveSelections();
-                renderGpaPlannerUI(marksData, sidebar);
+            if (!resetBtn.classList.contains('is-confirming')) {
+                resetBtn.classList.add('is-confirming');
+                resetBtn.innerHTML = '<span>Reset?</span>';
+                resetBtn.title = 'Click again to confirm reset';
+                resetBtn.setAttribute('aria-label', 'Confirm resetting all projected grades');
+                clearTimeout(resetConfirmTimer);
+                resetConfirmTimer = setTimeout(() => {
+                    if (!resetBtn.isConnected) return;
+                    resetBtn.classList.remove('is-confirming');
+                    resetBtn.innerHTML = '<span>↺</span>';
+                    resetBtn.title = 'Reset all to Current';
+                    resetBtn.setAttribute('aria-label', 'Reset all projected grades');
+                }, 3000);
+                return;
             }
+            clearTimeout(resetConfirmTimer);
+            _gpaSelections = {};
+            _gpaUnlocked = {};
+            debounceSaveSelections();
+            renderGpaPlannerUI(marksData, sidebar);
         });
     }
 

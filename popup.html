@@ -101,74 +101,9 @@
             height: auto;
         }
 
-        /* Toggle Switch styling */
-        .setting-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 12px 16px;
-            background: var(--surface-color);
-            border: 1px solid var(--border-color);
-            border-radius: 12px;
-            margin-bottom: 16px;
-        }
-
-        .setting-info {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .setting-title {
-            font-weight: 500;
-            font-size: 0.95rem;
-        }
-
         .setting-desc {
             font-size: 0.8rem;
             color: var(--text-secondary);
-        }
-
-        .switch {
-            position: relative;
-            display: inline-block;
-            width: 44px;
-            height: 24px;
-        }
-
-        .switch input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-
-        .slider {
-            position: absolute;
-            cursor: pointer;
-            top: 0; left: 0; right: 0; bottom: 0;
-            background-color: #334155;
-            transition: .3s;
-            border-radius: 24px;
-        }
-
-        .slider:before {
-            position: absolute;
-            content: "";
-            height: 18px;
-            width: 18px;
-            left: 3px;
-            bottom: 3px;
-            background-color: white;
-            transition: .3s;
-            border-radius: 50%;
-        }
-
-        input:checked + .slider {
-            background-color: var(--accent-color);
-        }
-
-        input:checked + .slider:before {
-            transform: translateX(20px);
         }
 
         .desc {
@@ -185,12 +120,14 @@
             padding: 12px 16px;
             border-radius: 12px;
             margin-bottom: 16px;
-            transition: background-color 0.18s ease, border-color 0.18s ease;
+            transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
         }
 
-        .toggle-container.feedback-btn:hover {
-            background: var(--surface-hover);
-            border-color: var(--accent-color);
+        @media (hover: hover) and (pointer: fine) {
+            .toggle-container.feedback-btn:hover {
+                background: var(--surface-hover);
+                border-color: var(--accent-color);
+            }
         }
 
         .footer {
@@ -331,6 +268,9 @@
             :where(.popup-btn-primary, .popup-btn-danger, .replay-notice-btn, .replay-btn):active {
                 transform: scale(0.98);
             }
+            .toggle-container.feedback-btn:active {
+                transform: scale(0.985);
+            }
         }
     </style>
 </head>
@@ -378,13 +318,13 @@
             </div>
         </div>
         <div class="footer">
-            You remain logged in automatically unless your PC sleeps. Keep both logins active for email alerts.
+            You remain logged in automatically unless your PC sleeps. Keep Flex and Google signed in for email alerts.
         </div>
         
         <div class="credits">
             <p>By Muhammad Shayan Asim</p>
-            <p>Fast NUCES Karachi</p>
-            <div style="display: flex; flex-direction: column; gap: 6px;">
+            <p>FAST-NUCES Karachi</p>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
                 <a href="https://github.com/MShayanasim/ReFlex/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">
                     Read Privacy Policy
                 </a>

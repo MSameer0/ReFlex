@@ -68,7 +68,8 @@ html.ff-enabled {
     padding: 24px 28px 100px;
     animation: ff-fade 0.35s ease;
     width: 100% !important;
-    max-width: 100% !important;
+    max-width: 1440px !important;
+    margin: 0 auto !important;
     box-sizing: border-box !important;
     display: block !important;
     position: relative !important;
@@ -157,7 +158,11 @@ html.ff-enabled {
     color: #475569;
     white-space: normal;
     line-height: 1.3;
-    max-width: 130px;
+    max-width: 165px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 .ff-tab.active .ff-tab-name { color: #e0f2fe; }
 
@@ -458,6 +463,32 @@ html.ff-dark .ff-card-diff.is-negative {
 }
 .ff-score-col { display: flex; flex-direction: column; }
 .ff-score-col.right { align-items: flex-end; }
+.ff-swap-cue {
+    display: inline-block;
+    margin-left: 4px;
+    opacity: 0.45;
+    font-size: 11px;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.ff-score-col[role="button"] {
+    border-radius: 10px;
+    padding: 4px 8px;
+    margin: -4px -8px;
+    transition: background-color 0.16s ease;
+}
+.ff-score-col[role="button"]:hover {
+    background: rgba(37, 99, 235, 0.06);
+}
+.ff-score-col[role="button"]:hover .ff-swap-cue {
+    opacity: 1;
+    color: #2563EB;
+}
+html.ff-dark .ff-score-col[role="button"]:hover {
+    background: rgba(56, 189, 248, 0.08) !important;
+}
+html.ff-dark .ff-score-col[role="button"]:hover .ff-swap-cue {
+    color: #38BDF8 !important;
+}
 .ff-score-label {
     font-size: var(--ff-text-2xs, 11.5px);
     font-weight: 600;
@@ -669,12 +700,12 @@ html.ff-dark .ff-card-diff.is-negative {
     cursor: help;
 }
 .ff-grade-badge {
-    padding: 8px 18px;
+    width: 56px;
+    padding: 8px 0;
     border-radius: 10px;
     font-size: 1.05rem;
     font-weight: 700;
     border: 1px solid;
-    min-width: 42px;
     text-align: center;
     flex-shrink: 0;
 }
@@ -756,8 +787,14 @@ html.ff-dark .ff-card-diff.is-negative {
     border: 1px solid rgba(37, 99, 235, 0.2);
     padding: 6px 14px;
     border-radius: 20px;
-    cursor: help;
+    cursor: pointer;
     transition: background 0.15s;
+}
+.ff-gpa-next::after {
+    content: ' ⇄';
+    font-size: 0.82em;
+    opacity: 0.7;
+    margin-left: 4px;
 }
 .ff-gpa-next:hover {
     background: rgba(37, 99, 235, 0.14);
@@ -948,9 +985,24 @@ html.ff-enabled .m-menu__link-text {
     }
 }
 
-html.ff-enabled .m-menu__item > .m-menu__link:hover .m-menu__link-text {
+html.ff-enabled #m_aside_left .m-menu__item > .m-menu__link:hover .m-menu__link-text {
     color: #ffffff !important;
-    font-weight: 600 !important;
+}
+@media (min-width: 1025px) {
+    html.ff-enabled #m_aside_left::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 28px;
+        pointer-events: none;
+        background: linear-gradient(to bottom, transparent, rgba(26, 39, 68, 0.9));
+        z-index: 15;
+    }
+    html.ff-dark.ff-enabled #m_aside_left::after {
+        background: linear-gradient(to bottom, transparent, rgba(14, 24, 42, 0.92));
+    }
 }
 html.ff-enabled #m_aside_left .m-menu__item--active > .m-menu__link .m-menu__link-text,
 html.ff-enabled #m_aside_left .m-menu__item--open > .m-menu__link .m-menu__link-text {
@@ -1312,6 +1364,24 @@ html.ff-dark .m-topbar__username .m-link {
     height: 100%;
 }
 
+.ff-switch-label {
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: var(--ff-text-xs, 12px);
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.88);
+    letter-spacing: 0.01em;
+    user-select: none;
+    white-space: nowrap;
+}
+html.ff-dark .ff-switch-label {
+    color: #94A3B8;
+}
+@media (max-width: 639px) {
+    .ff-switch-label {
+        display: none;
+    }
+}
+
 .ff-switch {
     position: relative;
     width: 44px;
@@ -1641,6 +1711,27 @@ html.ff-dark :is(select, .form-control) {
     border-radius: 10px !important;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
+html.ff-enabled:not(.ff-dark) select:not([class*="ff-"]) {
+    padding-right: 32px !important;
+}
+html.ff-enabled .blockUI.blockMsg,
+html.ff-enabled .blockUI.blockPage {
+    background: #ffffff !important;
+    color: #1e293b !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    padding: 14px 22px !important;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
+    font-family: 'Inter', -apple-system, sans-serif !important;
+    font-weight: 600 !important;
+}
+html.ff-dark .blockUI.blockMsg,
+html.ff-dark .blockUI.blockPage {
+    background: #0D182B !important;
+    color: #F4EDE0 !important;
+    border: 1px solid #1E2F4D !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+}
 
 /* Unified Login / Portal Input-Group Addon & Control Rounding */
 html.ff-enabled .input-group,
@@ -1909,7 +2000,25 @@ html.ff-dark .m-scroll-top:hover i {
 }
 
 /* ── Extension On/Off Switch in Dark Mode ────────────────────────────────── */
-html.ff-dark .ff-switch {
+html.ff-dark .ff-switch-label {
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: var(--ff-text-xs, 12px);
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.88);
+    letter-spacing: 0.01em;
+    user-select: none;
+    white-space: nowrap;
+}
+html.ff-dark .ff-switch-label {
+    color: #94A3B8;
+}
+@media (max-width: 639px) {
+    .ff-switch-label {
+        display: none;
+    }
+}
+
+.ff-switch {
     background: #162544 !important;
     border: 1px solid #1E2F4D !important;
 }
@@ -2251,6 +2360,28 @@ html.ff-dark table td button:hover {
     border-color: #38BDF8 !important;
     color: #38BDF8 !important;
 }
+html.ff-enabled:not(.ff-dark) table td .btn:not(.btn-link):not([class*="ff-"]) {
+    background: #f1f5f9 !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #334155 !important;
+    box-shadow: none !important;
+}
+html.ff-enabled:not(.ff-dark) table td .btn:not(.btn-link):not([class*="ff-"]):hover {
+    background: #e2e8f0 !important;
+    border-color: #2563EB !important;
+    color: #1D4ED8 !important;
+}
+html.ff-dark table td .btn:not(.btn-link):not([class*="ff-"]) {
+    background: #162544 !important;
+    border: 1px solid #1E2F4D !important;
+    color: #CBD5E1 !important;
+    box-shadow: none !important;
+}
+html.ff-dark table td .btn:not(.btn-link):not([class*="ff-"]):hover {
+    background: #1E2F4D !important;
+    border-color: #38BDF8 !important;
+    color: #38BDF8 !important;
+}
 
 html.ff-dark .m-subheader,
 html.ff-dark .m-subheader__title { 
@@ -2279,7 +2410,7 @@ html.ff-dark .ff-header h2 { color: #F4EDE0 !important; }
 /* Course Tabs */
 html.ff-dark .ff-tab {
     background: #0D182B !important;
-    border: 1px solid #1E2F4D !important;
+    border: 1.5px solid #1E2F4D !important;
     color: #94A3B8 !important;
     box-shadow: none !important;
 }
@@ -3047,7 +3178,7 @@ html.ff-dark .m-dropdown__body .btn * {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 26px 0;
+    padding: 16px 0;
     border-bottom: 1px solid #f1f5f9;
 }
 .ff-transcript-row:last-child {
@@ -3568,6 +3699,25 @@ html.ff-dark .ff-gt-header {
 .ff-gpa-reset:hover span {
     transform: rotate(-90deg);
 }
+.ff-gpa-reset.is-confirming {
+    width: auto;
+    min-width: 58px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(220, 38, 38, 0.45);
+    color: #b91c1c;
+}
+html.ff-dark .ff-gpa-reset.is-confirming {
+    background: rgba(248, 113, 113, 0.16) !important;
+    border-color: rgba(248, 113, 113, 0.5) !important;
+    color: #F87171 !important;
+}
+.ff-gpa-reset.is-confirming:hover span {
+    transform: none;
+}
 .ff-cgpa-toggle {
     position: absolute;
     top: 10px;
@@ -3780,7 +3930,7 @@ html.ff-dark .ff-gt-header {
     display: flex;
     align-items: center;
     user-select: none;
-    opacity: 0.4;
+    opacity: 0.65;
     transition: opacity 0.2s;
 }
 .ff-unlock-btn:focus:not(:focus-visible) {
@@ -3988,12 +4138,14 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
 /* ── Semester Option Items ─────────────────────────────── */
 .ff-semester-option {
     display: block;
-    width: 100%;
+    width: calc(100% - 12px);
+    margin: 2px 6px;
+    border-radius: 7px;
     text-align: left;
     background: transparent;
     border: none;
     font-family: inherit;
-    padding: 10px 16px;
+    padding: 9px 12px;
     font-size: 0.85rem;
     font-weight: 500;
     color: var(--text-color, #475569);
@@ -4289,6 +4441,63 @@ html.ff-dark .ff-btn-outline:hover {
     background: #162544 !important;
     border-color: #38BDF8 !important;
     color: #F4EDE0 !important;
+}
+.ff-btn.is-loading,
+.ff-btn:disabled {
+    opacity: 0.72;
+    cursor: wait;
+}
+.ff-spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    display: inline-block;
+    animation: ff-spin 0.65s linear infinite;
+}
+@keyframes ff-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ── Non-blocking ReFlex Toast ──────────────────────────── */
+.ff-toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    z-index: 100010;
+    max-width: min(380px, calc(100vw - 32px));
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: #0f172a;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: var(--ff-text-sm, 13px);
+    font-weight: 500;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.25);
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.ff-toast.open {
+    opacity: 1;
+    transform: translateY(0);
+}
+.ff-toast-error {
+    background: #fef2f2;
+    color: #991b1b;
+    border-color: #fecaca;
+}
+html.ff-dark .ff-toast {
+    background: #0D182B !important;
+    color: #F4EDE0 !important;
+    border-color: #1E2F4D !important;
+}
+html.ff-dark .ff-toast-error {
+    background: #1c1017 !important;
+    color: #FCA5A5 !important;
+    border-color: rgba(248, 113, 113, 0.4) !important;
 }
 
 /* ── Print Media Query ───────────────────────────────────── */
