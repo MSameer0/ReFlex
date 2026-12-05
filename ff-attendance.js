@@ -302,7 +302,8 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     counter.textContent = `Absent Hours: ${absents} / ${maxAbsents}h`;
 
     // Warning or 100% attendance message
-    const warn = document.createElement('span');
+    const warn = document.createElement('button');
+    warn.type = 'button';
     if (danger || isPerfect) {
         warn.className = 'ff-att-warn';
         warn.style.color = activeColor;

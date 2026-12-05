@@ -131,6 +131,10 @@ html.ff-enabled {
     align-items: flex-start;
     gap: 2px;
     min-width: 90px;
+    text-align: left;
+    font-family: inherit;
+    appearance: none;
+    -webkit-appearance: none;
 }
 .ff-tab:hover { background:#f8fafc; color:#0f172a; }
 .ff-tab.active {
@@ -789,6 +793,15 @@ html.ff-veil-native .m-content > *:not(#ff-root) {
     opacity: 0 !important;
     pointer-events: none !important;
     /* Removed visibility: hidden so Angular's lazy loaders still register the element as in-DOM for programmatic clicks */
+}
+
+/* Accessible hit target on brand logo */
+html.ff-enabled .m-brand__logo-wrapper {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
 }
 
 /* The main sidebar container */
@@ -2666,6 +2679,12 @@ html.ff-dark .m-portlet__head-text * {
     font-variant-numeric: tabular-nums;
 }
 .ff-att-warn {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-align: left;
     font-weight: 700;
     font-style: italic;
     cursor: pointer;
@@ -3436,6 +3455,19 @@ html.ff-dark .ff-gt-header {
 }
 
 /* ── GPA Planner Sidebar ────────────────────────────────── */
+.ff-gpa-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 17, 32, 0.45);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    z-index: 9989;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+.ff-gpa-backdrop.open {
+    opacity: 1;
+}
 .ff-gpa-sidebar {
     position: fixed;
     top: 0;
@@ -3468,6 +3500,10 @@ html.ff-dark .ff-gt-header {
 .ff-gpa-close {
     width: 32px;
     height: 32px;
+    padding: 0;
+    background: none;
+    border: none;
+    font-family: inherit;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3504,6 +3540,10 @@ html.ff-dark .ff-gt-header {
     left: 8px;
     width: 26px;
     height: 26px;
+    padding: 0;
+    background: none;
+    border: none;
+    font-family: inherit;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3947,6 +3987,12 @@ html.ff-dark .ff-gpa-select.ff-gpa-select-f {
 
 /* ── Semester Option Items ─────────────────────────────── */
 .ff-semester-option {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    font-family: inherit;
     padding: 10px 16px;
     font-size: 0.85rem;
     font-weight: 500;
@@ -5523,6 +5569,13 @@ html.ff-enabled:not(.ff-dark) {
     .ff-mark-read-btn,
     #ff-mark-all-read,
     .ff-updates-trigger-btn,
+    .ff-updates-drawer-row,
+    .ff-semester-option,
+    .ff-my-score-col,
+    .ff-avg-score-col,
+    .ff-gpa-next,
+    .ff-att-warn,
+    .m-brand__logo-wrapper,
     .ff-gpa-close,
     .ff-gpa-reset,
     .m-scroll-top,
@@ -5555,6 +5608,13 @@ html.ff-dark :where(
     .ff-mark-read-btn,
     #ff-mark-all-read,
     .ff-updates-trigger-btn,
+    .ff-updates-drawer-row,
+    .ff-semester-option,
+    .ff-my-score-col,
+    .ff-avg-score-col,
+    .ff-gpa-next,
+    .ff-att-warn,
+    .m-brand__logo-wrapper,
     .ff-gpa-close,
     .ff-gpa-reset,
     .m-scroll-top,
