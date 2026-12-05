@@ -2767,6 +2767,10 @@ html.ff-dark table td:not([class*="total"]):not([class*="Total"]) :is(span, div,
 html.ff-dark table tr.ff-att-row-absent {
     background-color: rgba(239, 68, 68, 0.08) !important;
 }
+/* Beat the generic "td children are muted" rule above (higher specificity). */
+html.ff-dark table tr.ff-att-row-absent td.ff-att-cell-absent :is(span, div, p, small, label, font, strong, b, i, em, u) {
+    color: #F87171 !important;
+}
 html.ff-dark table :is(.m--font-danger, .text-danger, .ff-att-cell-absent, .ff-att-cell-absent *, td[style*="red"], td[style*="#f4516c"], td[style*="rgb(255, 0, 0)"]) {
     color: #F87171 !important;
     font-weight: 700 !important;
@@ -2866,14 +2870,14 @@ html.ff-dark .ff-att-bar {
     border: 1px solid #1E2F4D !important;
     box-shadow: none !important;
 }
-html.ff-dark .ff-att-bar button,
+html.ff-dark .ff-att-bar button:not(.ff-att-warn),
 html.ff-dark .ff-att-filter-btn {
     background: #38BDF8 !important;
     color: #0B1324 !important;
     font-weight: 700 !important;
     border: 1px solid transparent !important;
 }
-html.ff-dark .ff-att-bar button:hover,
+html.ff-dark .ff-att-bar button:not(.ff-att-warn):hover,
 html.ff-dark .ff-att-filter-btn:hover {
     background: #7DD3FC !important;
 }
