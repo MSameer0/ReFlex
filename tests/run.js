@@ -771,7 +771,7 @@ function loadAttendanceHelpers() {
     if (start === -1 || end === -1 || end <= start) {
         throw new Error('Could not locate attendance helper block in ff-attendance.js');
     }
-    const sandbox = { Math, console };
+    const sandbox = { Math, Number, console };
     vm.createContext(sandbox);
     vm.runInContext(attJs.slice(start, end), sandbox);
     return sandbox;
@@ -807,6 +807,62 @@ suite('Attendance', '2. Unstarted course & shortage warning tiers behave correct
     const tDrop = att.getAttendanceTier(10, 6, 9, true, false);
     assert.strictEqual(tDrop.tierKey, 'drop');
     assert.strictEqual(tDrop.danger, true);
+});
+
+suite('Attendance', '3. Dynamic allowed absent hours scale in 0.5h steps above 15h/cr baseline (>=80% rule)', () => {
+    // Mid-semester & standard baseline preserved
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 0), 9);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 30), 9);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 45), 9);
+    assert.strictEqual(att.computeAllowedAbsentHours(2, 20), 6);
+    assert.strictEqual(att.computeAllowedAbsentHours(1, 10), 3);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, NaN), 9);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, -5), 9);
+
+    // Strict 80% guard: 46.5h -> 9.3h max, so 9.5h would be 79.57% (< 80%) -> stays 9h
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 46.5), 9);
+
+    // Exact n * 0.5h increments (uncapped)
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 47.5), 9.5);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 48), 9.5);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 50), 10);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 52.5), 10.5);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 55.5), 11);
+    assert.strictEqual(att.computeAllowedAbsentHours(3, 57.5), 11.5);
+
+    // 1cr & 2cr courses exceeding baseline
+    assert.strictEqual(att.computeAllowedAbsentHours(1, 17.5), 3.5);
+    assert.strictEqual(att.computeAllowedAbsentHours(1, 45), 9);
+    assert.strictEqual(att.computeAllowedAbsentHours(2, 32.5), 6.5);
+
+    // Reported screenshot cases (CS3012 @ 80.00% = 52.5h conducted, CS3002 @ 81.00% = 55.5h conducted)
+    const max3012 = att.computeAllowedAbsentHours(3, 52.5);
+    const warn3012 = Math.max(6, Math.round((max3012 - 3) * 100) / 100);
+    const tier3012 = att.getAttendanceTier(10.5, warn3012, max3012, true, false);
+    assert.strictEqual(tier3012.tierKey, 0);
+    assert.strictEqual(tier3012.remaining, 0);
+    assert.strictEqual(tier3012.danger, true);
+
+    const max3002 = att.computeAllowedAbsentHours(3, 55.5);
+    const warn3002 = Math.max(6, Math.round((max3002 - 3) * 100) / 100);
+    const tier3002 = att.getAttendanceTier(10.5, warn3002, max3002, true, false);
+    assert.strictEqual(tier3002.tierKey, 1);
+    assert.strictEqual(tier3002.remaining, 0.5);
+    assert.strictEqual(tier3002.danger, true);
+
+    // Scaled warnAt avoids premature warning when plenty of offs remain
+    const tierSafe = att.getAttendanceTier(7, warn3002, max3002, true, false);
+    assert.strictEqual(tierSafe.danger, false);
+
+    // getWarningMessage invalidates cached message when maxAbsents changes
+    const tbl = {};
+    att.getWarningMessage(tbl, 9, 6, 9, false, false);
+    assert.strictEqual(tbl._ffCachedMaxAbsents, 9);
+    assert.strictEqual(tbl._ffCachedWarnKey, 0);
+    const msgAfterExtraClass = att.getWarningMessage(tbl, 9, 6.5, 9.5, false, false);
+    assert.strictEqual(tbl._ffCachedMaxAbsents, 9.5);
+    assert.strictEqual(tbl._ffCachedWarnKey, 1);
+    assert.ok(msgAfterExtraClass.length > 0);
 });
 
 // ── 5. v3.0 Hardening Regression Tests ───────────────────────────────────

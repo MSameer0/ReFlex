@@ -225,6 +225,19 @@ const TIER_COLORS = {
 };
 
 /**
+ * Computes allowed absent hours for a course.
+ * Defaults to the 15h/credit baseline (1cr→3h, 2cr→6h, 3cr→9h), and expands in
+ * 0.5h increments (uncapped) when conducted class hours allow extra offs at >= 80% attendance.
+ */
+function computeAllowedAbsentHours(creditHours, totalMarkedHours) {
+    const safeCr = Math.max(1, Number.isFinite(creditHours) ? creditHours : 1);
+    const baseMax = safeCr * 3;
+    const conducted = Number.isFinite(totalMarkedHours) && totalMarkedHours > 0 ? totalMarkedHours : 0;
+    const dynamicMax = Math.floor((conducted * 0.20 + 1e-9) * 2) / 2;
+    return Math.max(baseMax, dynamicMax);
+}
+
+/**
  * Computes warning tier, remaining offs, and theme-appropriate color for a subject.
  */
 function getAttendanceTier(absents, warnAt, maxAbsents, isDark, isPerfect = false) {
@@ -250,8 +263,8 @@ function getAttendanceTier(absents, warnAt, maxAbsents, isDark, isPerfect = fals
 function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false, isPerfect = false) {
     const { remaining, tierKey } = getAttendanceTier(absents, warnAt, maxAbsents, false, isPerfect);
 
-    // Return cached message if not forced, same tier, AND absents haven't changed
-    if (!forceNew && table._ffCachedWarnKey === tierKey && table._ffCachedAbsents === absents && table._ffCachedWarnMsg) {
+    // Return cached message if not forced, same tier, same absents, AND same maxAbsents
+    if (!forceNew && table._ffCachedWarnKey === tierKey && table._ffCachedAbsents === absents && table._ffCachedMaxAbsents === maxAbsents && table._ffCachedWarnMsg) {
         return table._ffCachedWarnMsg;
     }
 
@@ -272,6 +285,7 @@ function getWarningMessage(table, absents, warnAt, maxAbsents, forceNew = false,
 
     table._ffCachedWarnKey = tierKey;
     table._ffCachedAbsents = absents;
+    table._ffCachedMaxAbsents = maxAbsents;
     table._ffCachedRawTemplate = rawTemplate;
     table._ffCachedWarnMsg = finalMsg;
     return finalMsg;
@@ -282,31 +296,37 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     // ─ detect credit hours from nearby heading ─
     const creditHours = Math.max(1, detectCreditHours(table));
     table._ffCreditHours = creditHours;
-    const maxAbsents  = creditHours * 3;   // 1cr→3h, 2cr→6h, 3cr→9h
-    const warnAt      = creditHours * 2;   // 1cr→2h, 2cr→4h, 3cr→6h
 
-    // ─ count absent HOURS (each absent lecture × its duration) ─
+    // ─ count absent & conducted HOURS (each lecture × its duration) ─
     const dataRows = getDataRows(table);
     table._ffAttSig = `${dataRows.length}|${dataRows.map(r => r.textContent.trim().length).join(',')}`;
     let absentHours = 0;
+    let totalMarkedHours = 0;
     let hasMarkedClasses = false;
     dataRows.forEach(row => {
         const tds = row.querySelectorAll('td');
         const presCell = tds[presenceIdx];
         const presText = presCell ? presCell.textContent.trim().toUpperCase() : '';
-        if (presText && presText !== '-') {
+        const isMarkedRow = Boolean(presText && presText !== '-');
+        const parsedDur = durationIdx >= 0 ? parseFloat(tds[durationIdx]?.textContent) : NaN;
+        const dur = Number.isFinite(parsedDur) && parsedDur >= 0 ? parsedDur : 1;
+        if (isMarkedRow) {
             hasMarkedClasses = true;
+            totalMarkedHours += dur;
         }
         const isAbsentRow = presText === 'A';
         row.classList.toggle('ff-att-row-absent', isAbsentRow);
         if (presCell) presCell.classList.toggle('ff-att-cell-absent', isAbsentRow);
         if (isAbsentRow) {
-            const parsedDur = durationIdx >= 0 ? parseFloat(tds[durationIdx]?.textContent) : NaN;
-            const dur = Number.isFinite(parsedDur) && parsedDur >= 0 ? parsedDur : 1;
             absentHours += dur;
         }
     });
     absentHours = Math.round(absentHours * 100) / 100;
+    totalMarkedHours = Math.round(totalMarkedHours * 100) / 100;
+
+    const baseMaxAbsents = creditHours * 3;   // 1cr→3h, 2cr→6h, 3cr→9h
+    const maxAbsents = computeAllowedAbsentHours(creditHours, totalMarkedHours);
+    const warnAt = Math.max(creditHours * 2, Math.round((maxAbsents - creditHours) * 100) / 100);
 
     const absents = absentHours; // alias for readability below
     const isPerfect = absents === 0 && hasMarkedClasses;
@@ -325,6 +345,10 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
     counter.className = 'ff-att-counter';
     counter.style.color = activeColor;
     counter.textContent = `Absent Hours: ${absents} / ${maxAbsents}h`;
+    if (maxAbsents > baseMaxAbsents) {
+        const bonus = Math.round((maxAbsents - baseMaxAbsents) * 10) / 10;
+        counter.title = `Adjusted from ${baseMaxAbsents}h (+${bonus}h) based on ${totalMarkedHours}h conducted classes (≥80% rule)`;
+    }
 
     // Warning or 100% attendance message
     const warn = document.createElement('button');
