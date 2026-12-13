@@ -891,6 +891,101 @@ suite('CGPA', '10. GPA Planner achievability uses FAST .5 rounding parity', () =
     assert.strictEqual(cgpa.pctToGrade(85.4).label, 'A-');
 });
 
+suite('CGPA', '11. normalizeSemesterKey normalizes semester name formats', () => {
+    assert.strictEqual(cgpa.normalizeSemesterKey('Fall 2025'), 'fall 2025');
+    assert.strictEqual(cgpa.normalizeSemesterKey('Spring-2026'), 'spring 2026');
+    assert.strictEqual(cgpa.normalizeSemesterKey('2026  Spring'), 'spring 2026');
+    assert.strictEqual(cgpa.normalizeSemesterKey('Summer 2025 - Regular'), 'summer 2025');
+    assert.strictEqual(cgpa.normalizeSemesterKey(''), '');
+});
+
+suite('CGPA', '12. Transcript-only ungraded credit courses included; non-credit & withdrawn excluded', () => {
+    const semesters = [
+        {
+            name: 'Fall 2025',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'A', points: '4.00', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'CL1009', name: 'Prior Semester Ungraded', grade: '-', points: '', crhrs: '1', type: 'Core', remarks: '' }
+            ]
+        },
+        {
+            name: 'Spring 2026',
+            courses: [
+                { code: 'CS2001', name: 'Data Structures', grade: '-', points: '', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'CL2001', name: 'Data Structures Lab', grade: '-', points: '', crhrs: '1', type: 'Core', remarks: '' },
+                { code: 'SE3001', name: 'Research Seminar', grade: 'I', points: '', crhrs: '1', type: 'Elective', remarks: '' },
+                { code: 'CS4091', name: 'Final Year Project I', grade: '', points: '', crhrs: '3', type: 'Core', remarks: '' },
+                // Non-credit variants that MUST be excluded
+                { code: 'SS1012', name: 'Community Service', grade: 'S', points: '', crhrs: '2', type: 'Non-Credit', remarks: '' },
+                { code: 'SS1013', name: 'Ethics Seminar', grade: 'NC', points: '', crhrs: '1', type: 'Core', remarks: 'NC' },
+                { code: 'SS1014', name: 'Orientation', grade: '-', points: '', crhrs: '0', type: 'Core', remarks: '' },
+                { code: 'SS1015', name: 'Audit Workshop', grade: '-', points: '', crhrs: '1', type: 'Audit', remarks: '' },
+                { code: 'SS1016', name: 'Sports (NC)', grade: '-', points: '', crhrs: '1', type: 'Core', remarks: '' },
+                { code: 'SS1017', name: 'Cached Non-Credit', grade: '-', points: '', crhrs: '1', type: 'Core', remarks: '' },
+                // Withdrawn course that MUST be excluded
+                { code: 'MT2005', name: 'Differential Equations', grade: 'W', points: '', crhrs: '3', type: 'Core', remarks: '' }
+            ]
+        }
+    ];
+
+    const map = cgpa.buildTranscriptSemestersMap(semesters);
+    const marksData = [{ courseName: 'CS2001 - Data Structures', categories: [] }];
+    const ncCache = { SS1017: true };
+    const extra = cgpa.getTranscriptOnlyPlannerCourses(marksData, map, 'Spring 2026', ncCache);
+
+    assert.deepStrictEqual(extra.map(c => c.code), ['CL2001', 'SE3001', 'CS4091']);
+    assert.strictEqual(extra[0].cr, 1);
+    assert.strictEqual(extra[0].grade, 'I');
+    assert.strictEqual(extra[0].ungraded, true);
+    assert.strictEqual(extra[1].ungraded, true);
+    assert.strictEqual(extra[2].ungraded, true);
+    // Must not leak courses from Fall 2025
+    assert.ok(!extra.some(c => c.code === 'CL1009'));
+    // Must not duplicate CS2001 from marksData
+    assert.ok(!extra.some(c => c.code === 'CS2001'));
+});
+
+suite('CGPA', '13. Grade I (Ungraded) excluded from SGPA/CGPA until user picks a grade, including repeats', () => {
+    const baseline = cgpa.buildCgpaBaselineFromCourseList([
+        { code: 'CS1001', grade: 'A', points: '4.00', crhrs: '3' },
+        { code: 'CS1005', grade: 'D', points: '1.00', crhrs: '3' }
+    ]); // prior: 15 pts / 6 cr = 2.50
+
+    // With CS2001 (B=3.00, 3cr) + CL2001 (I=null, 1cr) + repeat CS1005 (I=null, 3cr)
+    const projInitial = cgpa.computeCgpaProjection([
+        { code: 'CS2001', cr: 3, selectedGpa: 3.00 },
+        { code: 'CL2001', cr: 1, selectedGpa: null },
+        { code: 'CS1005', cr: 3, selectedGpa: null }
+    ], baseline);
+    approxEqual(projInitial.semGpa, 3.00, 1e-9, 'semGpa ignores I courses');
+    assert.strictEqual(projInitial.semCr, 3);
+    assert.strictEqual(projInitial.ungradedCr, 4);
+    // CS1005 was I so prior D (1.00*3) stays in baseline: (15 + 9) / 9 = 2.6667
+    approxEqual(projInitial.projectedCgpa, 24 / 9, 1e-6);
+
+    // User changes CL2001 from I -> A (4.00) and CS1005 from I -> B+ (3.33)
+    const projUpdated = cgpa.computeCgpaProjection([
+        { code: 'CS2001', cr: 3, selectedGpa: 3.00 },
+        { code: 'CL2001', cr: 1, selectedGpa: 4.00 },
+        { code: 'CS1005', cr: 3, selectedGpa: 3.33 }
+    ], baseline);
+    assert.strictEqual(projUpdated.semCr, 7);
+    assert.strictEqual(projUpdated.ungradedCr, 0);
+    approxEqual(projUpdated.semGpa, (9 + 4 + 9.99) / 7, 1e-6);
+    // Prior CS1005 (D) replaced: base (CS1001 12 pts / 3 cr) + sem (22.99 / 7 cr) = 34.99 / 10
+    approxEqual(projUpdated.projectedCgpa, 34.99 / 10, 1e-6);
+
+    // Semester with ONLY I courses produces no NaN
+    const projAllI = cgpa.computeCgpaProjection([
+        { code: 'CL2001', cr: 1, selectedGpa: null }
+    ], baseline);
+    assert.strictEqual(projAllI.semCr, 0);
+    assert.strictEqual(projAllI.ungradedCr, 1);
+    assert.strictEqual(projAllI.semGpa, 0);
+    approxEqual(projAllI.projectedCgpa, 2.50, 1e-9);
+    assert.strictEqual(projAllI.delta, 0);
+});
+
 suite('Routing', 'Strict Marks/Transcript/Attendance routing excludes MarksPLOReport', () => {
     const obsJs = readRootFile('src/content/ff-observer.js');
     const start = obsJs.indexOf('function extractRoute(url)');
