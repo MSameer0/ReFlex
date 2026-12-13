@@ -370,9 +370,11 @@ function setUiEnabled(enabled) {
         document.documentElement.classList.remove('ff-veil-native', 'ff-enabled');
         tearDown();
         window.ffSyncSidebarState && window.ffSyncSidebarState();
+        window.ffSyncFirefoxMobileHeader && window.ffSyncFirefoxMobileHeader();
         return;
     }
     document.documentElement.classList.add('ff-enabled');
+    window.ffSyncFirefoxMobileHeader && window.ffSyncFirefoxMobileHeader();
     lastUrl = null;
     lastRunKey = null;
     handleNavChange();
@@ -431,13 +433,37 @@ function buildSnapshotKey(courseName, catName, itemLabel) {
 function diffAndSave(marksData, semesterId, callback) {
     const semName = document.querySelector('select#SemId option:checked')?.textContent?.trim() || semesterId;
     const studentId = window.ffGetCurrentStudentId ? window.ffGetCurrentStudentId() : null;
-    chrome.runtime.sendMessage({ action: 'processDiff', marksData, semesterId, semesterName: semName, studentId }, (response) => {
-        if (callback && response && response.changedKeys) {
-            callback(new Set(response.changedKeys), response.allUpdates || []);
-        } else if (callback) {
-            callback(new Set(), []);
+    let settled = false;
+    let fallbackTimer = null;
+    const finish = (changedSet, updatesArr) => {
+        if (settled) return;
+        settled = true;
+        if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
         }
-    });
+        if (callback) callback(changedSet, updatesArr);
+    };
+
+    fallbackTimer = setTimeout(() => {
+        finish(new Set(), []);
+    }, 2500);
+
+    try {
+        chrome.runtime.sendMessage({ action: 'processDiff', marksData, semesterId, semesterName: semName, studentId }, (response) => {
+            if (chrome.runtime.lastError) {
+                finish(new Set(), []);
+                return;
+            }
+            if (response && response.changedKeys) {
+                finish(new Set(response.changedKeys), response.allUpdates || []);
+            } else {
+                finish(new Set(), []);
+            }
+        });
+    } catch (e) {
+        finish(new Set(), []);
+    }
 }
 
 

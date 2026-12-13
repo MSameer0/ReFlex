@@ -80,10 +80,17 @@
         });
     }
 
-    // Safe re-render when theme changes
+    // Safe re-render when theme changes (try/catch handles Firefox Xray Vision on e.detail)
     window.addEventListener('ff-theme-changed', (e) => {
-        if (!e || !e.detail) return;
-        applyThemeToWidgets(Boolean(e.detail.isDark));
+        let isDark;
+        try {
+            isDark = (e && e.detail && typeof e.detail.isDark === 'boolean')
+                ? e.detail.isDark
+                : document.documentElement.classList.contains('ff-dark');
+        } catch (_) {
+            isDark = document.documentElement.classList.contains('ff-dark');
+        }
+        applyThemeToWidgets(Boolean(isDark));
     });
 
     // Apply immediately on load if theme is already dark without broadcasting global event

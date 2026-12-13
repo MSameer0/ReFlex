@@ -3734,6 +3734,75 @@ html.ff-dark .ff-login-theme-switch {
     border-color: #1E2F4D !important;
 }
 
+/* Native browser autofill polish — kept as separate rules so unknown vendor pseudo-classes don't invalidate sibling selectors */
+html.ff-dark .m-login input:-webkit-autofill,
+html.ff-dark .m-login input:-webkit-autofill:hover,
+html.ff-dark .m-login input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #F4EDE0 !important;
+    color: #F4EDE0 !important;
+    caret-color: #F4EDE0 !important;
+    background-color: #162544 !important;
+    background-image: none !important;
+    box-shadow: 0 0 0 1000px #162544 inset !important;
+    -webkit-box-shadow: 0 0 0 1000px #162544 inset !important;
+    filter: none !important;
+    transition: background-color 5000s ease-in-out 0s;
+}
+html.ff-dark .m-login input:autofill,
+html.ff-dark .m-login input:autofill:hover,
+html.ff-dark .m-login input:autofill:focus {
+    color: #F4EDE0 !important;
+    caret-color: #F4EDE0 !important;
+    background-color: #162544 !important;
+    background-image: none !important;
+    box-shadow: 0 0 0 1000px #162544 inset !important;
+    filter: none !important;
+}
+html.ff-dark .m-login input:-moz-autofill,
+html.ff-dark .m-login input:-moz-autofill:hover,
+html.ff-dark .m-login input:-moz-autofill:focus {
+    color: #F4EDE0 !important;
+    caret-color: #F4EDE0 !important;
+    background-color: #162544 !important;
+    background-image: none !important;
+    box-shadow: 0 0 0 1000px #162544 inset !important;
+    filter: none !important;
+}
+
+html.ff-enabled:not(.ff-dark) .m-login input:-webkit-autofill,
+html.ff-enabled:not(.ff-dark) .m-login input:-webkit-autofill:hover,
+html.ff-enabled:not(.ff-dark) .m-login input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #1e293b !important;
+    color: #1e293b !important;
+    caret-color: #1e293b !important;
+    background-color: #f8fafc !important;
+    background-image: none !important;
+    box-shadow: 0 0 0 1000px #f8fafc inset !important;
+    -webkit-box-shadow: 0 0 0 1000px #f8fafc inset !important;
+    filter: none !important;
+    transition: background-color 5000s ease-in-out 0s;
+}
+html.ff-enabled:not(.ff-dark) .m-login input:autofill,
+html.ff-enabled:not(.ff-dark) .m-login input:autofill:hover,
+html.ff-enabled:not(.ff-dark) .m-login input:autofill:focus {
+    color: #1e293b !important;
+    caret-color: #1e293b !important;
+    background-color: #f8fafc !important;
+    background-image: none !important;
+    box-shadow: 0 0 0 1000px #f8fafc inset !important;
+    filter: none !important;
+}
+html.ff-enabled:not(.ff-dark) .m-login input:-moz-autofill,
+html.ff-enabled:not(.ff-dark) .m-login input:-moz-autofill:hover,
+html.ff-enabled:not(.ff-dark) .m-login input:-moz-autofill:focus {
+    color: #1e293b !important;
+    caret-color: #1e293b !important;
+    background-color: #f8fafc !important;
+    background-image: none !important;
+    box-shadow: 0 0 0 1000px #f8fafc inset !important;
+    filter: none !important;
+}
+
 /* ── Grand Final Marks Card ──────────────────────────────── */
 .ff-grand-total-card {
     grid-column: 1 / -1;
@@ -6315,5 +6384,411 @@ html.ff-dark :where(
     .ff-updates-drawer,
     .ff-toast {
         transition: opacity 150ms ease !important;
+    }
+}
+
+/* ── Firefox Mobile Layout & Header Fixes (zero Chrome/Desktop impact) ────── */
+@media (max-width: 1024px) {
+    html.ff-firefox:is(.ff-enabled, .ff-dark).ff-fx-mobile-mounted #m_aside_header_topbar_mobile_toggle,
+    html.ff-firefox:is(.ff-enabled, .ff-dark).ff-fx-mobile-mounted #m_header .m-header-head {
+        display: none !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        height: 56px !important;
+        min-height: 56px !important;
+        z-index: 100 !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header > .m-container,
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header > .m-container > .m-stack,
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .m-brand,
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .m-brand > .m-stack {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        width: 100% !important;
+        height: 56px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-sizing: border-box !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .m-brand {
+        padding: 0 10px 0 12px !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .m-brand__logo {
+        display: flex !important;
+        align-items: center !important;
+        width: auto !important;
+        padding: 0 !important;
+        flex: 0 0 auto !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .m-brand__tools,
+    html.ff-firefox:is(.ff-enabled, .ff-dark).ff-fx-mobile-mounted #m_header *:has(> #m_aside_left_offcanvas_toggle) {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: flex-end !important;
+        gap: 8px !important;
+        width: auto !important;
+        height: 56px !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        flex: 0 0 auto !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header #m_aside_left_offcanvas_toggle {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+        position: relative !important;
+        top: 0 !important;
+        margin: 0 !important;
+    }
+
+    html.ff-firefox.ff-enabled:not(.ff-dark) :is(#m_header, .m-header) :is(#m_aside_left_offcanvas_toggle, #m_aside_header_menu_mobile_toggle, .m-brand__toggler) {
+        color: #1e293b !important;
+    }
+
+    html.ff-firefox.ff-enabled:not(.ff-dark) :is(#m_header, .m-header) :is(#m_aside_left_offcanvas_toggle, #m_aside_header_menu_mobile_toggle, .m-brand__toggler) span,
+    html.ff-firefox.ff-enabled:not(.ff-dark) :is(#m_header, .m-header) :is(#m_aside_left_offcanvas_toggle, #m_aside_header_menu_mobile_toggle, .m-brand__toggler) span::before,
+    html.ff-firefox.ff-enabled:not(.ff-dark) :is(#m_header, .m-header) :is(#m_aside_left_offcanvas_toggle, #m_aside_header_menu_mobile_toggle, .m-brand__toggler) span::after {
+        background: #1e293b !important;
+        background-color: #1e293b !important;
+    }
+
+    html.ff-firefox.ff-enabled:not(.ff-dark) :is(#m_header, .m-header) :is(#m_aside_left_offcanvas_toggle, #m_aside_header_menu_mobile_toggle, .m-brand__toggler) :is(i, svg, path) {
+        color: #1e293b !important;
+        fill: #1e293b !important;
+        stroke: #1e293b !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav {
+        display: inline-flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 6px !important;
+        list-style: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        height: 56px !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav > .m-nav__item,
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav > li {
+        display: inline-flex !important;
+        align-items: center !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav #ff-topbar-controls {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav .m-topbar__user-profile {
+        position: relative !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav .m-topbar__user-profile > .m-nav__link {
+        padding: 2px !important;
+        margin: 0 !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav .m-topbar__userpic img {
+        width: 30px !important;
+        height: 30px !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav .m-topbar__user-profile .m-dropdown__wrapper {
+        position: fixed !important;
+        inset: 62px 12px auto auto !important;
+        margin: 0 !important;
+        transform: none !important;
+        translate: none !important;
+        width: min(280px, calc(100vw - 24px)) !important;
+        min-width: 0 !important;
+        max-width: calc(100vw - 24px) !important;
+        z-index: 250 !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav .m-topbar__user-profile .m-dropdown__inner,
+    html.ff-firefox:is(.ff-enabled, .ff-dark) #m_header .ff-fx-mobile-nav .m-topbar__user-profile .m-dropdown__content {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        transform: none !important;
+    }
+
+    html.ff-firefox:is(.ff-enabled, .ff-dark) .m-body {
+        padding-top: 62px !important;
+    }
+}
+
+@media (max-width: 768px) {
+    html.ff-firefox.ff-enabled #ff-root .ff-header h2 {
+        font-size: 1.35rem !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-header-action-btn,
+    html.ff-firefox.ff-enabled #ff-root .ff-semester-selector {
+        font-size: 12px !important;
+        padding: 6px 10px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-course-tabs {
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        scrollbar-width: none !important;
+        gap: 8px !important;
+        padding: 2px 0 8px !important;
+        margin-bottom: 16px !important;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-course-tabs .ff-tab {
+        flex: 0 0 auto !important;
+        min-width: 118px !important;
+        max-width: 152px !important;
+        padding: 8px 10px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-course-tabs .ff-tab-code {
+        font-size: 12px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-course-tabs .ff-tab-name {
+        font-size: 11px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-progress-card {
+        padding: 16px 14px !important;
+        margin-bottom: 16px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-progress-card h3,
+    html.ff-firefox.ff-enabled #ff-root .ff-course-title {
+        font-size: 1.05rem !important;
+        line-height: 1.25 !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-oa-label {
+        font-size: 10.5px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-big-score-row {
+        gap: 8px !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        margin-bottom: 24px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-bar-wrapper {
+        padding-top: 34px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-big-score {
+        font-size: 1.65rem !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-gpa-badge {
+        font-size: 0.82rem !important;
+        padding: 4px 10px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-right-avg-text {
+        font-size: 0.78rem !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-stats-row {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 4px !important;
+        margin-top: 38px !important;
+        font-size: 11.5px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-gpa-row {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-gpa-label {
+        font-size: 11px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root :is(.ff-gpa-next, .ff-gpa-top, .ff-gpa-impossible) {
+        width: 100% !important;
+        text-align: center !important;
+        border-radius: 12px !important;
+        padding: 8px 10px !important;
+        font-size: 11px !important;
+        line-height: 1.4 !important;
+        box-sizing: border-box !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-cards-grid {
+        gap: 14px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-card {
+        padding: 14px 12px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-card h4,
+    html.ff-firefox.ff-enabled #ff-root .ff-card-title {
+        font-size: 0.95rem !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-score-label {
+        font-size: 10.5px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-score {
+        font-size: 18px !important;
+        white-space: nowrap !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-score-avg {
+        font-size: 15px !important;
+        white-space: nowrap !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-item-row {
+        font-size: 12px !important;
+        padding: 8px 6px !important;
+        gap: 6px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-item-wt,
+    html.ff-firefox.ff-enabled #ff-root .ff-item-minmax {
+        font-size: 10.5px !important;
+        padding: 2px 6px !important;
+    }
+
+    html.ff-firefox.ff-enabled .m-portlet__body .table-responsive,
+    html.ff-firefox.ff-enabled .m-portlet__body:has(table.ff-att-table) {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Transcript mobile header & compact rows */
+    html.ff-firefox.ff-enabled #ff-root .ff-semester-card.ff-transcript-card {
+        padding: 16px 14px !important;
+        margin-top: 14px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-sem-header {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+        margin-bottom: 18px !important;
+        padding-bottom: 14px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-sem-title {
+        font-size: 1.2rem !important;
+        text-align: left !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-sem-header-right {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        flex-wrap: nowrap !important;
+        width: 100% !important;
+        gap: 10px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-sem-cr-stats {
+        align-items: flex-start !important;
+        gap: 3px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-sem-cr-item {
+        font-size: 11.5px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-sem-rings {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 10px !important;
+        flex-shrink: 0 !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-ring {
+        width: 52px !important;
+        height: 52px !important;
+        border-width: 2.5px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-ring span {
+        font-size: 13px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-card .ff-ring small {
+        font-size: 9.5px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-row {
+        gap: 10px !important;
+        padding: 12px 0 !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-tr-name {
+        font-size: 0.9rem !important;
+        line-height: 1.3 !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-tr-meta {
+        font-size: 11px !important;
+        gap: 4px 6px !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-tr-right {
+        gap: 8px !important;
+        flex-shrink: 0 !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-subject-gpa {
+        font-size: 12.5px !important;
+        white-space: nowrap !important;
+    }
+
+    html.ff-firefox.ff-enabled #ff-root .ff-transcript-row .ff-grade-badge {
+        width: 42px !important;
+        padding: 5px 0 !important;
+        font-size: 0.88rem !important;
     }
 }

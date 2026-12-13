@@ -195,13 +195,21 @@ export class RateLimiterDO extends DurableObject {
 export default {
   async fetch(request, env, ctx) {
     const requestOrigin = request.headers.get("Origin");
-    // Match our extension ID across all Chromium browser origin schemes
-    // Chrome: chrome-extension://  Edge: extension://  Brave: chrome-extension://
+    // Match our extension ID across Chromium (chrome-extension://, extension://) and Firefox (moz-extension://)
     const extensionId = "hljpjnkdjelocgcgocknamkjafgbfkfg";
     const expectedClientId = "650320840540-bjo54gekj5o1m0s5cmekiq6c86op2f5e.apps.googleusercontent.com";
     const expectedRedirectUri = `https://${extensionId}.chromiumapp.org/`;
-    const isAllowedExtension = requestOrigin && requestOrigin.endsWith("://" + extensionId) &&
-        /^(chrome-extension|extension)$/.test(requestOrigin.split("://")[0]);
+    const firefoxRedirectUri = "https://4c7fd20e541415917e775a2bc5b1dd192b4d1bea.extensions.allizom.org/";
+    const allowedRedirectUris = new Set([expectedRedirectUri, firefoxRedirectUri]);
+    const isAllowedChromiumExt = Boolean(
+      requestOrigin &&
+      requestOrigin.endsWith("://" + extensionId) &&
+      /^(chrome-extension|extension)$/.test(requestOrigin.split("://")[0])
+    );
+    const isAllowedFirefoxExt = Boolean(
+      requestOrigin && /^moz-extension:\/\/[a-f0-9-]+$/i.test(requestOrigin)
+    );
+    const isAllowedExtension = isAllowedChromiumExt || isAllowedFirefoxExt;
     const corsOrigin = isAllowedExtension ? requestOrigin : "chrome-extension://" + extensionId;
 
     const corsHeaders = {
@@ -250,7 +258,7 @@ export default {
         if (!code || !redirect_uri || !client_id) {
           return jsonResponse({ error: "Missing auth parameters" }, 400, corsHeaders);
         }
-        if (client_id !== expectedClientId || redirect_uri !== expectedRedirectUri) {
+        if (client_id !== expectedClientId || !allowedRedirectUris.has(redirect_uri)) {
           return jsonResponse({ error: "Invalid OAuth client or redirect URI" }, 403, corsHeaders);
         }
 

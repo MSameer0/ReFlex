@@ -503,6 +503,128 @@ suite('Marks', '16. Idempotency across repeated calls & Best-of-N score updates'
     course.categories[0].items.forEach(i => assert.strictEqual(i.weight, 3.33));
 });
 
+suite('Marks', '17. Missed item (obtained=null, avg present) counts as 0 in totals & weights', () => {
+    const course = {
+        courseName: 'CS1015',
+        categories: [{
+            name: 'Assignment',
+            items: [
+                { label: '1', weight: 5, obtained: 8, total: 10, avg: 7 },
+                { label: '2', weight: 5, obtained: null, total: 10, avg: 6 }
+            ]
+        }]
+    };
+    const [stats] = runMarksPipeline([course]);
+    const catStats = stats.categoryStats.get(course.categories[0]);
+    assert.strictEqual(wHelpers.isImplicitZeroItem(course.categories[0].items[1]), true);
+    assert.strictEqual(wHelpers.getEffectiveObtained(course.categories[0].items[1]), 0);
+    approxEqual(stats.gradedWeight, 10, 1e-9, 'gradedWeight');
+    approxEqual(stats.ungradedWeight, 90, 1e-9, 'ungradedWeight');
+    approxEqual(stats.totalObtained, 4, 1e-9, 'totalObtained');
+    approxEqual(stats.overallPct, 40, 1e-9, 'overallPct');
+    approxEqual(catStats.catObtained, 8, 1e-9, 'catObtained');
+    approxEqual(catStats.catTotal, 20, 1e-9, 'catTotal');
+    approxEqual(catStats.comparableObtained, 8, 1e-9, 'comparableObtained');
+    approxEqual(catStats.comparableAvg, 13, 1e-9, 'comparableAvg');
+
+    // avg === 0 with obtained === null and total > 0 also counts as implicit zero
+    const zeroAvgCourse = {
+        courseName: 'CS1015B',
+        categories: [{
+            name: 'Quiz',
+            items: [{ label: '1', weight: 5, obtained: null, total: 10, avg: 0 }]
+        }]
+    };
+    const [zeroAvgStats] = runMarksPipeline([zeroAvgCourse]);
+    assert.strictEqual(wHelpers.isImplicitZeroItem(zeroAvgCourse.categories[0].items[0]), true);
+    assert.strictEqual(wHelpers.getEffectiveObtained(zeroAvgCourse.categories[0].items[0]), 0);
+    approxEqual(zeroAvgStats.gradedWeight, 5, 1e-9, 'zeroAvg gradedWeight');
+    approxEqual(zeroAvgStats.totalObtained, 0, 1e-9, 'zeroAvg totalObtained');
+
+    // Adding remaining 90 wt marks course as fully graded
+    course.categories.push({
+        name: 'Final',
+        items: [{ label: '1', weight: 90, obtained: 72, total: 100, avg: 65 }]
+    });
+    const [fullStats] = runMarksPipeline([course]);
+    approxEqual(fullStats.ungradedWeight, 0, 1e-9, 'full ungradedWeight');
+    assert.strictEqual(fullStats.isFullyGraded, true);
+});
+
+suite('Marks', '18. Truly ungraded items (no avg) & 0/0 placeholder with avg stay excluded', () => {
+    const course = {
+        courseName: 'CS1016',
+        categories: [{
+            name: 'Assignment',
+            items: [
+                { label: '1', weight: 5, obtained: 8, total: 10, avg: 7 },
+                { label: '2', weight: 5, obtained: null, total: 10, avg: null },
+                { label: '3', weight: 5, obtained: null, total: 10, avg: undefined },
+                { label: '4', weight: 5, obtained: null, total: 0, avg: 5 }
+            ]
+        }]
+    };
+    const [stats] = runMarksPipeline([course]);
+    const items = course.categories[0].items;
+    assert.strictEqual(wHelpers.isImplicitZeroItem(items[1]), false);
+    assert.strictEqual(wHelpers.isImplicitZeroItem(items[2]), false);
+    assert.strictEqual(wHelpers.isImplicitZeroItem(items[3]), false);
+    assert.strictEqual(wHelpers.getEffectiveObtained(items[1]), null);
+    assert.strictEqual(wHelpers.getEffectiveObtained(items[2]), null);
+    assert.strictEqual(wHelpers.getEffectiveObtained(items[3]), null);
+    approxEqual(stats.gradedWeight, 5, 1e-9, 'gradedWeight excludes truly ungraded & 0-total');
+    approxEqual(stats.totalObtained, 4, 1e-9, 'totalObtained');
+    approxEqual(stats.overallPct, 80, 1e-9, 'overallPct');
+});
+
+suite('Marks', '19. Best-of-N with missed item (obtained=null, avg present) & late-entry idempotency', () => {
+    // Case A: 4 graded (3 explicit + 1 missed with avg) -> missed quiz is dropped
+    const courseA = {
+        courseName: 'CS1017A',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 10,
+            items: [
+                { label: '1', weight: 3.33, obtained: 10, total: 10, avg: 7 },
+                { label: '2', weight: 3.33, obtained: 8, total: 10, avg: 7 },
+                { label: '3', weight: 3.33, obtained: null, total: 10, avg: 6.5 },
+                { label: '4', weight: 3.33, obtained: 9, total: 10, avg: 7 }
+            ]
+        }]
+    };
+    const [statsA] = runMarksPipeline([courseA]);
+    assert.strictEqual(courseA.categories[0].items[2]._isDropped, true);
+    approxEqual(statsA.gradedWeight, 10, 1e-9, 'Case A gradedWeight');
+    approxEqual(statsA.totalObtained, (1 + 0.8 + 0.9) * (10 / 3), 1e-9, 'Case A totalObtained');
+
+    // Case B: 3 graded (2 explicit + 1 missed with avg) + 1 truly ungraded -> missed counts as 0, not dropped
+    const courseB = {
+        courseName: 'CS1017B',
+        categories: [{
+            name: 'Quiz',
+            givenWeightage: 10,
+            items: [
+                { label: '1', weight: 3.33, obtained: 10, total: 10, avg: 7 },
+                { label: '2', weight: 3.33, obtained: 8, total: 10, avg: 7 },
+                { label: '3', weight: 3.33, obtained: null, total: 10, avg: 6.5 },
+                { label: '4', weight: 3.33, obtained: null, total: 10, avg: null }
+            ]
+        }]
+    };
+    const [statsB] = runMarksPipeline([courseB]);
+    assert.strictEqual(courseB.categories[0].items[2]._isDropped, undefined);
+    approxEqual(statsB.gradedWeight, 10, 1e-9, 'Case B gradedWeight');
+    approxEqual(statsB.totalObtained, (1 + 0.8 + 0) * (10 / 3), 1e-9, 'Case B totalObtained');
+
+    // Case C: Late grade entry on missed item in Case A recomputes idempotently
+    courseA.categories[0].items[2].obtained = 10;
+    const [statsC] = runMarksPipeline([courseA]);
+    assert.strictEqual(courseA.categories[0].items[2]._isDropped, undefined);
+    assert.strictEqual(courseA.categories[0].items[1]._isDropped, true);
+    approxEqual(statsC.gradedWeight, 10, 1e-9, 'Case C gradedWeight');
+    approxEqual(statsC.totalObtained, (1 + 1 + 0.9) * (10 / 3), 1e-9, 'Case C totalObtained');
+});
+
 // ── 3. CGPA Planner & Color Scale Tests ──────────────────────────────────
 function loadCgpaHelpers() {
     const s1a = contentJs.indexOf('const NON_GPA_GRADES =');
@@ -1200,6 +1322,476 @@ suite('UI', 'Slim single-line Marks item rows use proportional fr tracks and 370
         contentJs.includes('<span class="ff-item-label-text"'),
         'content.js must render .ff-item-label-text span inside Marks item rows'
     );
+});
+
+suite('Edge', 'ff-observer.js diffAndSave() falls back cleanly when sendMessage throws, sets lastError, or times out', () => {
+    const obsJs = readRootFile('src/content/ff-observer.js');
+    const start = obsJs.indexOf('function diffAndSave(marksData, semesterId, callback)');
+    const end = obsJs.indexOf('window.ffDiffAndSave');
+    assert.ok(start > 0 && end > start, 'diffAndSave block not found in ff-observer.js');
+    const fnSrc = obsJs.slice(start, end);
+
+    const runScenario = (mode) => {
+        let timerCb = null;
+        let cleared = false;
+        let calls = [];
+        const sandbox = {
+            Set,
+            Array,
+            document: { querySelector: () => ({ textContent: 'Fall 2026' }) },
+            window: { ffGetCurrentStudentId: () => 'k250557@nu.edu.pk' },
+            setTimeout: (fn) => { timerCb = fn; return 42; },
+            clearTimeout: (id) => { if (id === 42) cleared = true; },
+            chrome: {
+                runtime: {
+                    lastError: null,
+                    sendMessage: (msg, cb) => {
+                        if (mode === 'throw') throw new Error('Receiving end does not exist');
+                        if (mode === 'lastError') {
+                            sandbox.chrome.runtime.lastError = { message: 'Message port closed' };
+                            cb(undefined);
+                            return;
+                        }
+                        if (mode === 'timeout') {
+                            if (timerCb) timerCb();
+                            // Late response after timeout must not re-fire callback
+                            cb({ changedKeys: ['CS1001||Quiz||1|NEW'], allUpdates: [{ id: 1 }] });
+                            return;
+                        }
+                        cb({ changedKeys: ['CS1001||Quiz||1|NEW'], allUpdates: [{ id: 1 }] });
+                    }
+                }
+            }
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(fnSrc, sandbox);
+        sandbox.diffAndSave([], '20263', (changed, updates) => {
+            calls.push(JSON.parse(JSON.stringify({ changed: Array.from(changed), updates })));
+        });
+        return { calls, cleared };
+    };
+
+    const sThrow = runScenario('throw');
+    assert.strictEqual(sThrow.calls.length, 1, 'throw scenario must invoke callback once');
+    assert.deepStrictEqual(sThrow.calls[0], { changed: [], updates: [] });
+
+    const sErr = runScenario('lastError');
+    assert.strictEqual(sErr.calls.length, 1, 'lastError scenario must invoke callback once');
+    assert.deepStrictEqual(sErr.calls[0], { changed: [], updates: [] });
+
+    const sTimeout = runScenario('timeout');
+    assert.strictEqual(sTimeout.calls.length, 1, 'timeout scenario must invoke callback once even if late response arrives');
+    assert.deepStrictEqual(sTimeout.calls[0], { changed: [], updates: [] });
+
+    const sOk = runScenario('ok');
+    assert.strictEqual(sOk.calls.length, 1, 'normal scenario must invoke callback once');
+    assert.strictEqual(sOk.cleared, true, 'normal scenario must clear fallback timer');
+    assert.deepStrictEqual(sOk.calls[0], { changed: ['CS1001||Quiz||1|NEW'], updates: [{ id: 1 }] });
+});
+
+suite('Edge', 'background.js uses credentials:include on Flex fetches and handles LOGIN_OAUTH', () => {
+    const bgJs = readRootFile('src/background/background.js');
+    assert.ok(bgJs.includes("request.action === 'LOGIN_OAUTH'"), 'background.js must handle LOGIN_OAUTH');
+    assert.ok(
+        bgJs.includes("fetch('https://flexstudent.nu.edu.pk/Student/Marks', { credentials: 'include' })"),
+        'checkGradesInBackground Marks fetch must include credentials'
+    );
+    const credMatches = bgJs.match(/credentials:\s*'include'/g) || [];
+    assert.ok(credMatches.length >= 3, `expected at least 3 Flex fetch credentials:include calls, got ${credMatches.length}`);
+});
+
+suite('Edge', 'popup.js delegates LOGIN_OAUTH on Edge/Firefox with fallback and content.js injects #ff-edge-fonts only on Edge/Firefox', () => {
+    const popupJs = readRootFile('src/popup/popup.js');
+    assert.ok(popupJs.includes('/\\b(Edg|Firefox)\\//.test(navigator.userAgent'), 'popup.js must detect Edge and Firefox UAs');
+    assert.ok(popupJs.includes("action: 'LOGIN_OAUTH'"), 'popup.js must delegate LOGIN_OAUTH on Edge/Firefox');
+    assert.ok(popupJs.includes('runInlineOAuthFlow()'), 'popup.js must keep inline OAuth flow fallback');
+
+    const contentSource = readRootFile('src/content/content.js');
+    const start = contentSource.indexOf('function ensureEdgeFontsInjected()');
+    const end = contentSource.indexOf('function initReFlex()');
+    assert.ok(start > 0 && end > start, 'ensureEdgeFontsInjected not found in content.js');
+    const fnSrc = contentSource.slice(start, end);
+
+    const testFontInjection = (ua) => {
+        const appended = [];
+        const sandbox = {
+            navigator: { userAgent: ua },
+            document: {
+                getElementById: () => null,
+                createElement: (tag) => ({ tagName: tag, id: '', textContent: '' }),
+                head: { appendChild: (el) => appended.push(el) }
+            },
+            chrome: { runtime: { getURL: (p) => `extension://test-id/${p}` } }
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(fnSrc, sandbox);
+        sandbox.ensureEdgeFontsInjected();
+        return appended;
+    };
+
+    assert.strictEqual(testFontInjection('Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36').length, 0, 'Chrome must not inject #ff-edge-fonts');
+    const edgeAppended = testFontInjection('Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0');
+    assert.strictEqual(edgeAppended.length, 1, 'Edge must inject #ff-edge-fonts');
+    assert.strictEqual(edgeAppended[0].id, 'ff-edge-fonts');
+    assert.ok(edgeAppended[0].textContent.includes('extension://test-id/assets/fonts/Inter-Regular.woff2'));
+
+    const fxAppended = testFontInjection('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0');
+    assert.strictEqual(fxAppended.length, 1, 'Firefox must inject #ff-edge-fonts');
+    assert.strictEqual(fxAppended[0].id, 'ff-edge-fonts');
+});
+
+suite('Firefox', 'offscreen.js exposes ffParseMarksHtml and guards listener outside offscreen.html', () => {
+    const offJs = readRootFile('src/offscreen/offscreen.js');
+
+    const runOffscreen = (pathname) => {
+        let listeners = 0;
+        const sandbox = {
+            globalThis: {},
+            location: { pathname },
+            chrome: { runtime: { onMessage: { addListener: () => { listeners++; } } } }
+        };
+        sandbox.globalThis = sandbox;
+        vm.createContext(sandbox);
+        vm.runInContext(offJs, sandbox);
+        return { listeners, hasParser: typeof sandbox.ffParseMarksHtml === 'function' };
+    };
+
+    const bgContext = runOffscreen('/_generated_background_page.html');
+    assert.strictEqual(bgContext.hasParser, true, 'offscreen.js must export globalThis.ffParseMarksHtml');
+    assert.strictEqual(bgContext.listeners, 0, 'offscreen.js must NOT register onMessage listener in Firefox background context');
+
+    const offContext = runOffscreen('/src/offscreen/offscreen.html');
+    assert.strictEqual(offContext.hasParser, true);
+    assert.strictEqual(offContext.listeners, 1, 'offscreen.js must register onMessage listener inside offscreen.html');
+});
+
+suite('Firefox', 'background.js falls back directly to ffParseMarksHtml and ffGenerateTranscriptPdf when chrome.offscreen is undefined', async () => {
+    const bgSrc = readRootFile('src/background/background.js');
+    let onMessageCb = null;
+    let pdfCalls = 0;
+    let parseCalls = 0;
+    let fetchMarksCalls = 0;
+    const sandbox = {
+        console, URL, URLSearchParams, TextEncoder, Uint8Array, Array, Number, Object, Promise, Set, Date, Math, JSON, String, Error, Boolean,
+        setTimeout, clearTimeout,
+        self: {},
+        ffParseMarksHtml: (html) => {
+            parseCalls++;
+            assert.ok(html.includes('Marks'));
+            return { marksData: [], semesterInfo: { selectedId: '20263', selectedName: 'Fall 2026', options: [] }, studentId: 'k250557@nu.edu.pk' };
+        },
+        ffGenerateTranscriptPdf: (payload) => {
+            pdfCalls++;
+            return { success: true, dataUri: 'data:application/pdf;base64,JVBERi0=', filename: payload.userName || 'transcript' };
+        },
+        fetch: async () => {
+            fetchMarksCalls++;
+            return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/Marks', text: async () => '<html><body>Marks</body></html>' };
+        },
+        chrome: {
+            runtime: {
+                id: 'hljpjnkdjelocgcgocknamkjafgbfkfg',
+                lastError: null,
+                getURL: (p) => `moz-extension://uuid/${p}`,
+                onInstalled: { addListener: () => {} },
+                onStartup: { addListener: () => {} },
+                onMessage: { addListener: (cb) => { onMessageCb = cb; } },
+                setUninstallURL: () => {}
+            },
+            alarms: { create: () => {}, clear: () => {}, onAlarm: { addListener: () => {} } },
+            storage: {
+                local: { get: (k, cb) => cb({}), set: (v, cb) => cb && cb(), remove: (k, cb) => cb && cb() },
+                sync: { get: (k, cb) => cb({}), set: (v, cb) => cb && cb(), remove: (k, cb) => cb && cb() }
+            }
+        }
+    };
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(bgSrc, sandbox);
+
+    const parsed = await sandbox.parseHtmlOffscreen('<html>Marks</html>');
+    assert.strictEqual(parseCalls, 1, 'parseHtmlOffscreen must invoke ffParseMarksHtml directly without chrome.offscreen');
+    assert.strictEqual(parsed.studentId, 'k250557@nu.edu.pk');
+
+    await sandbox.checkGradesInBackground();
+    assert.strictEqual(fetchMarksCalls, 1);
+    assert.strictEqual(parseCalls, 2);
+
+    const pdfResp = await new Promise((resolve) => {
+        onMessageCb({ action: 'GENERATE_TRANSCRIPT_PDF', payload: { sems: [], userName: 'Test' } }, { id: 'hljpjnkdjelocgcgocknamkjafgbfkfg' }, resolve);
+    });
+    assert.strictEqual(pdfCalls, 1, 'GENERATE_TRANSCRIPT_PDF must invoke ffGenerateTranscriptPdf directly without chrome.offscreen');
+    assert.strictEqual(pdfResp.success, true);
+});
+
+suite('Firefox', 'recaptcha-themer.js handles Firefox Xray Vision cross-compartment event detail', () => {
+    const recaptchaSrc = readRootFile('src/content/recaptcha-themer.js');
+    const listeners = {};
+    const widgetAttrs = {};
+    const widget = {
+        dataset: {},
+        childElementCount: 0,
+        setAttribute: (k, v) => { widgetAttrs[k] = v; }
+    };
+    const sandbox = {
+        console,
+        document: {
+            documentElement: { classList: { contains: (c) => c === 'ff-dark' } },
+            querySelectorAll: (sel) => (sel === '.g-recaptcha' ? [widget] : [])
+        },
+        window: {
+            addEventListener: (ev, fn) => { listeners[ev] = fn; }
+        }
+    };
+    sandbox.window.document = sandbox.document;
+    vm.createContext(sandbox);
+    vm.runInContext(recaptchaSrc, sandbox);
+
+    // Simulate Firefox Xray Vision throwing when main-world script accesses e.detail
+    const xrayEvent = {};
+    Object.defineProperty(xrayEvent, 'detail', {
+        get() { throw new Error('Permission denied to access property "isDark"'); }
+    });
+    listeners['ff-theme-changed'](xrayEvent);
+    assert.strictEqual(widgetAttrs['data-theme'], 'dark', 'Must fall back to documentElement.classList ff-dark on Xray throw');
+});
+
+suite('Firefox', 'scripts/pack.js buildFirefoxManifest produces valid Firefox MV3 manifest without modifying root', () => {
+    const { buildFirefoxManifest } = require(path.join(ROOT, 'scripts', 'pack.js'));
+    const chromeManifest = JSON.parse(readRootFile('manifest.json'));
+    const fx = buildFirefoxManifest(chromeManifest);
+
+    assert.strictEqual(fx.manifest_version, 3);
+    assert.strictEqual('key' in fx, false, 'Firefox manifest must strip Chrome key');
+    assert.strictEqual('minimum_chrome_version' in fx, false, 'Firefox manifest must strip minimum_chrome_version');
+    assert.strictEqual(fx.permissions.includes('offscreen'), false, 'Firefox manifest must strip offscreen permission');
+    assert.strictEqual('service_worker' in fx.background, false, 'Firefox manifest must not use service_worker');
+    assert.deepStrictEqual(fx.background.scripts, [
+        'src/offscreen/ff-pdf.js',
+        'src/offscreen/offscreen.js',
+        'src/background/background.js'
+    ]);
+    assert.strictEqual(fx.browser_specific_settings.gecko.id, 'reflex@shayanasim.dev');
+    assert.strictEqual(fx.browser_specific_settings.gecko.strict_min_version, '127.0');
+    assert.ok(Array.isArray(fx.browser_specific_settings.gecko.data_collection_permissions.required));
+});
+
+suite('Firefox', 'cloudflare-worker/src/worker.js allows moz-extension:// origins and Firefox allizom.org redirect URI', () => {
+    const workerSrc = readRootFile('cloudflare-worker/src/worker.js');
+    assert.ok(workerSrc.includes('moz-extension:\\/\\/'), 'worker.js must allow moz-extension:// origin');
+    assert.ok(
+        workerSrc.includes('https://4c7fd20e541415917e775a2bc5b1dd192b4d1bea.extensions.allizom.org/'),
+        'worker.js must allow deterministic Firefox redirect URI for reflex@shayanasim.dev'
+    );
+    assert.ok(workerSrc.includes('allowedRedirectUris.has(redirect_uri)'), 'worker.js /api/auth must validate against allowedRedirectUris');
+});
+
+suite('PDF', 'Transcript PDF renders Semester Cr and Total Cr from metrics and fallback sums', () => {
+    const pdfSrc = readRootFile('src/offscreen/ff-pdf.js');
+    const sandbox = {
+        Array, Number, Math, String, Object, RegExp, parseFloat, isNaN,
+        btoa: (str) => Buffer.from(str, 'binary').toString('base64')
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(pdfSrc, sandbox);
+
+    const out = sandbox.ffGenerateTranscriptPdf({
+        userName: 'Test Student',
+        sems: [
+            {
+                name: 'Fall 2025',
+                sgpa: '3.69',
+                cgpa: '3.69',
+                semCrHrs: 18,
+                cumCrHrs: 18,
+                courses: [{ code: 'CS1002', name: 'PF', crhrs: '3', points: '3.00', grade: 'B', gpaText: '3.00' }]
+            },
+            {
+                name: 'Spring 2026',
+                sgpa: '3.80',
+                cgpa: '3.74',
+                semCrHrs: 16,
+                cumCrHrs: 34,
+                courses: [{ code: 'CS1004', name: 'OOP', crhrs: '3', points: '4.00', grade: 'A', gpaText: '4.00' }]
+            }
+        ]
+    });
+    assert.ok(out && out.dataUri && out.dataUri.startsWith('data:application/pdf;base64,'));
+    const rawPdf = Buffer.from(out.dataUri.split(',')[1], 'base64').toString('latin1');
+    assert.ok(rawPdf.includes('(Semester Cr: 18    Total Cr: 18)'), 'PDF must render Semester Cr and Total Cr for sem 1');
+    assert.ok(rawPdf.includes('(Semester Cr: 16    Total Cr: 34)'), 'PDF must render Semester Cr and Total Cr for sem 2');
+
+    // Fallback test when semCrHrs / cumCrHrs are omitted
+    const fbOut = sandbox.ffGenerateTranscriptPdf({
+        userName: 'Fallback Student',
+        sems: [
+            {
+                name: 'Fall 2025',
+                sgpa: '3.50',
+                cgpa: '3.50',
+                courses: [
+                    { code: 'CS1002', name: 'PF', crhrs: '3', points: '3.50', grade: 'B+', gpaText: '3.50' },
+                    { code: 'CL1002', name: 'PF Lab', crhrs: '1', points: '4.00', grade: 'A', gpaText: '4.00' }
+                ]
+            }
+        ]
+    });
+    const fbRaw = Buffer.from(fbOut.dataUri.split(',')[1], 'base64').toString('latin1');
+    assert.ok(fbRaw.includes('(Semester Cr: 4    Total Cr: 4)'), 'PDF must fall back to summing course credit hours');
+});
+
+suite('UI', 'Login page enables native browser autofill and styles :-webkit-autofill / :-moz-autofill', () => {
+    const contentSource = readRootFile('src/content/content.js');
+    const start = contentSource.indexOf('function ffEnhanceLoginAutofill()');
+    const end = contentSource.indexOf('function ffInjectLoginToggle()');
+    assert.ok(start > 0 && end > start, 'ffEnhanceLoginAutofill not found in content.js');
+
+    const makeEl = (attrs = {}) => ({
+        attrs: { ...attrs },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        setAttribute(k, v) { this.attrs[k] = String(v); }
+    });
+    const rollInput = makeEl({ autocomplete: 'off' });
+    const passInput = makeEl({ autocomplete: 'off' });
+    const form = makeEl({ autocomplete: 'off' });
+    form.querySelector = (sel) => {
+        if (sel.includes('type="password"')) return passInput;
+        if (sel.includes('inputmask') || sel.includes('type="text"')) return rollInput;
+        return null;
+    };
+
+    const sandbox = {
+        Array,
+        window: { location: { pathname: '/Login' } },
+        document: {
+            querySelectorAll: (sel) => (sel === 'form' ? [form] : [])
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(contentSource.slice(start, end), sandbox);
+    sandbox.ffEnhanceLoginAutofill();
+
+    assert.strictEqual(form.getAttribute('autocomplete'), 'on');
+    assert.strictEqual(rollInput.getAttribute('autocomplete'), 'username');
+    assert.strictEqual(passInput.getAttribute('autocomplete'), 'current-password');
+
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(css.includes('.m-login input:-webkit-autofill'), 'styles.css must style -webkit-autofill');
+    assert.ok(css.includes('.m-login input:-moz-autofill'), 'styles.css must style -moz-autofill');
+    assert.ok(css.includes('filter: none !important'), 'styles.css must neutralize browser autofill filter');
+});
+
+suite('Firefox', 'ff-preload.js adds ff-firefox only on Firefox UA and styles.css scopes mobile rules to html.ff-firefox', () => {
+    const preloadSrc = readRootFile('src/content/ff-preload.js');
+    const runPreload = (ua) => {
+        const classes = new Set();
+        const sandbox = {
+            navigator: { userAgent: ua },
+            location: { pathname: '/Student/Marks', href: 'https://flexstudent.nu.edu.pk/Student/Marks', hash: '' },
+            localStorage: { getItem: () => null },
+            document: {
+                documentElement: {
+                    classList: {
+                        add: (c) => classes.add(c),
+                        contains: (c) => classes.has(c)
+                    }
+                }
+            }
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(preloadSrc, sandbox);
+        return classes;
+    };
+
+    const chromeClasses = runPreload('Mozilla/5.0 Chrome/130.0.0.0 Safari/537.36');
+    assert.strictEqual(chromeClasses.has('ff-firefox'), false, 'Chrome must NOT get ff-firefox class');
+
+    const fxClasses = runPreload('Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0');
+    assert.strictEqual(fxClasses.has('ff-firefox'), true, 'Firefox must get ff-firefox class');
+
+    const css = readRootFile('src/content/styles.css');
+    const fxBlockIdx = css.indexOf('/* ── Firefox Mobile Layout & Header Fixes');
+    assert.ok(fxBlockIdx > 0, 'Firefox mobile CSS block must exist');
+    const fxCss = css.slice(fxBlockIdx);
+    assert.ok(fxCss.includes('html.ff-firefox:is(.ff-enabled, .ff-dark).ff-fx-mobile-mounted #m_aside_header_topbar_mobile_toggle'), 'Must gate header toggle hiding on ff-fx-mobile-mounted');
+    assert.ok(fxCss.includes('html.ff-firefox.ff-enabled #ff-root .ff-course-tabs'), 'Must scope course tabs fix to html.ff-firefox');
+    assert.ok(fxCss.includes('html.ff-firefox:is(.ff-enabled, .ff-dark) .m-body'), 'Must scope body top clearance to html.ff-firefox');
+});
+
+suite('Firefox', 'ffMountFirefoxMobileHeader mounts nav into hamburger parent on mobile Firefox and restores on desktop', () => {
+    const contentSource = readRootFile('src/content/content.js');
+    const start = contentSource.indexOf('let _ffMobileHeaderResizeBound = false;');
+    const end = contentSource.indexOf('function ffInjectTopbarToggle()');
+    assert.ok(start > 0 && end > start, 'ffMountFirefoxMobileHeader not found in content.js');
+
+    const makeClassList = () => {
+        const set = new Set();
+        return {
+            add: (c) => set.add(c),
+            remove: (c) => set.delete(c),
+            contains: (c) => set.has(c)
+        };
+    };
+    const makeContainer = () => ({
+        children: [],
+        isConnected: true,
+        insertBefore(node, ref) {
+            if (node.parentNode) {
+                const idx = node.parentNode.children.indexOf(node);
+                if (idx !== -1) node.parentNode.children.splice(idx, 1);
+            }
+            node.parentNode = this;
+            const refIdx = ref ? this.children.indexOf(ref) : -1;
+            if (refIdx === -1) this.children.push(node);
+            else this.children.splice(refIdx, 0, node);
+            this.children.forEach((c, i) => { c.nextSibling = this.children[i + 1] || null; });
+        }
+    });
+
+    const topbar = makeContainer();
+    const tools = makeContainer();
+    const hamburger = { id: 'm_aside_left_offcanvas_toggle', parentElement: tools, parentNode: tools, nextSibling: null };
+    tools.children.push(hamburger);
+    const nav = { classList: makeClassList(), parentNode: topbar, nextSibling: null };
+    topbar.children.push(nav);
+    const docRoot = { classList: makeClassList() };
+    docRoot.classList.add('ff-enabled');
+
+    const sandbox = {
+        navigator: { userAgent: 'Mozilla/5.0 (Android 14; Mobile; rv:132.0) Gecko/132.0 Firefox/132.0' },
+        window: { innerWidth: 412, addEventListener: () => {} },
+        document: {
+            documentElement: docRoot,
+            getElementById: (id) => (id === 'm_aside_left_offcanvas_toggle' ? hamburger : (id === 'ff-topbar-controls' ? { parentElement: nav } : null)),
+            querySelector: () => null
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(contentSource.slice(start, end), sandbox);
+
+    sandbox.ffMountFirefoxMobileHeader(nav);
+    assert.strictEqual(nav.parentNode, tools, 'Must move nav into hamburger parent even without .m-brand__tools');
+    assert.strictEqual(tools.children[0], nav, 'nav must be placed before hamburger');
+    assert.strictEqual(nav.classList.contains('ff-fx-mobile-nav'), true);
+    assert.strictEqual(docRoot.classList.contains('ff-fx-mobile-mounted'), true);
+
+    sandbox.window.innerWidth = 1280;
+    sandbox.ffMountFirefoxMobileHeader(nav);
+    assert.strictEqual(nav.parentNode, topbar, 'Must restore nav to topbar on desktop width');
+    assert.strictEqual(nav.classList.contains('ff-fx-mobile-nav'), false);
+    assert.strictEqual(docRoot.classList.contains('ff-fx-mobile-mounted'), false);
+
+    // ReFlex OFF + Light Mode on mobile must also restore nav to native topbar
+    sandbox.window.innerWidth = 412;
+    sandbox.ffMountFirefoxMobileHeader(nav);
+    assert.strictEqual(nav.parentNode, tools);
+    docRoot.classList.remove('ff-enabled');
+    docRoot.classList.remove('ff-dark');
+    sandbox.ffMountFirefoxMobileHeader(nav);
+    assert.strictEqual(nav.parentNode, topbar, 'ReFlex OFF + Light Mode must restore nav to native topbar');
+    assert.strictEqual(docRoot.classList.contains('ff-fx-mobile-mounted'), false);
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

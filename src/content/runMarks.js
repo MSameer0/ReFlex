@@ -16,7 +16,12 @@
                 const semId = window._ffCurrentSemesterId || 'unknown';
                 if (window.ffDiffAndSave) {
                     window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates) => {
-                        if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo: window._ffSemesterInfo, allUpdates });
+                        try {
+                            if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo: window._ffSemesterInfo, allUpdates });
+                        } catch (err) {
+                            console.error('ReFlex Marks Render Error:', err);
+                            document.documentElement.classList.remove('ff-veil-native');
+                        }
                     });
                 } else {
                     if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, new Set(), { semesterInfo: window._ffSemesterInfo });
@@ -297,10 +302,15 @@
 
     if (window.ffDiffAndSave) {
         window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates) => {
-            if (isSilent && window.updateGrandTotalCardsInDOM) {
-                window.updateGrandTotalCardsInDOM(marksData);
-            } else {
-                if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo, allUpdates });
+            try {
+                if (isSilent && window.updateGrandTotalCardsInDOM) {
+                    window.updateGrandTotalCardsInDOM(marksData);
+                } else {
+                    if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo, allUpdates });
+                }
+            } catch (err) {
+                console.error('ReFlex Marks Render Error:', err);
+                document.documentElement.classList.remove('ff-veil-native');
             }
         });
     } else {

@@ -127,6 +127,7 @@ function initState() {
             } else {
                 document.documentElement.classList.remove('ff-enabled');
             }
+            ffMountFirefoxMobileHeader();
         });
     } catch (e) {
         console.warn('ReFlex: Extension context invalidated. Please refresh the page.');
@@ -448,6 +449,7 @@ function ffToggleTheme() {
 
     // Dispatch event for other components (e.g. recaptcha-themer)
     window.dispatchEvent(new CustomEvent('ff-theme-changed', { detail: { isDark: nowDark } }));
+    ffMountFirefoxMobileHeader();
 }
 window.ffToggleTheme = ffToggleTheme;
 
@@ -464,13 +466,90 @@ function ffScrollActiveSidebarItem() {
     }
 }
 
+let _ffMobileHeaderResizeBound = false;
+function ffMountFirefoxMobileHeader(navEl) {
+    try {
+        if (typeof navigator === 'undefined' || !/\bFirefox\//.test(navigator.userAgent || '')) return;
+        const nav = navEl ||
+            document.getElementById('ff-topbar-controls')?.parentElement ||
+            document.querySelector('.m-topbar__nav.m-nav, .m-topbar .m-nav, #m_header_topbar .m-nav, .m-topbar__nav, .ff-fx-mobile-nav');
+        if (!nav) return;
+
+        if (!_ffMobileHeaderResizeBound) {
+            _ffMobileHeaderResizeBound = true;
+            window.addEventListener('resize', () => ffMountFirefoxMobileHeader());
+        }
+
+        const rootCl = document.documentElement.classList;
+        const shouldMountMobile = window.innerWidth <= 1024 && (rootCl.contains('ff-enabled') || rootCl.contains('ff-dark'));
+
+        if (!shouldMountMobile) {
+            if (nav._ffOrigParent && nav.parentNode !== nav._ffOrigParent && nav._ffOrigParent.isConnected) {
+                const ref = (nav._ffOrigNextSibling && nav._ffOrigNextSibling.parentNode === nav._ffOrigParent)
+                    ? nav._ffOrigNextSibling
+                    : null;
+                nav._ffOrigParent.insertBefore(nav, ref);
+            }
+            nav.classList.remove('ff-fx-mobile-nav');
+            rootCl.remove('ff-fx-mobile-mounted');
+            return;
+        }
+
+        const hamburger = document.getElementById('m_aside_left_offcanvas_toggle');
+        const tools = (hamburger && hamburger.parentElement) || document.querySelector('#m_header .m-brand__tools');
+        if (!tools) return;
+        if (!nav._ffOrigParent) {
+            nav._ffOrigParent = nav.parentNode;
+            nav._ffOrigNextSibling = nav.nextSibling;
+        }
+        if (nav.parentNode !== tools) {
+            tools.insertBefore(nav, (hamburger && hamburger.parentNode === tools) ? hamburger : null);
+        }
+        nav.classList.add('ff-fx-mobile-nav');
+        if (nav.parentNode === tools) {
+            rootCl.add('ff-fx-mobile-mounted');
+        }
+
+        if (typeof nav.querySelector === 'function') {
+            const profileDrop = nav.querySelector('.m-topbar__user-profile');
+            if (profileDrop && !profileDrop.dataset?.ffFxMobileBound) {
+                if (profileDrop.dataset) profileDrop.dataset.ffFxMobileBound = '1';
+                const clampProfileMenu = () => {
+                    if (window.innerWidth > 1024) return;
+                    const wrap = profileDrop.querySelector('.m-dropdown__wrapper');
+                    if (!wrap || !wrap.style) return;
+                    wrap.style.setProperty('position', 'fixed', 'important');
+                    wrap.style.setProperty('top', '62px', 'important');
+                    wrap.style.setProperty('right', '12px', 'important');
+                    wrap.style.setProperty('left', 'auto', 'important');
+                    wrap.style.setProperty('margin', '0', 'important');
+                    wrap.style.setProperty('transform', 'none', 'important');
+                    wrap.style.setProperty('translate', 'none', 'important');
+                    wrap.style.setProperty('width', 'min(280px, calc(100vw - 24px))', 'important');
+                    wrap.style.setProperty('min-width', '0', 'important');
+                    wrap.style.setProperty('z-index', '250', 'important');
+                };
+                profileDrop.addEventListener('click', () => {
+                    clampProfileMenu();
+                    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(clampProfileMenu);
+                    setTimeout(clampProfileMenu, 50);
+                });
+            }
+        }
+    } catch (e) {}
+}
+window.ffSyncFirefoxMobileHeader = ffMountFirefoxMobileHeader;
+
 function ffInjectTopbarToggle() {
     ffEnsureBrandLogoLabel();
     ffScrollActiveSidebarItem();
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
     if (isLoginOrLoggedOutPage()) return;
     cacheSidebarMarksUrl();
-    if (document.getElementById('ff-topbar-controls')) return;
+    if (document.getElementById('ff-topbar-controls')) {
+        ffMountFirefoxMobileHeader();
+        return;
+    }
 
     // Try multiple topbar nav selectors in priority order
     const nav = document.querySelector(
@@ -582,12 +661,48 @@ function ffInjectTopbarToggle() {
     wrapper.appendChild(sw);
     wrapper.appendChild(themeBtn);
     nav.prepend(wrapper);
+    ffMountFirefoxMobileHeader(nav);
 }
 window.ffInjectTopbarToggle = ffInjectTopbarToggle;
 
 // ══════════════════════════════════════════════════════════════════════════
 // 2.5. LOGIN PAGE TOGGLE & RECAPTCHA THEMING
 // ══════════════════════════════════════════════════════════════════════════
+
+function ffEnhanceLoginAutofill() {
+    if (!window.location.pathname.toLowerCase().includes('/login')) return;
+    try {
+        const forms = Array.from(document.querySelectorAll('form'));
+        const loginForm = forms.find(f => f.querySelector('input[type="password"]')) || null;
+        const scope = loginForm || document;
+        const passInput = scope.querySelector('input[type="password"]');
+        if (!passInput) return;
+
+        if (loginForm) {
+            const formAc = (loginForm.getAttribute('autocomplete') || '').trim().toLowerCase();
+            if (!formAc || formAc === 'off') {
+                loginForm.setAttribute('autocomplete', 'on');
+            }
+        }
+
+        const rollInput =
+            scope.querySelector('input[name*="user" i]:not([type="hidden"]), input[name*="roll" i]:not([type="hidden"]), input[id*="inputmask" i]:not([type="hidden"]), input[placeholder*="roll" i]:not([type="hidden"])') ||
+            scope.querySelector('input[type="text"]:not([type="hidden"])');
+
+        if (rollInput) {
+            const rollAc = (rollInput.getAttribute('autocomplete') || '').trim().toLowerCase();
+            if (!rollAc || rollAc === 'off') {
+                rollInput.setAttribute('autocomplete', 'username');
+            }
+        }
+
+        const passAc = (passInput.getAttribute('autocomplete') || '').trim().toLowerCase();
+        if (!passAc || passAc === 'off' || passAc === 'new-password') {
+            passInput.setAttribute('autocomplete', 'current-password');
+        }
+    } catch (e) {}
+}
+window.ffEnhanceLoginAutofill = ffEnhanceLoginAutofill;
 
 function ffInjectLoginToggle() {
     if (!window.location.pathname.toLowerCase().includes('/login')) return;
@@ -1617,7 +1732,8 @@ function applyBestOfNPreprocessing(marksData) {
                         if (firstWeight === null) firstWeight = item.weight;
                         else if (item.weight !== firstWeight) allSameWeight = false;
                         
-                        if (item.obtained !== null && item.obtained !== undefined && item.total > 0) {
+                        const effObt = getEffectiveObtained(item);
+                        if (effObt !== null && item.total > 0) {
                             gradedItems.push(item);
                         }
                     }
@@ -1627,8 +1743,8 @@ function applyBestOfNPreprocessing(marksData) {
                     const N = Math.round(cat.givenWeightage / firstWeight);
                     if (N > 0 && gradedItems.length > N) {
                         gradedItems.sort((a, b) => {
-                            const pctA = a.obtained / a.total;
-                            const pctB = b.obtained / b.total;
+                            const pctA = getEffectiveObtained(a) / a.total;
+                            const pctB = getEffectiveObtained(b) / b.total;
                             return pctB - pctA;
                         });
                         
@@ -1644,6 +1760,18 @@ function applyBestOfNPreprocessing(marksData) {
 
 function getItemWeight(item) {
     return (item && typeof item._effectiveWeight === 'number') ? item._effectiveWeight : (item?.weight || 0);
+}
+
+function isImplicitZeroItem(item) {
+    if (!item) return false;
+    if (item.obtained !== null && item.obtained !== undefined) return false;
+    return item.avg !== null && item.avg !== undefined && !isNaN(item.avg) && item.total > 0;
+}
+
+function getEffectiveObtained(item) {
+    if (!item) return null;
+    if (item.obtained !== null && item.obtained !== undefined) return item.obtained;
+    return isImplicitZeroItem(item) ? 0 : null;
 }
 
 function isTwoDecimalMatch(exact, displayed) {
@@ -1788,12 +1916,13 @@ function computeCourseStats(course) {
                 const w = getItemWeight(item);
                 catTotalWeight += w;
 
-                if (item.obtained !== null && item.obtained !== undefined) {
-                    catObtained += item.obtained;
+                const effObt = getEffectiveObtained(item);
+                if (effObt !== null) {
+                    catObtained += effObt;
                     catTotal += item.total;
                     if (w > 0 && item.total > 0) {
                         catWeight += w;
-                        catWtObtained += (item.obtained / item.total) * w;
+                        catWtObtained += (effObt / item.total) * w;
                         gradedCount++;
                     }
                 }
@@ -1806,8 +1935,8 @@ function computeCourseStats(course) {
                     }
                     hasAvg = true;
                 }
-                if (item.obtained !== null && item.obtained !== undefined && item.avg !== null && item.avg !== undefined) {
-                    comparableObtained += item.obtained;
+                if (effObt !== null && item.avg !== null && item.avg !== undefined) {
+                    comparableObtained += effObt;
                     comparableAvg += item.avg;
                 }
             }
@@ -2812,10 +2941,12 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             itemsTable.className = 'ff-items-table';
 
             cat.items.forEach(item => {
+                const isImplicitZero = isImplicitZeroItem(item);
+                const effObt = getEffectiveObtained(item);
                 const obtainedStr = (item.obtained !== null && item.obtained !== undefined) ? item.obtained : '-';
-                const itemPct = (item.total > 0 && item.obtained !== null && item.obtained !== undefined) ? (item.obtained / item.total * 100) : 0;
+                const itemPct = (item.total > 0 && effObt !== null) ? (effObt / item.total * 100) : 0;
                 const avgPct  = (item.avg !== null && item.avg !== undefined && item.total > 0) ? (item.avg / item.total * 100) : null;
-                const isItemBelow = avgPct !== null && item.obtained !== null && item.obtained !== undefined && itemPct < avgPct;
+                const isItemBelow = avgPct !== null && effObt !== null && itemPct < avgPct;
 
                 // Change detection badges
                 const courseKey = `${course.courseName}||${cat.name}||${item.label}`;
@@ -2844,13 +2975,19 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     ? `Contributes ${Number(effW.toFixed(3))}% to final grade (FLEX displays ${item.weight}%)`
                     : `Contributes ${item.weight}% to final grade`;
 
+                const valTitleAttr = isImplicitZero
+                    ? (item._isDropped
+                        ? ' title="No mark entered — dropped by Best-of-N"'
+                        : ' title="No mark entered, but class average is published — counted as 0 in totals"')
+                    : '';
+
                 row.innerHTML = `
                     <span class="ff-item-label ff-item-label-cell">
                         ${isItemBelow ? '<i class="ff-warn-icon">!</i>' : ''}
                         ${badge}<span class="ff-item-label-text" title="${esc(itemName)}">${esc(itemName)}</span>
                     </span>
                     <span class="ff-item-weightage ff-item-weightage-cell" title="${esc(wtTitle)}">${esc(String(item.weight))}%</span>
-                    <span class="ff-item-val ff-item-val-cell">${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
+                    <span class="ff-item-val ff-item-val-cell"${valTitleAttr}>${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
                     <span class="ff-item-avg ff-item-avg-cell">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
                     <span class="ff-item-minmax-cell">${minMaxHtml}</span>
                 `;
@@ -3484,6 +3621,9 @@ async function triggerTranscriptPrint(sems, triggerBtn = null) {
                 name: sem.name,
                 sgpa: sem.sgpa,
                 cgpa: sem.cgpa,
+                semCrHrs: sem.semCrHrs,
+                cumCrHrs: sem.cumCrHrs,
+                cumEarnedCrHrs: sem.cumEarnedCrHrs,
                 courses
             };
         });
@@ -4129,6 +4269,24 @@ window.ffRunTutorial = function() {
         window.ffWatch();
     }
     
+    function ensureEdgeFontsInjected() {
+        try {
+            if (!/\b(Edg|Firefox)\//.test(navigator.userAgent || '')) return;
+            if (document.getElementById('ff-edge-fonts')) return;
+            if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.getURL !== 'function') return;
+            const style = document.createElement('style');
+            style.id = 'ff-edge-fonts';
+            style.textContent = [
+                `@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400; font-display: swap; src: url('${chrome.runtime.getURL('assets/fonts/Inter-Regular.woff2')}') format('woff2'); }`,
+                `@font-face { font-family: 'Inter'; font-style: normal; font-weight: 500; font-display: swap; src: url('${chrome.runtime.getURL('assets/fonts/Inter-Medium.woff2')}') format('woff2'); }`,
+                `@font-face { font-family: 'Inter'; font-style: normal; font-weight: 600; font-display: swap; src: url('${chrome.runtime.getURL('assets/fonts/Inter-SemiBold.woff2')}') format('woff2'); }`,
+                `@font-face { font-family: 'Inter'; font-style: normal; font-weight: 700; font-display: swap; src: url('${chrome.runtime.getURL('assets/fonts/Inter-Bold.woff2')}') format('woff2'); }`
+            ].join('\n');
+            const target = document.head || document.documentElement || document.body;
+            if (target) target.appendChild(style);
+        } catch (e) {}
+    }
+
     function initReFlex() {
         if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) {
             clearPendingTutorialReplay();
@@ -4138,7 +4296,11 @@ window.ffRunTutorial = function() {
         if (isLoginOrLoggedOutPage()) {
             clearPendingTutorialReplay();
         }
+        if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent || '')) {
+            document.documentElement.classList.add('ff-firefox');
+        }
         initState();
+        ensureEdgeFontsInjected();
         loadCreditAndNcCaches();
         if (ffUIEnabled) startVisibilityAwarePolling();
         startWatch();
@@ -4149,6 +4311,7 @@ window.ffRunTutorial = function() {
             ffScrollActiveSidebarItem();
             cacheSidebarMarksUrl();
             if (window.ffInjectLoginToggle) window.ffInjectLoginToggle();
+            if (window.ffEnhanceLoginAutofill) window.ffEnhanceLoginAutofill();
             if (window.ffInjectRecaptchaThemer) window.ffInjectRecaptchaThemer();
             if (window.ffInjectUpdateNote) window.ffInjectUpdateNote();
         };

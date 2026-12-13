@@ -9,6 +9,10 @@
         const root = document.documentElement;
         if (!root) return;
 
+        if (typeof navigator !== 'undefined' && /\bFirefox\//.test(navigator.userAgent || '')) {
+            root.classList.add('ff-firefox');
+        }
+
         let uiEnabled = true;
         try {
             uiEnabled = localStorage.getItem('ff_ui_enabled') !== 'false';

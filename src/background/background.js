@@ -87,7 +87,97 @@ function runEmailQueueMutation(task) {
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (sender && sender.id && sender.id !== chrome.runtime.id) return;
 
-    if (request.action === 'LOGOUT_OAUTH') {
+    if (request.action === 'LOGIN_OAUTH') {
+        try {
+            if (!chrome.identity || typeof chrome.identity.launchWebAuthFlow !== 'function') {
+                sendResponse({ ok: false, error: 'Identity API unavailable' });
+                return;
+            }
+            const stateBytes = new Uint8Array(16);
+            crypto.getRandomValues(stateBytes);
+            const oauthState = Array.from(stateBytes, b => b.toString(16).padStart(2, '0')).join('');
+
+            const redirectUri = (typeof chrome.identity.getRedirectURL === 'function')
+                ? chrome.identity.getRedirectURL()
+                : `https://${chrome.runtime.id}.chromiumapp.org/`;
+            const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth' +
+                `?client_id=${encodeURIComponent(OAUTH_CLIENT_ID)}` +
+                `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+                `&response_type=code` +
+                `&access_type=offline` +
+                `&prompt=consent` +
+                `&state=${encodeURIComponent(oauthState)}` +
+                `&scope=${encodeURIComponent('https://www.googleapis.com/auth/userinfo.email')}`;
+
+            chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async (redirectUrl) => {
+                if (chrome.runtime.lastError || !redirectUrl) {
+                    const errMsg = chrome.runtime.lastError ? chrome.runtime.lastError.message : 'Unknown error';
+                    console.error('Auth Error:', errMsg);
+                    sendResponse({ ok: false, error: errMsg });
+                    return;
+                }
+
+                try {
+                    const params = new URL(redirectUrl).searchParams;
+                    if (params.get('state') !== oauthState) {
+                        throw new Error('OAuth state mismatch');
+                    }
+                    const code = params.get('code');
+                    if (!code) throw new Error('No authorization code returned');
+
+                    const tokenResponse = await fetch('https://reflex-notifier.shayanasim-dev.workers.dev/api/auth', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            client_id: OAUTH_CLIENT_ID,
+                            redirect_uri: redirectUri,
+                            code: code
+                        })
+                    });
+
+                    if (!tokenResponse.ok) {
+                        const errTxt = await tokenResponse.text();
+                        throw new Error('Worker token exchange failed: ' + errTxt);
+                    }
+
+                    const tokenData = await tokenResponse.json();
+                    const accessToken = tokenData.access_token;
+                    const refreshToken = tokenData.refresh_token;
+                    const expiresIn = tokenData.expires_in || 3599;
+
+                    if (!accessToken) throw new Error('No access token returned from worker');
+
+                    const userInfoResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                        headers: { 'Authorization': 'Bearer ' + accessToken }
+                    });
+                    const userInfo = await userInfoResponse.json();
+                    const userEmail = userInfo.email;
+                    if (!userEmail) throw new Error('Email not found');
+
+                    const prev = await storageLocalGet(['ff_auth_epoch', 'refreshToken', 'userEmail']);
+                    const savedRefresh = refreshToken || (prev && prev.userEmail === userEmail ? prev.refreshToken : undefined);
+                    const payload = {
+                        isLoggedIn: true,
+                        userEmail: userEmail,
+                        authToken: accessToken,
+                        tokenExpiry: Date.now() + (expiresIn * 1000),
+                        ff_auth_epoch: (Number(prev && prev.ff_auth_epoch) || 0) + 1
+                    };
+                    if (savedRefresh) payload.refreshToken = savedRefresh;
+                    await storageLocalSet(payload);
+                    sendResponse({ ok: true, userEmail });
+                } catch (err) {
+                    console.error('Secure OAuth Error:', err);
+                    sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+                }
+            });
+            return true;
+        } catch (err) {
+            console.error('ReFlex Background: LOGIN_OAUTH failed', err);
+            sendResponse({ ok: false, error: err && err.message ? err.message : String(err) });
+            return;
+        }
+    } else if (request.action === 'LOGOUT_OAUTH') {
         (async () => {
             try {
                 const res = await storageLocalGet(['authToken', 'refreshToken', 'ff_auth_epoch']);
@@ -154,6 +244,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const url = (sId === 'unknown') ? 'https://flexstudent.nu.edu.pk/Student/Marks' : 'https://flexstudent.nu.edu.pk/Student/StudentMarks';
                 const options = {
                     method: sId === 'unknown' ? 'GET' : 'POST',
+                    credentials: 'include',
                     headers: sId === 'unknown' ? undefined : { 'Content-Type': 'application/x-www-form-urlencoded' },
                     signal: controller.signal
                 };
@@ -254,6 +345,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         });
         return true;
     } else if (request.action === 'GENERATE_TRANSCRIPT_PDF') {
+        if (typeof chrome.offscreen === 'undefined' && typeof globalThis.ffGenerateTranscriptPdf === 'function') {
+            try {
+                const out = globalThis.ffGenerateTranscriptPdf(request.payload);
+                sendResponse(out);
+            } catch (e) {
+                console.error('ReFlex Background: Direct Transcript PDF generation failed', e);
+                sendResponse({ success: false, error: e.message || String(e) });
+            }
+            return;
+        }
         sendToOffscreen({ type: 'GENERATE_TRANSCRIPT_PDF', payload: request.payload })
             .then(result => {
                 sendResponse(result || { success: false, error: 'Offscreen PDF generation failed' });
@@ -475,7 +576,9 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
                     chrome.storage.local.set({ email_auth_notified_time: Date.now() });
                     chrome.notifications.create({
                         type: 'basic',
-                        iconUrl: 'assets/icons/reflex-icon-128.png',
+                        iconUrl: (chrome.runtime && typeof chrome.runtime.getURL === 'function')
+                            ? chrome.runtime.getURL('assets/icons/reflex-icon-128.png')
+                            : 'assets/icons/reflex-icon-128.png',
                         title: 'ReFlex Email Alert',
                         message: 'Failed to send email: Your Google session expired. Please open the ReFlex popup to log in again.'
                     });
@@ -511,7 +614,9 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
                         chrome.storage.local.set({ email_error_notified_time: Date.now() });
                         chrome.notifications.create({
                             type: 'basic',
-                            iconUrl: 'assets/icons/reflex-icon-128.png',
+                            iconUrl: (chrome.runtime && typeof chrome.runtime.getURL === 'function')
+                                ? chrome.runtime.getURL('assets/icons/reflex-icon-128.png')
+                                : 'assets/icons/reflex-icon-128.png',
                             title: 'ReFlex Email Delayed',
                             message: 'Could not deliver grade alert email right now. ReFlex will retry automatically.'
                         });
@@ -571,7 +676,7 @@ function isAuthOrChallengeHtml(res, html) {
 
 async function checkGradesInBackground() {
     try {
-        const res = await fetch('https://flexstudent.nu.edu.pk/Student/Marks');
+        const res = await fetch('https://flexstudent.nu.edu.pk/Student/Marks', { credentials: 'include' });
         if (!res.ok) return;
 
         const html = await res.text();
@@ -634,6 +739,7 @@ async function checkGradesInBackground() {
                     
                     const oldRes = await fetch('https://flexstudent.nu.edu.pk/Student/StudentMarks', {
                         method: 'POST',
+                        credentials: 'include',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                         body: postBody.toString()
                     });
@@ -751,6 +857,14 @@ async function sendToOffscreen(message) {
 }
 
 async function parseHtmlOffscreen(html) {
+    if (typeof chrome.offscreen === 'undefined' && typeof globalThis.ffParseMarksHtml === 'function') {
+        try {
+            return globalThis.ffParseMarksHtml(html);
+        } catch (e) {
+            console.error('ReFlex Background: Direct HTML parse failed', e);
+            return null;
+        }
+    }
     const response = await sendToOffscreen({ type: 'PARSE_MARKS', html: html });
     if (response && response.success) {
         return {

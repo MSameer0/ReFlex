@@ -39,13 +39,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // Gracefully handle platforms without chrome.identity (e.g., Firefox for Android)
+    const hasIdentityApi = typeof chrome !== 'undefined' && chrome.identity && typeof chrome.identity.launchWebAuthFlow === 'function';
+    if (!hasIdentityApi && loginBtn) {
+        loginBtn.style.display = 'none';
+        const descEl = loginSection ? loginSection.querySelector('.setting-desc') : null;
+        if (descEl) {
+            descEl.textContent = 'Email notifications are available on desktop Chrome, Edge, and Firefox.';
+        }
+    }
+
+    if (chrome.storage && chrome.storage.onChanged) {
+        chrome.storage.onChanged.addListener((changes, areaName) => {
+            if (areaName !== 'local' || !changes.userEmail) return;
+            updateLoginUI(changes.userEmail.newValue || null);
+        });
+    }
+
     // Login button logic
     const OAUTH_CLIENT_ID = '650320840540-bjo54gekj5o1m0s5cmekiq6c86op2f5e.apps.googleusercontent.com';
+    const shouldUseBackgroundOAuth = /\b(Edg|Firefox)\//.test(navigator.userAgent || '');
 
-    loginBtn.addEventListener('click', () => {
-        loginBtn.disabled = true;
-        loginBtn.textContent = 'Authenticating securely...';
-        
+    function runInlineOAuthFlow() {
         const stateBytes = new Uint8Array(16);
         crypto.getRandomValues(stateBytes);
         const oauthState = Array.from(stateBytes, b => b.toString(16).padStart(2, '0')).join('');
@@ -142,6 +157,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 }, 3000);
             }
         });
+    }
+
+    loginBtn.addEventListener('click', () => {
+        loginBtn.disabled = true;
+        loginBtn.textContent = 'Authenticating securely...';
+
+        if (shouldUseBackgroundOAuth) {
+            try {
+                chrome.runtime.sendMessage({ action: 'LOGIN_OAUTH' }, (res) => {
+                    if (chrome.runtime.lastError || !res) {
+                        runInlineOAuthFlow();
+                        return;
+                    }
+                    if (res.ok && res.userEmail) {
+                        loginBtn.textContent = `✓ Logged in as: ${res.userEmail}`;
+                        loginBtn.style.backgroundColor = 'var(--success-color)';
+                        loginBtn.disabled = true;
+                        updateLoginUI(res.userEmail);
+                    } else {
+                        console.error('Auth Error:', res.error || 'Unknown error');
+                        loginBtn.textContent = 'Error Authenticating';
+                        loginBtn.style.backgroundColor = 'var(--danger-color)';
+                        setTimeout(() => {
+                            resetLoginBtn();
+                        }, 3000);
+                    }
+                });
+            } catch (err) {
+                runInlineOAuthFlow();
+            }
+            return;
+        }
+
+        runInlineOAuthFlow();
     });
 
     // Logout logic (delegated to background service worker to prevent refresh races and URL token leaks)

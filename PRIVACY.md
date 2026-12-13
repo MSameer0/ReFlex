@@ -1,6 +1,6 @@
 # ReFlex - Privacy Policy
 
-**Last updated:** December 6, 2026
+**Last updated:** December 10, 2026
 
 ## Overview
 
@@ -20,7 +20,7 @@ ReFlex reads content from the FAST-NUCES Flex student portal (`flexstudent.nu.ed
 
 **How it is used:** Portal data is used to build the dashboard, calculate local GPA/attendance helpers, detect new or updated marks, and show visual update badges.
 
-**How it is protected:** Academic dashboard data and marks snapshots are stored locally on your device using Chrome extension storage. ReFlex does not sell your data, use analytics, or use tracking pixels.
+**How it is protected:** Academic dashboard data and marks snapshots are stored locally on your device using browser extension storage. ReFlex does not sell your data, use analytics, or use tracking pixels.
 
 ### 2. Google Account Email for Optional Notifications
 
@@ -45,7 +45,7 @@ The Cloudflare Worker uses this information only to send an email alert through 
 
 ## Data Stored Locally
 
-ReFlex uses Chrome extension storage to persist:
+ReFlex uses browser extension storage to persist:
 
 | Data | Purpose | Storage Type |
 |------|---------|--------------|
@@ -72,7 +72,7 @@ You can clear locally stored data by logging out of email notifications, clearin
 | `storage` | Saves settings, local marks snapshots, OAuth notification state, queued email alerts, and GPA Planner selections. |
 | `identity` | Runs the Google OAuth sign-in flow for optional email notifications. |
 | `alarms` | Allows periodic background checks for grade updates and pending email delivery. |
-| `offscreen` | Parses Flex portal HTML in the Manifest V3 background context without opening a visible tab. |
+| `offscreen` | Parses Flex portal HTML in the Manifest V3 background context without opening a visible tab (Chromium only; Firefox parses directly in the background event page). |
 | `notifications` | Shows local browser notifications if email delivery or authentication needs user attention. |
 | `host_permissions` for `https://flexstudent.nu.edu.pk/*` | Allows ReFlex to run only on the FAST-NUCES Flex student portal and fetch portal pages needed for grade checks. |
 

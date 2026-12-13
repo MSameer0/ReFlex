@@ -308,10 +308,12 @@
         };
 
         let renderedCount = 0;
+        let runningFallbackCr = 0;
         for (const sem of sems) {
             if (!sem) continue;
 
-            const body = Array.isArray(sem.courses) ? sem.courses.filter(Boolean).map(c => {
+            const validCourses = Array.isArray(sem.courses) ? sem.courses.filter(Boolean) : [];
+            const body = validCourses.map(c => {
                 const cr = parseFloat(c.crhrs) || 0;
                 const pts = parseFloat(c.points) || 0;
                 return [
@@ -322,9 +324,19 @@
                     normalizePdfText(c.grade, '-'),
                     normalizePdfText(c.gpaText, 'N/A')
                 ];
-            }) : [];
+            });
 
             if (body.length === 0) continue;
+
+            const fallbackSemCr = validCourses.reduce((sum, c) => sum + (parseFloat(c.crhrs) || 0), 0);
+            runningFallbackCr += fallbackSemCr;
+            const formatCrVal = (val, fallback) => {
+                const raw = (val !== undefined && val !== null && val !== '') ? val : fallback;
+                const num = Number(raw);
+                return Number.isFinite(num) ? fmt(num) : normalizePdfText(raw, '0');
+            };
+            const semCrText = formatCrVal(sem.semCrHrs, fallbackSemCr);
+            const cumCrText = formatCrVal(sem.cumCrHrs, runningFallbackCr);
 
             if (renderedCount > 0) {
                 doc.addPage();
@@ -341,6 +353,11 @@
             const cgpa = normalizePdfText(sem.cgpa, 'N/A');
             doc.text(`SGPA: ${sgpa}    CGPA: ${cgpa}`, doc.width - margin, currentY, {
                 fontSize: 12, bold: true, rgb: [0, 0, 0], align: 'right'
+            });
+            currentY += 14;
+
+            doc.text(`Semester Cr: ${semCrText}    Total Cr: ${cumCrText}`, doc.width - margin, currentY, {
+                fontSize: 9.5, bold: false, rgb: [90, 90, 90], align: 'right'
             });
             currentY += 8;
 
