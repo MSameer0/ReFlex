@@ -1,11 +1,12 @@
-# ReFlex — FAST-NUCES Flex Portal Chrome Extension
+# ReFlex — FAST-NUCES Flex Portal Browser Extension
 
 [![Chrome Web Store Version](https://img.shields.io/chrome-web-store/v/hljpjnkdjelocgcgocknamkjafgbfkfg.svg?label=Chrome%20Web%20Store&color=blue&logo=googlechrome&logoColor=white&style=for-the-badge)](https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg)
+[![Firefox Add-ons](https://img.shields.io/amo/v/reflex-fast.svg?label=Firefox%20Add-ons&color=orange&logo=firefoxbrowser&logoColor=white&style=for-the-badge)](https://addons.mozilla.org/en-US/firefox/addon/reflex-fast/)
 [![Tutorial/Showcase](https://img.shields.io/badge/Tutorial%2FShowcase-Watch_Video-red?logo=youtube&logoColor=white&style=for-the-badge)](https://drive.google.com/file/d/1lry20sllleA1AT1_nennfn8N0foRct6B/view?usp=sharing)
 
 The official FAST Flex portal works. It just barely does.
 
-ReFlex is a Chrome extension for the FAST-NUCES FlexStudent portal that completely replaces the official Flex experience with a handcrafted, premium dashboard. Built by a FAST student, for FAST students — every single feature was designed to solve a real frustration with the original UI.
+ReFlex is a browser extension (Chrome, Edge, Brave, and Firefox Desktop & Android) for the FAST-NUCES FlexStudent portal that completely replaces the official Flex experience with a handcrafted, premium dashboard. Built by a FAST student, for FAST students — every single feature was designed to solve a real frustration with the original UI.
 
 ---
 
@@ -74,15 +75,15 @@ ReFlex is a Chrome extension for the FAST-NUCES FlexStudent portal that complete
 
 #### ⚡ Performance & Privacy
 - **Zero Third-Party Dependencies & Compressed Assets** — No React, no jQuery, no external bloat. ReFlex is 100% pure vanilla JavaScript with a built-in zero-dependency PDF generator and compressed WOFF2 fonts & icons for near-instant loading.
-- **Per-Student Storage Isolation & Stateless Sync** — Your marks snapshot, baselines, planner selections, and UI settings are scoped per student Roll Number / account identifier in Chrome's local storage so shared browsers never mix data. If you enable Email Alerts, your email address and grade summaries are routed securely through a 100% stateless Cloudflare Worker to deliver the email. Nothing is ever saved to a database. Your academic data stays yours.
-- **Manifest V3 Compliant** — Built to the latest Chrome Extension security standard with a minimal, honest permission set.
+- **Per-Student Storage Isolation & Stateless Sync** — Your marks snapshot, baselines, planner selections, and UI settings are scoped per student Roll Number / account identifier in your browser's local storage so shared browsers never mix data. If you enable Email Alerts, your email address and grade summaries are routed securely through a 100% stateless Cloudflare Worker to deliver the email. Nothing is ever saved to a database. Your academic data stays yours.
+- **Manifest V3 Compliant** — Built to the latest browser extension security standard with a minimal, honest permission set.
 - **Detailed Release History** — See [CHANGELOG.md](./CHANGELOG.md) for full v3.0.0 release notes.
 
 ---
 
 ### 🛡️ Permissions Used
 - `identity` — Securely fetches your Google email address to send you grade notification alerts (no passwords accessed).
-- `alarms` & `offscreen` — Allows the extension to silently wake up in the background and check for grade updates without opening visible browser tabs.
+- `alarms` & `offscreen` — Allows the extension to silently wake up in the background and check for grade updates without opening visible browser tabs (`offscreen` is Chromium-only; Firefox parses directly in the background event page).
 - `storage` — Saves your marks snapshot locally so it can detect NEW and UPDATED grades, and saves your UI preferences.
 - `notifications` — Displays native browser alerts if your Google login expires or an email fails to send.
 - `host_permissions` — Scoped strictly to `https://flexstudent.nu.edu.pk/*` to inject the UI securely over HTTPS on the university portal only.
@@ -91,11 +92,17 @@ ReFlex is a Chrome extension for the FAST-NUCES FlexStudent portal that complete
 
 ## 🚀 Installation
 
-### 🌐 Install from Chrome Web Store (Recommended)
+### 🌐 Install from Chrome Web Store (Chrome, Edge, Brave — Recommended)
 
 You can install ReFlex officially from the Chrome Web Store to get automatic updates:
 
 [![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-Install_Now-blue?logo=googlechrome&logoColor=white&style=for-the-badge)](https://chromewebstore.google.com/detail/reflex/hljpjnkdjelocgcgocknamkjafgbfkfg)
+
+### 🦊 Install from Firefox Add-ons (Desktop & Android)
+
+Install ReFlex officially for Firefox Desktop and Firefox for Android *(Gmail background email alerts require Desktop)*:
+
+[![Firefox Add-ons](https://img.shields.io/badge/Firefox_Add--ons-Install_Now-orange?logo=firefoxbrowser&logoColor=white&style=for-the-badge)](https://addons.mozilla.org/en-US/firefox/addon/reflex-fast/)
 
 ---
 
