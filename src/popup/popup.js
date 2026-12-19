@@ -9,21 +9,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const loginBtn = document.getElementById('loginBtn');
     const logoutBtn = document.getElementById('logoutBtn');
     const userEmailDisplay = document.getElementById('userEmailDisplay');
-    const autoSignInInactiveSection = document.getElementById('autoSignInInactiveSection');
-    const autoSignInActiveSection = document.getElementById('autoSignInActiveSection');
+    const autoSignInCard = document.getElementById('autoSignInCard');
     const autoSignInRollDisplay = document.getElementById('autoSignInRollDisplay');
     const clearAutoSignInBtn = document.getElementById('clearAutoSignInBtn');
 
     function updateAutoSignInUI(meta) {
-        if (!autoSignInInactiveSection || !autoSignInActiveSection) return;
+        if (!autoSignInCard) return;
         const active = Boolean(meta && meta.enabled && typeof meta.roll === 'string' && meta.roll.trim());
         if (active) {
-            autoSignInInactiveSection.style.display = 'none';
-            autoSignInActiveSection.style.display = 'flex';
-            if (autoSignInRollDisplay) autoSignInRollDisplay.textContent = meta.roll;
+            autoSignInCard.style.display = 'flex';
+            if (autoSignInRollDisplay) autoSignInRollDisplay.textContent = `✓ ${meta.roll}`;
         } else {
-            autoSignInInactiveSection.style.display = 'flex';
-            autoSignInActiveSection.style.display = 'none';
+            autoSignInCard.style.display = 'none';
             if (autoSignInRollDisplay) autoSignInRollDisplay.textContent = '';
         }
     }

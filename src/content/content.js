@@ -1482,20 +1482,20 @@ function ffInitLoginAutoSignIn() {
 window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 
 // ══════════════════════════════════════════════════════════════════════════
-// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v3.0)
+// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v3.2)
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v300',
-    storageKey: 'ff_update_v300_note_dismissed',
-    pillText: "🎉 What's New in v3.0",
+    versionKey: 'v320',
+    storageKey: 'ff_update_v320_note_dismissed',
+    pillText: "🎉 What's New in v3.2",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v3.0",
-    subtitle: "ReFlex has been updated to v3.0!",
+    badgeText: "🎉 WHAT'S NEW IN v3.2",
+    subtitle: "ReFlex has been updated to v3.2!",
     highlights: [
-        { title: "Live CGPA Planner & Transcript Upgrades:", desc: "Live CGPA projection with 8-tier colors, compact toggle, and accurate repeat-course CGPA with Repeat badges." },
-        { title: "Animated Marks & Smarter Attendance:", desc: "Elastic swerve progress bar with pulsing stream, exact weight reconciliation, subject tab warning dots, 100% click-to-roll messages, and a retractable sidebar." },
-        { title: "Faster, Lighter & Safer:", desc: "Tiny zero-dependency PDF exporter, compressed fonts & icons, unified dropdowns, keyboard tab navigation, and per-student data isolation." }
+        { title: "Remember Me ACTUALLY Works Now!", desc: "Tick it once and ReFlex auto-signs you back in — even after timeouts or restarts." },
+        { title: "Cleaner, Faster Login:", desc: "Fixed Turnstile glitches, Inputmask races, and redirect loops." },
+        { title: "Local & Safe:", desc: "Encrypted on-device, wiped on Logout, and toggleable in the popup." }
     ],
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
@@ -4832,7 +4832,7 @@ window.ffRunTutorial = function() {
         steps.push({
             el: topbarControls,
             title: 'Controls & Extension Menu',
-            text: 'Use these topbar switches anytime to toggle the ReFlex UI or Light/Dark mode. Open the ReFlex icon in your browser toolbar for Email Notifications, feedback, and tutorial replay!',
+            text: 'Use these topbar switches to toggle ReFlex UI or Light/Dark mode. Open the ReFlex toolbar icon for Email Notifications, Auto Sign-In, feedback, and tutorial replay!',
             pos: 'bottom'
         });
     }
@@ -4891,6 +4891,24 @@ window.ffRunTutorial = function() {
     let activeEl = null;
     let activeOrigZ = '';
     let activeOrigPos = '';
+    let activeOrigShadow = '';
+    let activeOrigRadius = '';
+    let elevatedHeader = null;
+    let elevatedHeaderOrigZ = '';
+
+    function restoreActiveStyles() {
+        if (activeEl) {
+            activeEl.style.zIndex = activeOrigZ;
+            activeEl.style.position = activeOrigPos;
+            activeEl.style.boxShadow = activeOrigShadow;
+            activeEl.style.borderRadius = activeOrigRadius;
+        }
+        if (elevatedHeader) {
+            elevatedHeader.style.zIndex = elevatedHeaderOrigZ;
+            elevatedHeader = null;
+            elevatedHeaderOrigZ = '';
+        }
+    }
 
     const tutorialInterval = setInterval(() => {
         if (!activeEl) return;
@@ -4931,10 +4949,7 @@ window.ffRunTutorial = function() {
     }, 50);
 
     function renderStep() {
-        if (activeEl) {
-            activeEl.style.zIndex = activeOrigZ;
-            activeEl.style.position = activeOrigPos;
-        }
+        restoreActiveStyles();
 
         if (currentStep >= steps.length) {
             closeActiveCustomSelect(false);
@@ -4971,9 +4986,25 @@ window.ffRunTutorial = function() {
         
         activeOrigZ = activeEl.style.zIndex;
         activeOrigPos = activeEl.style.position;
+        activeOrigShadow = activeEl.style.boxShadow;
+        activeOrigRadius = activeEl.style.borderRadius;
         const compPos = window.getComputedStyle(activeEl).position;
         if (compPos === 'static') activeEl.style.position = 'relative';
         activeEl.style.zIndex = '100001';
+
+        if (activeEl.id === 'ff-topbar-controls') {
+            const hdr = activeEl.closest('#m_header, .m-header');
+            if (hdr) {
+                elevatedHeader = hdr;
+                elevatedHeaderOrigZ = hdr.style.zIndex;
+                hdr.style.zIndex = '100001';
+            }
+            const isDark = document.documentElement.classList.contains('ff-dark');
+            const ringColor = isDark ? 'rgba(56, 189, 248, 0.9)' : 'rgba(37, 99, 235, 0.9)';
+            const glowColor = isDark ? 'rgba(56, 189, 248, 0.32)' : 'rgba(37, 99, 235, 0.25)';
+            activeEl.style.borderRadius = '9999px';
+            activeEl.style.boxShadow = `0 0 0 3px ${ringColor}, 0 0 18px ${glowColor}`;
+        }
         
         activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
@@ -5056,10 +5087,7 @@ window.ffRunTutorial = function() {
         if (window.ffTearDownTutorial === forceTeardown) {
             window.ffTearDownTutorial = null;
         }
-        if (activeEl) {
-            activeEl.style.zIndex = activeOrigZ;
-            activeEl.style.position = activeOrigPos;
-        }
+        restoreActiveStyles();
         if (immediate) {
             overlay.remove();
             tooltip.remove();
