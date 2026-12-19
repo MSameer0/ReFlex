@@ -2721,6 +2721,39 @@ suite('Firefox', 'ffMountFirefoxMobileHeader mounts nav into hamburger parent on
     assert.strictEqual(docRoot.classList.contains('ff-fx-mobile-mounted'), false);
 });
 
+suite('UI', 'Custom portal loader styles #overlay23 frosted orbit pill + top bar without forcing display', () => {
+    const css = readRootFile('src/content/styles.css');
+
+    // Core selectors & keyframes exist
+    assert.ok(/html\.ff-enabled\s+#overlay23[\s\S]*?backdrop-filter:\s*blur\(/.test(css), 'Missing #overlay23 frosted backdrop');
+    assert.ok(/html\.ff-dark\s+#overlay23\s*\{/.test(css), 'Missing dark mode #overlay23 backdrop');
+    assert.ok(/#overlay23::before/.test(css) && /#overlay23::after/.test(css), 'Missing sweeping top bar pseudo-elements');
+    assert.ok(/#overlay23\s+\.loader-box/.test(css), 'Missing #overlay23 .loader-box pill styling');
+    assert.ok(/#overlay23\s+\.loader-box::before/.test(css), 'Missing orbit ring spinner pseudo-element');
+    assert.ok(/@keyframes\s+ff-loader-spin/.test(css), 'Missing ff-loader-spin keyframes');
+    assert.ok(/@keyframes\s+ff-loader-topsweep/.test(css), 'Missing ff-loader-topsweep keyframes');
+
+    // Native gif and line breaks are hidden inside the pill
+    assert.ok(/#overlay23\s+\.loader-box\s+img/.test(css) && /#overlay23\s+\.loader-box\s+br/.test(css), 'Must hide native Loader.gif and <br>');
+
+    // Harmonized blockUI rules exist
+    assert.ok(/\.blockUI\.blockOverlay/.test(css), 'Missing harmonized .blockUI.blockOverlay');
+    assert.ok(/\.blockUI\.blockMsg/.test(css) && /\.blockUI\.blockPage/.test(css), 'Missing harmonized .blockUI.blockMsg/.blockPage');
+
+    // Animation curves & GPU-composited top sweep (must stay animated even under prefers-reduced-motion)
+    assert.ok(/#overlay23\s+\.loader-box::before[\s\S]*?cubic-bezier\(0\.55,\s*0\.15,\s*0\.45,\s*0\.85\)/.test(css), 'Orbit ring must use eased cubic-bezier spin curve');
+    assert.ok(/@keyframes\s+ff-loader-topsweep\s*\{[\s\S]*?translate3d\(-100%,\s*0,\s*0\)[\s\S]*?translate3d\(100vw,\s*0,\s*0\)/.test(css), 'Top sweep must use GPU translate3d');
+    assert.ok(!/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?#overlay23::after[\s\S]*?animation:\s*none/.test(css), 'Must not freeze #overlay23::after under prefers-reduced-motion');
+    assert.ok(/@media\s+print\s*\{[\s\S]*?#overlay23,\s*\.blockUI\s*\{\s*display:\s*none\s*!important;/.test(css), 'Missing print suppression for #overlay23 and .blockUI');
+
+    // Critical safety invariant: never override #overlay23 display outside @media print
+    const overlayBlocks = [...css.matchAll(/#overlay23\s*\{([^}]*)\}/g)];
+    assert.ok(overlayBlocks.length >= 2, 'Expected light and dark #overlay23 blocks');
+    for (const m of overlayBlocks) {
+        assert.ok(!/display\s*:\s*(flex|block|inline-flex)\b/i.test(m[1]), 'Must never force display flex/block on #overlay23');
+    }
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

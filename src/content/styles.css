@@ -1855,23 +1855,161 @@ html.ff-dark :is(select, .form-control) {
 html.ff-enabled:not(.ff-dark) select:not([class*="ff-"]) {
     padding-right: 32px !important;
 }
-html.ff-enabled .blockUI.blockMsg,
-html.ff-enabled .blockUI.blockPage {
-    background: #ffffff !important;
-    color: #1e293b !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 12px !important;
-    padding: 14px 22px !important;
-    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
-    font-family: 'Inter', -apple-system, sans-serif !important;
+/* ReFlex Custom Portal Loader (#overlay23: Frosted Orbit Pill + Sweeping Top Bar) */
+/* NOTE: Never set `display` on #overlay23 outside @media print — Flex toggles it via inline style. */
+html.ff-enabled #overlay23,
+html.ff-dark #overlay23 {
+    background-color: rgba(241, 245, 249, 0.62) !important;
+    backdrop-filter: blur(2.5px) !important;
+    -webkit-backdrop-filter: blur(2.5px) !important;
+    z-index: 10000 !important;
+}
+html.ff-dark #overlay23 {
+    background-color: rgba(6, 11, 22, 0.58) !important;
+}
+html.ff-enabled #overlay23::before,
+html.ff-dark #overlay23::before {
+    content: "" !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: 3px !important;
+    background: rgba(15, 23, 42, 0.1) !important;
+    z-index: 10002 !important;
+    pointer-events: none !important;
+}
+html.ff-dark #overlay23::before {
+    background: rgba(148, 163, 184, 0.16) !important;
+}
+html.ff-enabled #overlay23::after,
+html.ff-dark #overlay23::after {
+    content: "" !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 42vw !important;
+    height: 3px !important;
+    border-radius: 9999px !important;
+    z-index: 10003 !important;
+    pointer-events: none !important;
+    will-change: transform !important;
+    background: linear-gradient(90deg, transparent, #2563EB, #0284C7, transparent) !important;
+    box-shadow: 0 0 10px rgba(37, 99, 235, 0.55) !important;
+    animation: ff-loader-topsweep 1.25s ease-in-out infinite !important;
+}
+html.ff-dark #overlay23::after {
+    background: linear-gradient(90deg, transparent, #38BDF8, #0EA5E9, transparent) !important;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.7) !important;
+}
+html.ff-enabled #overlay23 .loader-box br,
+html.ff-enabled #overlay23 .loader-box img,
+html.ff-dark #overlay23 .loader-box br,
+html.ff-dark #overlay23 .loader-box img {
+    display: none !important;
+}
+html.ff-enabled #overlay23 .loader-box,
+html.ff-dark #overlay23 .loader-box {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 13px !important;
+    width: auto !important;
+    max-width: calc(100vw - 32px) !important;
+    padding: 14px 28px !important;
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.9) !important;
+    color: #0F172A !important;
+    border: 1px solid rgba(37, 99, 235, 0.24) !important;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 0 22px rgba(37, 99, 235, 0.2) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 0.98rem !important;
     font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+    line-height: 1.25 !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+    z-index: 10001 !important;
+}
+html.ff-dark #overlay23 .loader-box {
+    background: rgba(13, 24, 43, 0.86) !important;
+    color: #F4EDE0 !important;
+    border: 1px solid rgba(56, 189, 248, 0.28) !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 24px rgba(56, 189, 248, 0.28) !important;
+}
+html.ff-enabled #overlay23 .loader-box::before,
+html.ff-dark #overlay23 .loader-box::before {
+    content: "" !important;
+    width: 20px !important;
+    height: 20px !important;
+    flex-shrink: 0 !important;
+    border-radius: 50% !important;
+    will-change: transform !important;
+    border: 2.5px solid rgba(15, 23, 42, 0.12) !important;
+    border-top-color: #2563EB !important;
+    border-right-color: #2563EB !important;
+    animation: ff-loader-spin 0.78s cubic-bezier(0.55, 0.15, 0.45, 0.85) infinite !important;
+}
+html.ff-dark #overlay23 .loader-box::before {
+    border-color: rgba(148, 163, 184, 0.18) !important;
+    border-top-color: #38BDF8 !important;
+    border-right-color: #38BDF8 !important;
+}
+
+/* Harmonized jquery.blockUI overlay & pill */
+html.ff-enabled .blockUI.blockOverlay,
+html.ff-dark .blockUI.blockOverlay {
+    background-color: rgba(241, 245, 249, 0.62) !important;
+    backdrop-filter: blur(2.5px) !important;
+    -webkit-backdrop-filter: blur(2.5px) !important;
+    opacity: 1 !important;
+}
+html.ff-dark .blockUI.blockOverlay {
+    background-color: rgba(6, 11, 22, 0.58) !important;
+}
+html.ff-enabled .blockUI.blockMsg,
+html.ff-enabled .blockUI.blockPage,
+html.ff-dark .blockUI.blockMsg,
+html.ff-dark .blockUI.blockPage {
+    background: rgba(255, 255, 255, 0.9) !important;
+    color: #0F172A !important;
+    border: 1px solid rgba(37, 99, 235, 0.24) !important;
+    border-radius: 9999px !important;
+    padding: 14px 28px !important;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 0 22px rgba(37, 99, 235, 0.2) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 0.98rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
 }
 html.ff-dark .blockUI.blockMsg,
 html.ff-dark .blockUI.blockPage {
-    background: #0D182B !important;
+    background: rgba(13, 24, 43, 0.86) !important;
     color: #F4EDE0 !important;
-    border: 1px solid #1E2F4D !important;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+    border: 1px solid rgba(56, 189, 248, 0.28) !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 24px rgba(56, 189, 248, 0.28) !important;
+}
+
+@keyframes ff-loader-spin {
+    to { transform: rotate(360deg); }
+}
+@keyframes ff-loader-topsweep {
+    0% { transform: translate3d(-100%, 0, 0); }
+    100% { transform: translate3d(100vw, 0, 0); }
+}
+@media print {
+    #overlay23,
+    .blockUI {
+        display: none !important;
+    }
 }
 
 /* Unified Login / Portal Input-Group Addon & Control Rounding */
