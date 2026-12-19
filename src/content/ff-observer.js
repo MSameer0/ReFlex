@@ -291,11 +291,12 @@ function handleNavChange() {
         return;
     }
 
-    if (location.pathname.toLowerCase().includes('/login') || location.hash.toLowerCase().includes('/login')) {
+    const isLoginRoute = location.pathname.toLowerCase().includes('/login') || location.hash.toLowerCase().includes('/login');
+    if (isLoginRoute) {
         try { sessionStorage.removeItem('ff_pending_tutorial_replay'); } catch (e) {}
+    } else {
+        syncSidebar();
     }
-
-    syncSidebar();
 
     const url = location.href.toLowerCase();
     const key = isMarksRoute(url)       ? 'marks'

@@ -47,6 +47,40 @@
         try {
             if (localStorage.getItem('ff_theme') === 'dark') {
                 root.classList.add('ff-dark');
+                if ((path.includes('/login') || location.href.toLowerCase().includes('/login')) && typeof MutationObserver === 'function') {
+                    const stampDarkCaptcha = (node) => {
+                        if (!node || node.nodeType !== 1) return;
+                        try {
+                            if (node.matches && node.matches('.g-recaptcha, .cf-turnstile') && !node.hasAttribute('data-theme')) {
+                                node.setAttribute('data-theme', 'dark');
+                            }
+                            if (node.querySelectorAll) {
+                                node.querySelectorAll('.g-recaptcha:not([data-theme]), .cf-turnstile:not([data-theme])').forEach(el => {
+                                    el.setAttribute('data-theme', 'dark');
+                                });
+                            }
+                        } catch (e) {}
+                    };
+                    const captchaObserver = new MutationObserver((mutations) => {
+                        for (const m of mutations) {
+                            if (!m.addedNodes) continue;
+                            for (const n of m.addedNodes) {
+                                stampDarkCaptcha(n);
+                            }
+                        }
+                    });
+                    stampDarkCaptcha(root);
+                    captchaObserver.observe(root, { childList: true, subtree: true });
+                    const stopCaptchaObserver = () => {
+                        try { captchaObserver.disconnect(); } catch (e) {}
+                    };
+                    if (typeof document.addEventListener === 'function') {
+                        document.addEventListener('DOMContentLoaded', stopCaptchaObserver, { once: true });
+                    }
+                    if (typeof setTimeout === 'function') {
+                        setTimeout(stopCaptchaObserver, 5000);
+                    }
+                }
             }
         } catch (e) {}
     } catch (e) {}

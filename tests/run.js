@@ -1707,6 +1707,58 @@ suite('Firefox', 'recaptcha-themer.js handles Firefox Xray Vision cross-compartm
     assert.strictEqual(widgetAttrs['data-theme'], 'dark', 'Must fall back to documentElement.classList ff-dark on Xray throw');
 });
 
+suite('RecaptchaThemer', 'Does not tear down mounted widgets on initial load and calls turnstile.remove on manual theme toggle', () => {
+    const recaptchaSrc = readRootFile('src/content/recaptcha-themer.js');
+    const listeners = {};
+    let replaceCalls = 0;
+    let removeCalls = 0;
+    let renderCalls = 0;
+    const widget = {
+        dataset: {},
+        childElementCount: 1,
+        attrs: { 'data-sitekey': 'test-sitekey' },
+        hasAttribute(k) { return k in this.attrs; },
+        getAttribute(k) { return this.attrs[k] ?? null; },
+        setAttribute(k, v) { this.attrs[k] = v; },
+        cloneNode() {
+            return {
+                dataset: {},
+                attrs: {},
+                setAttribute(k, v) { this.attrs[k] = v; }
+            };
+        },
+        parentNode: {
+            replaceChild() { replaceCalls++; }
+        }
+    };
+    const sandbox = {
+        console,
+        document: {
+            documentElement: { classList: { contains: (c) => c === 'ff-dark' } },
+            querySelectorAll: (sel) => (sel === '.g-recaptcha' ? [widget] : [])
+        },
+        window: {
+            addEventListener: (ev, fn) => { listeners[ev] = fn; },
+            grecaptcha: { render: () => { renderCalls++; return 1; } },
+            turnstile: { remove: () => { removeCalls++; } }
+        }
+    };
+    sandbox.window.document = sandbox.document;
+    vm.createContext(sandbox);
+    vm.runInContext(recaptchaSrc, sandbox);
+
+    // Initial load must NOT clone/replace or double-render an already-mounted widget
+    assert.strictEqual(replaceCalls, 0, 'Initial load must not replace an already-mounted widget');
+    assert.strictEqual(renderCalls, 0, 'Initial load must not double-render an already-mounted widget');
+    assert.strictEqual(widget.getAttribute('data-theme'), 'dark', 'Initial load should stamp data-theme="dark"');
+
+    // Manual theme toggle MUST call turnstile.remove() before replacing/re-rendering
+    listeners['ff-theme-changed']({ detail: { isDark: true } });
+    assert.strictEqual(removeCalls, 1, 'Manual theme toggle must call turnstile.remove before remounting');
+    assert.strictEqual(replaceCalls, 1, 'Manual theme toggle should replace widget once');
+    assert.strictEqual(renderCalls, 1, 'Manual theme toggle should re-render widget once');
+});
+
 suite('Firefox', 'scripts/pack.js buildFirefoxManifest produces valid Firefox MV3 manifest without modifying root', () => {
     const { buildFirefoxManifest } = require(path.join(ROOT, 'scripts', 'pack.js'));
     const chromeManifest = JSON.parse(readRootFile('manifest.json'));
@@ -2485,6 +2537,59 @@ suite('LoginAutoSignIn', 'Turnstile-gated 0-click auto sign-in, Inputmask recove
         h3.document.dispatchEvent({ type: 'visibilitychange' });
         h3.advance(700);
         assert.strictEqual(h3.submitBtn._clicked, 1, 'Returning to background /Login tab after >90s must reset wait timer and auto-sign in');
+    }
+
+    // Case 11: isTrusted guard, setvalue/blur Inputmask sync, window.load wait, and 8s bounce-loop protection
+    {
+        // 11a: Synthetic Inputmask events (isTrusted: false) must NOT cancel auto sign-in; trusted user edits MUST cancel
+        const h1 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        const dispatchedEvents = [];
+        const origDispatch = h1.rollInput.dispatchEvent.bind(h1.rollInput);
+        h1.rollInput.dispatchEvent = (ev) => {
+            dispatchedEvents.push(ev.type);
+            return origDispatch(ev);
+        };
+        h1.sandbox.window.ffInitLoginAutoSignIn();
+        assert.ok(dispatchedEvents.includes('setvalue'), 'ffSetLoginInputValue must dispatch setvalue for jQuery Inputmask');
+        assert.ok(dispatchedEvents.includes('blur'), 'ffSetLoginInputValue must dispatch blur for validation');
+
+        h1.rollInput.dispatchEvent({ type: 'input', isTrusted: false, target: h1.rollInput });
+        h1.advance(700);
+        assert.strictEqual(h1.submitBtn._clicked, 1, 'Synthetic isTrusted=false input event must NOT cancel auto sign-in');
+
+        const h1b = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        h1b.sandbox.window.ffInitLoginAutoSignIn();
+        h1b.rollInput.dispatchEvent({ type: 'input', isTrusted: true, target: h1b.rollInput });
+        h1b.advance(700);
+        assert.strictEqual(h1b.submitBtn._clicked || 0, 0, 'Trusted user edit (isTrusted=true) MUST cancel auto sign-in');
+
+        // 11b: When document.readyState === 'interactive', wait for window 'load' + 120ms before filling
+        const h2 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        const winEmitter = makeEmitter();
+        Object.assign(h2.sandbox.window, winEmitter);
+        h2.document.readyState = 'interactive';
+        h2.sandbox.window.ffInitLoginAutoSignIn();
+        assert.strictEqual(h2.rollInput.value, '-', 'Must wait for window load before filling Roll No.');
+        h2.sandbox.window.dispatchEvent({ type: 'load' });
+        h2.advance(100);
+        assert.strictEqual(h2.rollInput.value, '-', 'Must wait 120ms after window load for Inputmask settle');
+        h2.advance(50);
+        assert.strictEqual(h2.rollInput.value, '25K-0557', 'Must fill Roll No. after window load + 120ms');
+        h2.advance(700);
+        assert.strictEqual(h2.submitBtn._clicked, 1, 'Must click Sign In after Turnstile + countdown');
+
+        // 11c: Bounce-loop protection keeps ff_autologin_attempt alive for 8s on authenticated pages
+        const now = 1_700_000_000_000;
+        const h3 = buildHarness({
+            pathname: '/Student/Transcript',
+            sessionInit: { ff_autologin_attempt: String(now - 1500) }
+        });
+        h3.sandbox.window.ffInitAuthenticatedAuthGuard();
+        assert.ok(h3.sessionMap.has('ff_autologin_attempt'), 'Must keep attempt latch during first 8s to prevent redirect-bounce loops');
+        h3.advance(6400);
+        assert.ok(h3.sessionMap.has('ff_autologin_attempt'), 'Attempt latch must remain until full 8s elapsed');
+        h3.advance(200);
+        assert.strictEqual(h3.sessionMap.has('ff_autologin_attempt'), false, 'Attempt latch must clear once 8s stable on authenticated page');
     }
 });
 

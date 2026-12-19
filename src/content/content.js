@@ -728,36 +728,46 @@ window.ffInjectLoginToggle = ffInjectLoginToggle;
 function ffInjectRecaptchaThemer() {
     if (!window.location.pathname.toLowerCase().includes('/login')) return;
 
-    // Inject main-world script to intercept grecaptcha
+    // Synchronously pre-stamp dark theme before injecting the main-world script
+    // so Turnstile/reCAPTCHA mounts dark on its very first render pass.
+    if (document.documentElement.classList.contains('ff-dark')) {
+        try {
+            document.querySelectorAll('.g-recaptcha:not([data-theme]), .cf-turnstile:not([data-theme])').forEach(el => {
+                el.setAttribute('data-theme', 'dark');
+            });
+        } catch (e) {}
+    }
+
+    // Inject main-world script to intercept grecaptcha / turnstile
     const script = document.createElement('script');
     script.src = chrome.runtime.getURL('src/content/recaptcha-themer.js');
     (document.head || document.documentElement).appendChild(script);
 
-    // DOM Observer for existing/new recaptcha elements
+    // DOM Observer for existing/new recaptcha or turnstile elements
     const observer = new MutationObserver((mutations) => {
         const isDark = document.documentElement.classList.contains('ff-dark');
         if (!isDark) return;
-        
+
         let shouldReset = false;
         mutations.forEach(m => {
-            if (m.target && m.target.nodeType === 1 && m.target.closest && m.target.closest('.g-recaptcha')) return;
+            if (m.target && m.target.nodeType === 1 && m.target.closest && m.target.closest('.g-recaptcha, .cf-turnstile')) return;
             m.addedNodes.forEach(n => {
                 if (n.nodeType === 1) {
-                    if (n.classList && n.classList.contains('g-recaptcha')) {
+                    if (n.classList && (n.classList.contains('g-recaptcha') || n.classList.contains('cf-turnstile'))) {
                         if (!n.hasAttribute('data-theme')) {
                             n.setAttribute('data-theme', 'dark');
-                            shouldReset = true;
+                            if (n.childElementCount > 0) shouldReset = true;
                         }
                     } else if (n.querySelectorAll) {
-                        n.querySelectorAll('.g-recaptcha:not([data-theme="dark"])').forEach(el => {
+                        n.querySelectorAll('.g-recaptcha:not([data-theme="dark"]), .cf-turnstile:not([data-theme="dark"])').forEach(el => {
                             el.setAttribute('data-theme', 'dark');
-                            shouldReset = true;
+                            if (el.childElementCount > 0) shouldReset = true;
                         });
                     }
                 }
             });
         });
-        
+
         if (shouldReset) {
              window.dispatchEvent(new CustomEvent('ff-theme-changed', { detail: { isDark: true } }));
         }
@@ -775,7 +785,8 @@ window.ffInjectRecaptchaThemer = ffInjectRecaptchaThemer;
 const FF_AUTOLOGIN_ATTEMPT_KEY = 'ff_autologin_attempt';
 const FF_MANUAL_LOGOUT_KEY = 'ff_manual_logout_ts';
 const FF_AUTOLOGIN_LOCK_KEY = 'ff_autologin_lock_ts';
-const FF_AUTOLOGIN_ATTEMPT_TTL_MS = 45 * 1000;
+const FF_AUTOLOGIN_ATTEMPT_TTL_MS = 25 * 1000;
+const FF_AUTOLOGIN_BOUNCE_GUARD_MS = 8 * 1000;
 const FF_MANUAL_LOGOUT_TTL_MS = 60 * 1000;
 const FF_AUTOLOGIN_LOCK_TTL_MS = 5 * 1000;
 const FF_AUTOLOGIN_COUNTDOWN_MS = 650;
@@ -785,6 +796,7 @@ const FF_AUTOLOGIN_NO_WIDGET_GRACE_MS = 2500;
 let _ffLogoutGuardBound = false;
 let _ffCommitAttemptedForLoad = false;
 let _ffLoginAutoState = null;
+let _ffBounceClearTimer = null;
 
 function isIncognitoContext() {
     try {
@@ -847,9 +859,11 @@ function ffSetLoginInputValue(input, val) {
     try {
         const Evt = typeof Event === 'function' ? Event : null;
         if (Evt && typeof input.dispatchEvent === 'function') {
+            input.dispatchEvent(new Evt('setvalue', { bubbles: true }));
             input.dispatchEvent(new Evt('input', { bubbles: true }));
             input.dispatchEvent(new Evt('change', { bubbles: true }));
             input.dispatchEvent(new Evt('keyup', { bubbles: true }));
+            input.dispatchEvent(new Evt('blur', { bubbles: true }));
         }
     } catch (e) {}
 }
@@ -891,7 +905,21 @@ function ffInitAuthenticatedAuthGuard() {
     if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
     if (isLoginOrLoggedOutPage()) return;
 
-    ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+    const attemptRaw = ffSafeSessionGet(FF_AUTOLOGIN_ATTEMPT_KEY);
+    if (attemptRaw) {
+        const attemptTs = parseInt(attemptRaw, 10);
+        const elapsed = Date.now() - attemptTs;
+        if (Number.isNaN(attemptTs) || elapsed < 0 || elapsed >= FF_AUTOLOGIN_BOUNCE_GUARD_MS) {
+            ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+        } else if (!_ffBounceClearTimer) {
+            _ffBounceClearTimer = setTimeout(() => {
+                _ffBounceClearTimer = null;
+                if (!isLoginOrLoggedOutPage()) {
+                    ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+                }
+            }, FF_AUTOLOGIN_BOUNCE_GUARD_MS - elapsed);
+        }
+    }
     ffSafeSessionRemove(FF_MANUAL_LOGOUT_KEY);
 
     if (!_ffCommitAttemptedForLoad && !isIncognitoContext()) {
@@ -1005,6 +1033,11 @@ function ffTearDownLoginAutoSignIn() {
     if (st.pollTimer) { clearInterval(st.pollTimer); st.pollTimer = null; }
     if (st.countdownTimer) { clearTimeout(st.countdownTimer); st.countdownTimer = null; }
     if (st.evalTimer) { clearTimeout(st.evalTimer); st.evalTimer = null; }
+    if (st.readyTimer) { clearTimeout(st.readyTimer); st.readyTimer = null; }
+    if (Array.isArray(st.postSubmitTimers)) {
+        st.postSubmitTimers.forEach(id => clearTimeout(id));
+        st.postSubmitTimers = [];
+    }
     if (st.observer && typeof st.observer.disconnect === 'function') {
         st.observer.disconnect();
         st.observer = null;
@@ -1036,6 +1069,8 @@ function ffInitLoginAutoSignIn() {
         pollTimer: null,
         countdownTimer: null,
         evalTimer: null,
+        readyTimer: null,
+        postSubmitTimers: [],
         observer: null,
         cleanups: [],
         statusEl: null,
@@ -1061,6 +1096,11 @@ function ffInitLoginAutoSignIn() {
         if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
         if (state.countdownTimer) { clearTimeout(state.countdownTimer); state.countdownTimer = null; }
         if (state.evalTimer) { clearTimeout(state.evalTimer); state.evalTimer = null; }
+        if (state.readyTimer) { clearTimeout(state.readyTimer); state.readyTimer = null; }
+        if (Array.isArray(state.postSubmitTimers) && state.postSubmitTimers.length) {
+            state.postSubmitTimers.forEach(id => clearTimeout(id));
+            state.postSubmitTimers = [];
+        }
         state.countingDown = false;
         if (state.observer && typeof state.observer.disconnect === 'function') {
             state.observer.disconnect();
@@ -1186,6 +1226,7 @@ function ffInitLoginAutoSignIn() {
 
     const handleUserEdit = (e) => {
         if (state.isProgrammaticFill || state.isAutoSubmitting) return;
+        if (e && e.isTrusted === false) return;
         if (e && e.type === 'keydown') {
             const k = e.key || '';
             if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta' || k === 'CapsLock' || /^F\d{1,2}$/.test(k)) {
@@ -1285,11 +1326,23 @@ function ffInitLoginAutoSignIn() {
         state.isAutoSubmitting = true;
         state.cancelled = true;
         stopWatchers();
+        showStatus(`Signing in as ${state.savedCreds.roll}…`, { showCancel: false });
         try {
             dom.submitBtn.click();
         } finally {
             state.isAutoSubmitting = false;
         }
+        [800, 2000, 4500].forEach(delay => {
+            const tid = setTimeout(() => {
+                if (_ffLoginAutoState !== state) return;
+                if (hasLoginErrorBanner()) {
+                    state.postSubmitTimers.forEach(id => clearTimeout(id));
+                    state.postSubmitTimers = [];
+                    showStatus('Sign-in failed — check error above or click Sign In', { paused: true, showCancel: false });
+                }
+            }, delay);
+            state.postSubmitTimers.push(tid);
+        });
     };
 
     const evaluate = () => {
@@ -1350,61 +1403,80 @@ function ffInitLoginAutoSignIn() {
         }
 
         state.savedCreds = { roll: res.roll, password: res.password };
-        fillCredentials(res.roll, res.password);
 
-        addListener(document, 'visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                state.mountTs = Date.now();
-                evaluate();
-            } else if (state.countdownTimer) {
-                clearTimeout(state.countdownTimer);
-                state.countdownTimer = null;
-                state.countingDown = false;
-            }
-        });
+        let started = false;
+        const startAutoFillAndWatch = () => {
+            if (started || _ffLoginAutoState !== state || state.cancelled) return;
+            started = true;
+            if (state.readyTimer) { clearTimeout(state.readyTimer); state.readyTimer = null; }
+            fillCredentials(res.roll, res.password);
 
-        const isOwnLoginMutation = (mutations) => {
-            if (!Array.isArray(mutations) || mutations.length === 0) return false;
-            const selfIds = new Set(['ff-autologin-status', 'ff-remember-hint']);
-            for (const m of mutations) {
-                if (m && m.target && m.target.nodeType === 1 && typeof m.target.closest === 'function' && m.target.closest('#ff-autologin-status, #ff-remember-hint')) {
-                    continue;
+            addListener(document, 'visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    state.mountTs = Date.now();
+                    evaluate();
+                } else if (state.countdownTimer) {
+                    clearTimeout(state.countdownTimer);
+                    state.countdownTimer = null;
+                    state.countingDown = false;
                 }
-                const added = m && m.addedNodes ? m.addedNodes : [];
-                const removed = m && m.removedNodes ? m.removedNodes : [];
-                if (added.length + removed.length === 0) return false;
-                let allSelf = true;
-                for (const n of added) {
-                    if (!n || n.nodeType !== 1 || !selfIds.has(n.id)) { allSelf = false; break; }
-                }
-                if (allSelf) {
-                    for (const n of removed) {
+            });
+
+            const isOwnLoginMutation = (mutations) => {
+                if (!Array.isArray(mutations) || mutations.length === 0) return false;
+                const selfIds = new Set(['ff-autologin-status', 'ff-remember-hint']);
+                for (const m of mutations) {
+                    if (m && m.target && m.target.nodeType === 1 && typeof m.target.closest === 'function' && m.target.closest('#ff-autologin-status, #ff-remember-hint')) {
+                        continue;
+                    }
+                    const added = m && m.addedNodes ? m.addedNodes : [];
+                    const removed = m && m.removedNodes ? m.removedNodes : [];
+                    if (added.length + removed.length === 0) return false;
+                    let allSelf = true;
+                    for (const n of added) {
                         if (!n || n.nodeType !== 1 || !selfIds.has(n.id)) { allSelf = false; break; }
                     }
+                    if (allSelf) {
+                        for (const n of removed) {
+                            if (!n || n.nodeType !== 1 || !selfIds.has(n.id)) { allSelf = false; break; }
+                        }
+                    }
+                    if (!allSelf) return false;
                 }
-                if (!allSelf) return false;
+                return true;
+            };
+
+            const scheduleEvaluate = () => {
+                if (state.cancelled || state.isAutoSubmitting || state.evalTimer) return;
+                state.evalTimer = setTimeout(() => {
+                    state.evalTimer = null;
+                    evaluate();
+                }, 80);
+            };
+
+            const observeTarget = dom.loginForm || document.body;
+            if (typeof MutationObserver === 'function' && observeTarget) {
+                state.observer = new MutationObserver((mutations) => {
+                    if (isOwnLoginMutation(mutations)) return;
+                    scheduleEvaluate();
+                });
+                state.observer.observe(observeTarget, { childList: true, subtree: true });
             }
-            return true;
+            state.pollTimer = setInterval(evaluate, 250);
+            evaluate();
         };
 
-        const scheduleEvaluate = () => {
-            if (state.cancelled || state.isAutoSubmitting || state.evalTimer) return;
-            state.evalTimer = setTimeout(() => {
-                state.evalTimer = null;
-                evaluate();
-            }, 80);
-        };
-
-        const observeTarget = dom.loginForm || document.body;
-        if (typeof MutationObserver === 'function' && observeTarget) {
-            state.observer = new MutationObserver((mutations) => {
-                if (isOwnLoginMutation(mutations)) return;
-                scheduleEvaluate();
-            });
-            state.observer.observe(observeTarget, { childList: true, subtree: true });
+        if (document.readyState === 'loading' || document.readyState === 'interactive') {
+            showStatus('Preparing auto sign-in…', { showCancel: true });
+            const onWinLoad = () => {
+                if (state.readyTimer) { clearTimeout(state.readyTimer); state.readyTimer = null; }
+                state.readyTimer = setTimeout(startAutoFillAndWatch, 120);
+            };
+            addListener(window, 'load', onWinLoad, { once: true });
+            state.readyTimer = setTimeout(startAutoFillAndWatch, 1200);
+        } else {
+            startAutoFillAndWatch();
         }
-        state.pollTimer = setInterval(evaluate, 250);
-        evaluate();
     });
 }
 window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
@@ -5061,15 +5133,19 @@ window.ffRunTutorial = function() {
         }
         initState();
         ensureEdgeFontsInjected();
-        loadCreditAndNcCaches();
-        if (ffUIEnabled) startVisibilityAwarePolling();
+        if (!isLoginOrLoggedOutPage()) {
+            loadCreditAndNcCaches();
+            if (ffUIEnabled) startVisibilityAwarePolling();
+        }
         startWatch();
-        
+
         const injectPortalFeatures = () => {
             if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
-            ffEnsureBrandLogoLabel();
-            ffScrollActiveSidebarItem();
-            cacheSidebarMarksUrl();
+            if (!isLoginOrLoggedOutPage()) {
+                ffEnsureBrandLogoLabel();
+                ffScrollActiveSidebarItem();
+                cacheSidebarMarksUrl();
+            }
             if (window.ffInjectLoginToggle) window.ffInjectLoginToggle();
             if (window.ffEnhanceLoginAutofill) window.ffEnhanceLoginAutofill();
             if (window.ffInjectRecaptchaThemer) window.ffInjectRecaptchaThemer();
