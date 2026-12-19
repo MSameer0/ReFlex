@@ -1116,7 +1116,6 @@ function ffInitLoginAutoSignIn() {
             const hint = document.createElement('span');
             hint.id = 'ff-remember-hint';
             hint.className = 'ff-remember-hint';
-            hint.textContent = '· Auto sign-in';
             // Insert after <label class="m-checkbox"> so Metronic's `.m-checkbox > span` checkbox box CSS never applies to it
             if (label.parentNode && typeof label.parentNode.insertBefore === 'function') {
                 label.parentNode.insertBefore(hint, label.nextSibling || null);
@@ -1125,7 +1124,10 @@ function ffInitLoginAutoSignIn() {
             }
             state.hintEl = hint;
         }
-        state.hintEl.style.display = dom.rememberCheckbox.checked ? 'inline' : 'none';
+        const checked = Boolean(dom.rememberCheckbox.checked);
+        state.hintEl.className = checked ? 'ff-remember-hint' : 'ff-remember-hint is-idle';
+        state.hintEl.textContent = checked ? '· Auto sign-in' : '↳ yes, it actually works now';
+        state.hintEl.style.display = checked ? 'inline' : 'block';
     };
 
     const showStatus = (message, { paused = false, showCancel = false } = {}) => {

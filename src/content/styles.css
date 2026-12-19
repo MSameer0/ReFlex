@@ -3822,6 +3822,18 @@ html.ff-enabled:not(.ff-dark) .m-login input:-moz-autofill:focus {
 html.ff-dark .ff-remember-hint {
     color: #38BDF8;
 }
+.ff-remember-hint.is-idle {
+    margin-left: 9px;
+    margin-top: 2px;
+    font-size: 0.73rem;
+    font-style: italic;
+    font-weight: 400;
+    color: #64748B;
+    opacity: 0.9;
+}
+html.ff-dark .ff-remember-hint.is-idle {
+    color: #94A3B8;
+}
 
 .ff-autologin-status {
     display: flex;
