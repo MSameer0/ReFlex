@@ -2391,6 +2391,101 @@ suite('LoginAutoSignIn', 'Turnstile-gated 0-click auto sign-in, Inputmask recove
     assert.ok(css.includes('#ff-autologin-status'), 'styles.css must suppress #ff-autologin-status in print');
     const privacy = readRootFile('PRIVACY.md');
     assert.ok(privacy.includes('AES-256-GCM') && privacy.includes('non-extractable'), 'PRIVACY.md must disclose local AES-256-GCM Auto Sign-In vault');
+
+    // Case 9: MutationObserver self-mutation non-loop & idempotent showStatus()
+    {
+        const h = buildHarness({ turnstileToken: '' });
+        let moCallback = null;
+        let moOptions = null;
+        let statusBuilds = 0;
+        let observerCalls = 0;
+
+        const origCreate = h.document.createElement;
+        h.document.createElement = (tag) => {
+            const el = origCreate(tag);
+            const origAppend = el.appendChild.bind(el);
+            el.appendChild = (child) => {
+                const res = origAppend(child);
+                if (el.id === 'ff-autologin-status' && child.className === 'ff-autologin-dot') {
+                    statusBuilds++;
+                }
+                if (moCallback) {
+                    observerCalls++;
+                    if (observerCalls > 50) throw new Error('Runaway MutationObserver loop detected');
+                    const targetNode = {
+                        nodeType: 1,
+                        id: el.id,
+                        closest: (sel) => (el.id === 'ff-autologin-status' && sel.includes('#ff-autologin-status') ? el : null)
+                    };
+                    moCallback([{ target: targetNode, addedNodes: [{ nodeType: 1, id: child.id || '' }], removedNodes: [] }]);
+                }
+                return res;
+            };
+            return el;
+        };
+
+        h.sandbox.MutationObserver = function(cb) {
+            this.observe = (_target, opts) => { moCallback = cb; moOptions = opts; };
+            this.disconnect = () => { moCallback = null; };
+        };
+
+        h.sandbox.window.ffInitLoginAutoSignIn();
+        assert.ok(moOptions && !moOptions.attributes, 'MutationObserver must NOT observe attributes');
+        assert.strictEqual(statusBuilds, 1, 'Status pill must be built exactly once initially');
+
+        // Advance 2s while Turnstile is still waiting — status pill must NOT rebuild repeatedly
+        h.advance(2000);
+        assert.strictEqual(statusBuilds, 1, 'Status pill must stay idempotent while Turnstile is waiting');
+        assert.strictEqual(h.submitBtn._clicked || 0, 0, 'Must still wait for Turnstile token');
+
+        // Once Turnstile populates, status updates once to "Signing in..." and submits after 650ms
+        h.turnstileInput.value = '0.turnstile_verified_token_1234567890';
+        h.advance(300);
+        assert.strictEqual(statusBuilds, 2, 'Status pill should update once when transitioning to Signing in');
+        h.advance(700);
+        assert.strictEqual(h.submitBtn._clicked, 1, 'Must click Sign In cleanly after Turnstile completes');
+    }
+
+    // Case 10: isAutoSubmitting resets in finally, prechecked Remember me unchecks on different Roll No., and hidden->visible resets 90s timer
+    {
+        // 10a: AJAX failure recovery (isAutoSubmitting reset)
+        const h1 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        h1.sandbox.window.ffInitLoginAutoSignIn();
+        h1.advance(700);
+        assert.strictEqual(h1.submitBtn._clicked, 1);
+
+        // User stays on /Login (AJAX error), updates password for same Roll No., clicks Sign In manually
+        h1.passInput.value = 'newPw456';
+        h1.passInput.dispatchEvent({ type: 'input', target: h1.passInput });
+        assert.strictEqual(h1.rememberCb.checked, true, 'Same Roll No. password edit must keep Remember me checked');
+        h1.submitBtn.click();
+        const staged = h1.sentMessages.find(m => m.action === 'FF_LOGIN_STAGE_PENDING');
+        assert.ok(staged, 'Manual Sign In after auto-submit AJAX error must stage pending credentials');
+        assert.strictEqual(staged.roll, '25K-0557');
+        assert.strictEqual(staged.password, 'newPw456');
+
+        // 10b: Different Roll No. unchecks ReFlex-prechecked Remember me so friend's password isn't captured
+        const h2 = buildHarness({ turnstileToken: '' });
+        h2.sandbox.window.ffInitLoginAutoSignIn();
+        assert.strictEqual(h2.rememberCb.checked, true);
+        h2.rollInput.value = '24K-9999';
+        h2.rollInput.dispatchEvent({ type: 'input', target: h2.rollInput });
+        assert.strictEqual(h2.rememberCb.checked, false, 'Typing a different Roll No. must uncheck pre-checked Remember me');
+        h2.passInput.value = 'friendPw';
+        h2.submitBtn.click();
+        assert.strictEqual(h2.sentMessages.some(m => m.action === 'FF_LOGIN_STAGE_PENDING'), false, 'Friend password must NOT be staged silently');
+
+        // 10c: Background tab > 90s resets mountTs when tab becomes visible
+        const h3 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        h3.document.visibilityState = 'hidden';
+        h3.sandbox.window.ffInitLoginAutoSignIn();
+        h3.advance(120000);
+        assert.strictEqual(h3.submitBtn._clicked || 0, 0, 'Hidden tab must not submit');
+        h3.document.visibilityState = 'visible';
+        h3.document.dispatchEvent({ type: 'visibilitychange' });
+        h3.advance(700);
+        assert.strictEqual(h3.submitBtn._clicked, 1, 'Returning to background /Login tab after >90s must reset wait timer and auto-sign in');
+    }
 });
 
 suite('Firefox', 'ff-preload.js adds ff-firefox only on Firefox UA and styles.css scopes mobile rules to html.ff-firefox', () => {

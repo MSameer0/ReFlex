@@ -1004,6 +1004,7 @@ function ffTearDownLoginAutoSignIn() {
     st.cancelled = true;
     if (st.pollTimer) { clearInterval(st.pollTimer); st.pollTimer = null; }
     if (st.countdownTimer) { clearTimeout(st.countdownTimer); st.countdownTimer = null; }
+    if (st.evalTimer) { clearTimeout(st.evalTimer); st.evalTimer = null; }
     if (st.observer && typeof st.observer.disconnect === 'function') {
         st.observer.disconnect();
         st.observer = null;
@@ -1034,9 +1035,14 @@ function ffInitLoginAutoSignIn() {
         mountTs: Date.now(),
         pollTimer: null,
         countdownTimer: null,
+        evalTimer: null,
         observer: null,
         cleanups: [],
         statusEl: null,
+        lastStatusKey: null,
+        refillCount: 0,
+        precheckedByReflex: false,
+        savedRoll: '',
         hintEl: null,
         savedCreds: null,
         countingDown: false
@@ -1054,6 +1060,7 @@ function ffInitLoginAutoSignIn() {
     const stopWatchers = () => {
         if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
         if (state.countdownTimer) { clearTimeout(state.countdownTimer); state.countdownTimer = null; }
+        if (state.evalTimer) { clearTimeout(state.evalTimer); state.evalTimer = null; }
         state.countingDown = false;
         if (state.observer && typeof state.observer.disconnect === 'function') {
             state.observer.disconnect();
@@ -1070,7 +1077,12 @@ function ffInitLoginAutoSignIn() {
             hint.id = 'ff-remember-hint';
             hint.className = 'ff-remember-hint';
             hint.textContent = '· Auto sign-in';
-            label.appendChild(hint);
+            // Insert after <label class="m-checkbox"> so Metronic's `.m-checkbox > span` checkbox box CSS never applies to it
+            if (label.parentNode && typeof label.parentNode.insertBefore === 'function') {
+                label.parentNode.insertBefore(hint, label.nextSibling || null);
+            } else {
+                label.appendChild(hint);
+            }
             state.hintEl = hint;
         }
         state.hintEl.style.display = dom.rememberCheckbox.checked ? 'inline' : 'none';
@@ -1078,6 +1090,10 @@ function ffInitLoginAutoSignIn() {
 
     const showStatus = (message, { paused = false, showCancel = false } = {}) => {
         if (typeof document.createElement !== 'function') return;
+        const statusKey = `${message}|${paused ? 1 : 0}|${showCancel ? 1 : 0}`;
+        if (state.statusEl && state.statusEl.isConnected !== false && state.lastStatusKey === statusKey) {
+            return;
+        }
         if (!state.statusEl) {
             const pill = document.createElement('div');
             pill.id = 'ff-autologin-status';
@@ -1091,6 +1107,7 @@ function ffInitLoginAutoSignIn() {
             }
             state.statusEl = pill;
         }
+        state.lastStatusKey = statusKey;
         state.statusEl.className = 'ff-autologin-status' + (paused ? ' is-paused' : '');
         state.statusEl.textContent = '';
 
@@ -1126,6 +1143,7 @@ function ffInitLoginAutoSignIn() {
         } else if (state.statusEl && typeof state.statusEl.remove === 'function') {
             state.statusEl.remove();
             state.statusEl = null;
+            state.lastStatusKey = null;
         }
     };
 
@@ -1157,6 +1175,7 @@ function ffInitLoginAutoSignIn() {
     if (dom.rememberCheckbox) {
         updateRememberHint();
         addListener(dom.rememberCheckbox, 'change', () => {
+            state.precheckedByReflex = false;
             updateRememberHint();
             if (!dom.rememberCheckbox.checked) {
                 cancelAutoSignIn('');
@@ -1165,9 +1184,26 @@ function ffInitLoginAutoSignIn() {
         });
     }
 
-    const handleUserEdit = () => {
-        if (state.isProgrammaticFill || state.isAutoSubmitting || state.cancelled) return;
-        if (state.savedCreds) cancelAutoSignIn('');
+    const handleUserEdit = (e) => {
+        if (state.isProgrammaticFill || state.isAutoSubmitting) return;
+        if (e && e.type === 'keydown') {
+            const k = e.key || '';
+            if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta' || k === 'CapsLock' || /^F\d{1,2}$/.test(k)) {
+                return;
+            }
+        }
+        if (!state.cancelled && state.savedCreds) {
+            cancelAutoSignIn('');
+        }
+        if (state.precheckedByReflex && dom.rememberCheckbox && state.savedRoll && (e?.target === dom.rollInput || e?.type === 'input' || e?.type === 'paste')) {
+            const curRoll = (dom.rollInput.value || '').trim().toLowerCase();
+            const origRoll = state.savedRoll.trim().toLowerCase();
+            if (curRoll !== origRoll) {
+                state.precheckedByReflex = false;
+                dom.rememberCheckbox.checked = false;
+                updateRememberHint();
+            }
+        }
     };
     addListener(dom.rollInput, 'input', handleUserEdit);
     addListener(dom.rollInput, 'keydown', handleUserEdit);
@@ -1249,16 +1285,20 @@ function ffInitLoginAutoSignIn() {
         state.isAutoSubmitting = true;
         state.cancelled = true;
         stopWatchers();
-        dom.submitBtn.click();
+        try {
+            dom.submitBtn.click();
+        } finally {
+            state.isAutoSubmitting = false;
+        }
     };
 
     const evaluate = () => {
         if (state.cancelled || state.isAutoSubmitting || !state.savedCreds) return;
+        if (document.visibilityState === 'hidden') return;
         if (Date.now() - state.mountTs > FF_AUTOLOGIN_MAX_WAIT_MS) {
             cancelAutoSignIn('Verification timed out — click Sign In when ready');
             return;
         }
-        if (document.visibilityState === 'hidden') return;
         if (!isSignInFormVisible(dom)) {
             cancelAutoSignIn('');
             return;
@@ -1268,8 +1308,9 @@ function ffInitLoginAutoSignIn() {
             return;
         }
 
-        // Keep Inputmask cleanly filled if it initialized after load
-        if (isMaskOnlyRoll(dom.rollInput.value)) {
+        // Keep Inputmask cleanly filled if it initialized after load (capped to avoid input storms)
+        if (isMaskOnlyRoll(dom.rollInput.value) && state.refillCount < 10) {
+            state.refillCount++;
             fillCredentials(state.savedCreds.roll, state.savedCreds.password);
         }
 
@@ -1289,8 +1330,11 @@ function ffInitLoginAutoSignIn() {
         if (_ffLoginAutoState !== state || state.cancelled) return;
         if (!res || !res.ok || !res.hasSaved || !res.roll || !res.password) return;
 
+        state.savedRoll = res.roll;
         if (dom.rememberCheckbox) {
+            const wasAlreadyChecked = Boolean(dom.rememberCheckbox.checked);
             dom.rememberCheckbox.checked = true;
+            if (!wasAlreadyChecked) state.precheckedByReflex = true;
             updateRememberHint();
         }
 
@@ -1309,17 +1353,55 @@ function ffInitLoginAutoSignIn() {
         fillCredentials(res.roll, res.password);
 
         addListener(document, 'visibilitychange', () => {
-            if (document.visibilityState === 'visible') evaluate();
-            else if (state.countdownTimer) {
+            if (document.visibilityState === 'visible') {
+                state.mountTs = Date.now();
+                evaluate();
+            } else if (state.countdownTimer) {
                 clearTimeout(state.countdownTimer);
                 state.countdownTimer = null;
                 state.countingDown = false;
             }
         });
 
-        if (typeof MutationObserver === 'function' && document.body) {
-            state.observer = new MutationObserver(() => evaluate());
-            state.observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+        const isOwnLoginMutation = (mutations) => {
+            if (!Array.isArray(mutations) || mutations.length === 0) return false;
+            const selfIds = new Set(['ff-autologin-status', 'ff-remember-hint']);
+            for (const m of mutations) {
+                if (m && m.target && m.target.nodeType === 1 && typeof m.target.closest === 'function' && m.target.closest('#ff-autologin-status, #ff-remember-hint')) {
+                    continue;
+                }
+                const added = m && m.addedNodes ? m.addedNodes : [];
+                const removed = m && m.removedNodes ? m.removedNodes : [];
+                if (added.length + removed.length === 0) return false;
+                let allSelf = true;
+                for (const n of added) {
+                    if (!n || n.nodeType !== 1 || !selfIds.has(n.id)) { allSelf = false; break; }
+                }
+                if (allSelf) {
+                    for (const n of removed) {
+                        if (!n || n.nodeType !== 1 || !selfIds.has(n.id)) { allSelf = false; break; }
+                    }
+                }
+                if (!allSelf) return false;
+            }
+            return true;
+        };
+
+        const scheduleEvaluate = () => {
+            if (state.cancelled || state.isAutoSubmitting || state.evalTimer) return;
+            state.evalTimer = setTimeout(() => {
+                state.evalTimer = null;
+                evaluate();
+            }, 80);
+        };
+
+        const observeTarget = dom.loginForm || document.body;
+        if (typeof MutationObserver === 'function' && observeTarget) {
+            state.observer = new MutationObserver((mutations) => {
+                if (isOwnLoginMutation(mutations)) return;
+                scheduleEvaluate();
+            });
+            state.observer.observe(observeTarget, { childList: true, subtree: true });
         }
         state.pollTimer = setInterval(evaluate, 250);
         evaluate();

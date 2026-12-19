@@ -3805,12 +3805,19 @@ html.ff-enabled:not(.ff-dark) .m-login input:-moz-autofill:focus {
 
 /* ── Login Remember Me Auto Sign-In Pill & Hint ───────────────────────── */
 .ff-remember-hint {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    border: none !important;
+    background: transparent !important;
     margin-left: 6px;
     font-size: 0.78rem;
     font-weight: 500;
+    line-height: 1.2;
     color: #2563EB;
     opacity: 0.9;
     white-space: nowrap;
+    vertical-align: middle;
 }
 html.ff-dark .ff-remember-hint {
     color: #38BDF8;

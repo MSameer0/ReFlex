@@ -401,7 +401,9 @@ function tearDown() {
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
-    window.ffTearDownLoginAutoSignIn && window.ffTearDownLoginAutoSignIn();
+    if (isCloudflareChallenge() || !location.pathname.toLowerCase().includes('/login')) {
+        window.ffTearDownLoginAutoSignIn && window.ffTearDownLoginAutoSignIn();
+    }
 }
 
 function watchNavigation() {
