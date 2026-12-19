@@ -27,16 +27,6 @@
         }
     }
 
-    // Watch for grecaptcha object creation
-    let _grecaptcha = window.grecaptcha;
-    Object.defineProperty(window, 'grecaptcha', {
-        get: function() { return _grecaptcha; },
-        set: function(val) {
-            _grecaptcha = val;
-            patchRecaptcha();
-        },
-        configurable: true
-    });
     patchRecaptcha();
 
     // Monkey-patch turnstile.render for direct Turnstile usage
@@ -58,21 +48,7 @@
         }
     }
 
-    try {
-        let _turnstile = window.turnstile;
-        const tsDesc = Object.getOwnPropertyDescriptor(window, 'turnstile');
-        if (!tsDesc || tsDesc.configurable) {
-            Object.defineProperty(window, 'turnstile', {
-                get: function() { return _turnstile; },
-                set: function(val) {
-                    _turnstile = val;
-                    patchTurnstile();
-                },
-                configurable: true
-            });
-        }
-        patchTurnstile();
-    } catch (e) {}
+    patchTurnstile();
 
     function removeExistingTurnstile(el) {
         if (window.turnstile && typeof window.turnstile.remove === 'function') {

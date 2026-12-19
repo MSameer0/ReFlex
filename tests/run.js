@@ -1757,6 +1757,23 @@ suite('RecaptchaThemer', 'Does not tear down mounted widgets on initial load and
     assert.strictEqual(removeCalls, 1, 'Manual theme toggle must call turnstile.remove before remounting');
     assert.strictEqual(replaceCalls, 1, 'Manual theme toggle should replace widget once');
     assert.strictEqual(renderCalls, 1, 'Manual theme toggle should re-render widget once');
+
+    // Fresh load without turnstile/grecaptcha must NOT pre-define either global on window
+    const freshSandbox = {
+        console,
+        document: {
+            documentElement: { classList: { contains: () => true } },
+            querySelectorAll: () => []
+        },
+        window: {
+            addEventListener: () => {}
+        }
+    };
+    freshSandbox.window.document = freshSandbox.document;
+    vm.createContext(freshSandbox);
+    vm.runInContext(recaptchaSrc, freshSandbox);
+    assert.strictEqual('turnstile' in freshSandbox.window, false, 'Must NOT pre-define window.turnstile before api.js loads');
+    assert.strictEqual('grecaptcha' in freshSandbox.window, false, 'Must NOT pre-define window.grecaptcha before api.js loads');
 });
 
 suite('Firefox', 'scripts/pack.js buildFirefoxManifest produces valid Firefox MV3 manifest without modifying root', () => {
