@@ -73,10 +73,10 @@ function startScanWatcher() {
         document.documentElement.classList.remove('ff-veil-native');
     }, 5000);
 
-    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone']);
+    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint']);
     const isReFlexSelfMutation = (mutations) => {
         for (const m of mutations) {
-            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone')) {
+            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint')) {
                 continue;
             }
             const totalNodes = (m.addedNodes ? m.addedNodes.length : 0) + (m.removedNodes ? m.removedNodes.length : 0);
@@ -401,6 +401,7 @@ function tearDown() {
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
+    window.ffTearDownLoginAutoSignIn && window.ffTearDownLoginAutoSignIn();
 }
 
 function watchNavigation() {

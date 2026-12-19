@@ -1,6 +1,6 @@
 # ReFlex - Privacy Policy
 
-**Last updated:** December 10, 2026
+**Last updated:** December 19, 2026
 
 ## Overview
 
@@ -43,6 +43,16 @@ When ReFlex detects a new or updated mark and email notifications are enabled, t
 
 The Cloudflare Worker uses this information only to send an email alert through Brevo. The Worker is designed not to store your email address or grade update summaries in a database. The data is processed in memory for delivery and then discarded.
 
+### 4. Optional Flex Auto Sign-In ("Remember me")
+
+If you explicitly check the **Remember me** box on the Flex login page and successfully sign in, ReFlex can remember your Flex Roll No. and password **locally on your device** to sign you back in automatically after session timeouts (once Cloudflare verification completes natively in your browser).
+
+- **Strictly opt-in:** Nothing is saved unless you check **Remember me** and complete sign-in.
+- **Encrypted on-device:** Credentials are encrypted with WebCrypto `AES-256-GCM` using a **non-extractable** `CryptoKey` stored in the extension's isolated `IndexedDB`, and only the encrypted ciphertext is stored in `chrome.storage.local` (never `chrome.storage.sync`).
+- **Local-only:** Flex login credentials are never transmitted to ReFlex servers, Cloudflare Workers, Brevo, or any third party.
+- **Disabled in Incognito:** Auto Sign-In never saves or fills credentials in Incognito / Private windows.
+- **Automatic wipe:** Clicking **Logout** inside Flex—or **Turn Off & Clear** in the ReFlex popup—immediately deletes the encrypted credentials and the encryption key.
+
 ## Data Stored Locally
 
 ReFlex uses browser extension storage to persist:
@@ -62,6 +72,7 @@ ReFlex uses browser extension storage to persist:
 | Transcript celebration letters | Tracks unlocked or viewed semester letters locally | `local` |
 | Sidebar & release-notice state | Remembers sidebar layout, cached Marks route, and dismissed update notes | `local` / `localStorage` |
 | Tutorial status | Avoids replaying the first-time tutorial unnecessarily | `local` |
+| Optional Flex Auto Sign-In vault | Stores `AES-256-GCM` encrypted Flex Roll No./password (key in isolated `IndexedDB`, `extractable: false`) and active Roll No. indicator when "Remember me" is checked; cleared on manual Logout or popup disable | `local` / `IndexedDB` |
 
 You can clear locally stored data by logging out of email notifications, clearing extension/site data in your browser profile, or uninstalling the extension.
 

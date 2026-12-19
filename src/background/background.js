@@ -83,9 +83,284 @@ function runEmailQueueMutation(task) {
     return nextMutation;
 }
 
+// ── Encrypted Local Login Vault ("Remember me" Auto Sign-In) ─────────────
+const LOGIN_VAULT_DB_NAME = 'ff_login_vault_db';
+const LOGIN_VAULT_STORE = 'keys';
+const LOGIN_VAULT_KEY_ID = 'aes_gcm_v1';
+const LOGIN_VAULT_STORAGE_KEY = 'ff_login_vault_v1';
+const LOGIN_VAULT_PENDING_KEY = 'ff_login_vault_pending_v1';
+const LOGIN_VAULT_META_KEY = 'ff_remember_meta';
+const LOGIN_VAULT_PENDING_TTL_MS = 2 * 60 * 1000;
+
+let loginVaultQueue = Promise.resolve();
+
+function runLoginVaultOp(task) {
+    const next = loginVaultQueue.catch(() => {}).then(task);
+    loginVaultQueue = next.catch((e) => {
+        console.warn('ReFlex Background: Login vault operation failed.', e && e.message ? e.message : e);
+    });
+    return next;
+}
+
+function isFlexOriginUrl(url) {
+    return typeof url === 'string' && url.startsWith('https://flexstudent.nu.edu.pk/');
+}
+
+function isFlexLoginUrl(url) {
+    if (!isFlexOriginUrl(url)) return false;
+    try {
+        return new URL(url).pathname.toLowerCase().includes('/login');
+    } catch (e) {
+        return false;
+    }
+}
+
+function isExtensionPopupSender(sender) {
+    if (!sender || sender.tab) return false;
+    const url = sender.url;
+    return typeof url === 'string' && (url.startsWith('chrome-extension://') || url.startsWith('moz-extension://'));
+}
+
+function getSenderUrl(sender) {
+    return (sender && sender.tab && typeof sender.tab.url === 'string')
+        ? sender.tab.url
+        : (sender && typeof sender.url === 'string' ? sender.url : '');
+}
+
+function bytesToBase64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+        out[i] = bin.charCodeAt(i);
+    }
+    return out;
+}
+
+function openLoginVaultDb() {
+    return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined' || !indexedDB || typeof indexedDB.open !== 'function') {
+            reject(new Error('IndexedDB unavailable'));
+            return;
+        }
+        const req = indexedDB.open(LOGIN_VAULT_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(LOGIN_VAULT_STORE)) {
+                db.createObjectStore(LOGIN_VAULT_STORE);
+            }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('Failed to open vault DB'));
+    });
+}
+
+async function getOrCreateVaultKey(createIfMissing = true) {
+    const subtle = (typeof crypto !== 'undefined' && crypto && crypto.subtle) ? crypto.subtle : null;
+    if (!subtle) throw new Error('WebCrypto unavailable');
+
+    const db = await openLoginVaultDb();
+    try {
+        const existing = await new Promise((resolve, reject) => {
+            const tx = db.transaction(LOGIN_VAULT_STORE, 'readonly');
+            const req = tx.objectStore(LOGIN_VAULT_STORE).get(LOGIN_VAULT_KEY_ID);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error || new Error('Vault key read failed'));
+        });
+        if (existing) return existing;
+        if (!createIfMissing) return null;
+
+        const key = await subtle.generateKey(
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt', 'decrypt']
+        );
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(LOGIN_VAULT_STORE, 'readwrite');
+            const req = tx.objectStore(LOGIN_VAULT_STORE).put(key, LOGIN_VAULT_KEY_ID);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error || req.error || new Error('Vault key write failed'));
+        });
+        return key;
+    } finally {
+        try { db.close(); } catch (e) {}
+    }
+}
+
+async function deleteVaultKey() {
+    try {
+        const db = await openLoginVaultDb();
+        try {
+            if (!db.objectStoreNames.contains(LOGIN_VAULT_STORE)) return;
+            await new Promise((resolve) => {
+                const tx = db.transaction(LOGIN_VAULT_STORE, 'readwrite');
+                tx.objectStore(LOGIN_VAULT_STORE).delete(LOGIN_VAULT_KEY_ID);
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => resolve(false);
+                tx.onabort = () => resolve(false);
+            });
+        } finally {
+            try { db.close(); } catch (e) {}
+        }
+    } catch (e) {}
+}
+
+async function encryptLoginSecret(roll, password) {
+    const key = await getOrCreateVaultKey(true);
+    const iv = new Uint8Array(12);
+    crypto.getRandomValues(iv);
+    const plaintext = new TextEncoder().encode(JSON.stringify({ roll, password }));
+    const cipherBuf = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        plaintext
+    );
+    return {
+        roll,
+        iv: bytesToBase64(iv),
+        ciphertext: bytesToBase64(new Uint8Array(cipherBuf))
+    };
+}
+
+async function decryptLoginSecret(record) {
+    try {
+        if (!record || typeof record.iv !== 'string' || typeof record.ciphertext !== 'string') {
+            return null;
+        }
+        const key = await getOrCreateVaultKey(false);
+        if (!key) return null;
+        const iv = base64ToBytes(record.iv);
+        const data = base64ToBytes(record.ciphertext);
+        const plainBuf = await crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv },
+            key,
+            data
+        );
+        const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
+        if (!parsed || typeof parsed.roll !== 'string' || typeof parsed.password !== 'string' || !parsed.roll || !parsed.password) {
+            return null;
+        }
+        return { roll: parsed.roll, password: parsed.password };
+    } catch (e) {
+        return null;
+    }
+}
+
+async function clearLoginVaultAll() {
+    await storageLocalRemove([LOGIN_VAULT_STORAGE_KEY, LOGIN_VAULT_PENDING_KEY, LOGIN_VAULT_META_KEY]).catch(() => {});
+    await deleteVaultKey();
+}
+
 // We can also allow the popup or content script to trigger actions
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (sender && sender.id && sender.id !== chrome.runtime.id) return;
+
+    if (request.action === 'FF_LOGIN_STAGE_PENDING') {
+        const senderUrl = getSenderUrl(sender);
+        if (!isFlexLoginUrl(senderUrl) || (sender && sender.tab && sender.tab.incognito)) {
+            sendResponse({ ok: false });
+            return;
+        }
+        const roll = typeof request.roll === 'string' ? request.roll.trim() : '';
+        const password = typeof request.password === 'string' ? request.password : '';
+        if (!roll || roll.length > 64 || !password || password.length > 256 || /^[-_\s]+$/.test(roll)) {
+            sendResponse({ ok: false });
+            return;
+        }
+        runLoginVaultOp(async () => {
+            const encrypted = await encryptLoginSecret(roll, password);
+            await storageLocalSet({
+                [LOGIN_VAULT_PENDING_KEY]: {
+                    ...encrypted,
+                    createdAt: Date.now()
+                }
+            });
+            return { ok: true };
+        }).then(res => sendResponse(res)).catch(() => sendResponse({ ok: false }));
+        return true;
+    } else if (request.action === 'FF_LOGIN_COMMIT_PENDING') {
+        const senderUrl = getSenderUrl(sender);
+        if (!isFlexOriginUrl(senderUrl) || isFlexLoginUrl(senderUrl) || (sender && sender.tab && sender.tab.incognito)) {
+            sendResponse({ ok: false, committed: false });
+            return;
+        }
+        runLoginVaultOp(async () => {
+            const res = await storageLocalGet([LOGIN_VAULT_PENDING_KEY]);
+            const pending = res && res[LOGIN_VAULT_PENDING_KEY];
+            const isFresh = pending && typeof pending.createdAt === 'number' && (Date.now() - pending.createdAt) <= LOGIN_VAULT_PENDING_TTL_MS;
+            if (!isFresh) {
+                if (pending) await storageLocalRemove([LOGIN_VAULT_PENDING_KEY]).catch(() => {});
+                return { ok: true, committed: false };
+            }
+            const verified = await decryptLoginSecret(pending);
+            if (!verified) {
+                await storageLocalRemove([LOGIN_VAULT_PENDING_KEY]).catch(() => {});
+                return { ok: true, committed: false };
+            }
+            await storageLocalSet({
+                [LOGIN_VAULT_STORAGE_KEY]: {
+                    roll: pending.roll,
+                    iv: pending.iv,
+                    ciphertext: pending.ciphertext,
+                    updatedAt: Date.now()
+                },
+                [LOGIN_VAULT_META_KEY]: {
+                    enabled: true,
+                    roll: pending.roll
+                }
+            });
+            await storageLocalRemove([LOGIN_VAULT_PENDING_KEY]).catch(() => {});
+            return { ok: true, committed: true, roll: pending.roll };
+        }).then(res => sendResponse(res)).catch(() => sendResponse({ ok: false, committed: false }));
+        return true;
+    } else if (request.action === 'FF_LOGIN_GET_SAVED') {
+        const senderUrl = getSenderUrl(sender);
+        if (!isFlexLoginUrl(senderUrl) || (sender && sender.tab && sender.tab.incognito)) {
+            sendResponse({ ok: false, hasSaved: false });
+            return;
+        }
+        runLoginVaultOp(async () => {
+            const res = await storageLocalGet([LOGIN_VAULT_STORAGE_KEY]);
+            const record = res && res[LOGIN_VAULT_STORAGE_KEY];
+            if (!record) return { ok: true, hasSaved: false };
+            const decrypted = await decryptLoginSecret(record);
+            if (!decrypted) {
+                await clearLoginVaultAll();
+                return { ok: true, hasSaved: false };
+            }
+            return { ok: true, hasSaved: true, roll: decrypted.roll, password: decrypted.password };
+        }).then(res => sendResponse(res)).catch(() => sendResponse({ ok: false, hasSaved: false }));
+        return true;
+    } else if (request.action === 'FF_LOGIN_DISCARD_PENDING') {
+        const senderUrl = getSenderUrl(sender);
+        if (!isFlexOriginUrl(senderUrl)) {
+            sendResponse({ ok: false });
+            return;
+        }
+        runLoginVaultOp(async () => {
+            await storageLocalRemove([LOGIN_VAULT_PENDING_KEY]).catch(() => {});
+            return { ok: true };
+        }).then(res => sendResponse(res)).catch(() => sendResponse({ ok: false }));
+        return true;
+    } else if (request.action === 'FF_LOGIN_CLEAR_SAVED') {
+        const senderUrl = getSenderUrl(sender);
+        if (!isFlexOriginUrl(senderUrl) && !isExtensionPopupSender(sender)) {
+            sendResponse({ ok: false });
+            return;
+        }
+        runLoginVaultOp(async () => {
+            await clearLoginVaultAll();
+            return { ok: true };
+        }).then(res => sendResponse(res)).catch(() => sendResponse({ ok: false }));
+        return true;
+    }
 
     if (request.action === 'LOGIN_OAUTH') {
         try {

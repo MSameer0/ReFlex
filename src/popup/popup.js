@@ -9,6 +9,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const loginBtn = document.getElementById('loginBtn');
     const logoutBtn = document.getElementById('logoutBtn');
     const userEmailDisplay = document.getElementById('userEmailDisplay');
+    const autoSignInInactiveSection = document.getElementById('autoSignInInactiveSection');
+    const autoSignInActiveSection = document.getElementById('autoSignInActiveSection');
+    const autoSignInRollDisplay = document.getElementById('autoSignInRollDisplay');
+    const clearAutoSignInBtn = document.getElementById('clearAutoSignInBtn');
+
+    function updateAutoSignInUI(meta) {
+        if (!autoSignInInactiveSection || !autoSignInActiveSection) return;
+        const active = Boolean(meta && meta.enabled && typeof meta.roll === 'string' && meta.roll.trim());
+        if (active) {
+            autoSignInInactiveSection.style.display = 'none';
+            autoSignInActiveSection.style.display = 'flex';
+            if (autoSignInRollDisplay) autoSignInRollDisplay.textContent = meta.roll;
+        } else {
+            autoSignInInactiveSection.style.display = 'flex';
+            autoSignInActiveSection.style.display = 'none';
+            if (autoSignInRollDisplay) autoSignInRollDisplay.textContent = '';
+        }
+    }
 
     function resetLoginBtn() {
         if (!loginBtn) return;
@@ -32,11 +50,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
-    // Check if user is logged in
-    chrome.storage.local.get(['userEmail'], (result) => {
+    // Check if user is logged in and whether Auto Sign-In is active
+    chrome.storage.local.get(['userEmail', 'ff_remember_meta'], (result) => {
         if (result.userEmail) {
             updateLoginUI(result.userEmail);
         }
+        updateAutoSignInUI(result.ff_remember_meta || null);
     });
 
     // Gracefully handle platforms without chrome.identity (e.g., Firefox for Android)
@@ -51,8 +70,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (chrome.storage && chrome.storage.onChanged) {
         chrome.storage.onChanged.addListener((changes, areaName) => {
-            if (areaName !== 'local' || !changes.userEmail) return;
-            updateLoginUI(changes.userEmail.newValue || null);
+            if (areaName !== 'local') return;
+            if (changes.userEmail) {
+                updateLoginUI(changes.userEmail.newValue || null);
+            }
+            if (changes.ff_remember_meta) {
+                updateAutoSignInUI(changes.ff_remember_meta.newValue || null);
+            }
+        });
+    }
+
+    if (clearAutoSignInBtn) {
+        clearAutoSignInBtn.addEventListener('click', () => {
+            clearAutoSignInBtn.disabled = true;
+            const done = () => {
+                clearAutoSignInBtn.disabled = false;
+                updateAutoSignInUI(null);
+            };
+            try {
+                chrome.runtime.sendMessage({ action: 'FF_LOGIN_CLEAR_SAVED' }, () => {
+                    if (chrome.runtime && chrome.runtime.lastError) {
+                        chrome.storage.local.remove(['ff_login_vault_v1', 'ff_login_vault_pending_v1', 'ff_remember_meta'], done);
+                        return;
+                    }
+                    done();
+                });
+            } catch (e) {
+                chrome.storage.local.remove(['ff_login_vault_v1', 'ff_login_vault_pending_v1', 'ff_remember_meta'], done);
+            }
         });
     }
 

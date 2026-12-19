@@ -769,6 +769,565 @@ function ffInjectRecaptchaThemer() {
 window.ffInjectRecaptchaThemer = ffInjectRecaptchaThemer;
 
 // ══════════════════════════════════════════════════════════════════════════
+// 2.55. LOGIN REMEMBER ME AUTO SIGN-IN & LOGOUT GUARD
+// ══════════════════════════════════════════════════════════════════════════
+
+const FF_AUTOLOGIN_ATTEMPT_KEY = 'ff_autologin_attempt';
+const FF_MANUAL_LOGOUT_KEY = 'ff_manual_logout_ts';
+const FF_AUTOLOGIN_LOCK_KEY = 'ff_autologin_lock_ts';
+const FF_AUTOLOGIN_ATTEMPT_TTL_MS = 45 * 1000;
+const FF_MANUAL_LOGOUT_TTL_MS = 60 * 1000;
+const FF_AUTOLOGIN_LOCK_TTL_MS = 5 * 1000;
+const FF_AUTOLOGIN_COUNTDOWN_MS = 650;
+const FF_AUTOLOGIN_MAX_WAIT_MS = 90 * 1000;
+const FF_AUTOLOGIN_NO_WIDGET_GRACE_MS = 2500;
+
+let _ffLogoutGuardBound = false;
+let _ffCommitAttemptedForLoad = false;
+let _ffLoginAutoState = null;
+
+function isIncognitoContext() {
+    try {
+        return Boolean(typeof chrome !== 'undefined' && chrome.extension && chrome.extension.inIncognitoContext);
+    } catch (e) {
+        return false;
+    }
+}
+
+function sendVaultMessage(payload, callback) {
+    try {
+        if (typeof chrome === 'undefined' || !chrome.runtime || typeof chrome.runtime.sendMessage !== 'function') {
+            if (callback) callback(null);
+            return;
+        }
+        chrome.runtime.sendMessage(payload, (res) => {
+            if (chrome.runtime && chrome.runtime.lastError) {
+                if (callback) callback(null);
+                return;
+            }
+            if (callback) callback(res || null);
+        });
+    } catch (e) {
+        if (callback) callback(null);
+    }
+}
+
+function ffSafeSessionGet(key) {
+    try { return sessionStorage.getItem(key); } catch (e) { return null; }
+}
+
+function ffSafeSessionSet(key, val) {
+    try { sessionStorage.setItem(key, String(val)); } catch (e) {}
+}
+
+function ffSafeSessionRemove(key) {
+    try { sessionStorage.removeItem(key); } catch (e) {}
+}
+
+function ffSafeLocalGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+
+function ffSafeLocalSet(key, val) {
+    try { localStorage.setItem(key, String(val)); } catch (e) {}
+}
+
+function ffSetLoginInputValue(input, val) {
+    if (!input) return;
+    try {
+        const proto = (typeof window !== 'undefined' && window.HTMLInputElement && window.HTMLInputElement.prototype)
+            ? window.HTMLInputElement.prototype
+            : null;
+        const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+        if (setter) setter.call(input, val);
+        else input.value = val;
+    } catch (e) {
+        input.value = val;
+    }
+    try {
+        const Evt = typeof Event === 'function' ? Event : null;
+        if (Evt && typeof input.dispatchEvent === 'function') {
+            input.dispatchEvent(new Evt('input', { bubbles: true }));
+            input.dispatchEvent(new Evt('change', { bubbles: true }));
+            input.dispatchEvent(new Evt('keyup', { bubbles: true }));
+        }
+    } catch (e) {}
+}
+
+function isMaskOnlyRoll(val) {
+    const s = String(val || '').trim();
+    return !s || /^[-_\s]+$/.test(s);
+}
+
+function isElementVisiblyShown(el) {
+    if (!el) return false;
+    try {
+        if (el.hidden) return false;
+        if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+            const cs = window.getComputedStyle(el);
+            if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+        }
+        if ('offsetParent' in el && el.offsetParent === null) return false;
+    } catch (e) {}
+    return true;
+}
+
+function findLogoutTrigger(target) {
+    if (!target || typeof target.closest !== 'function') return null;
+    const el = target.closest('a, button, [role="button"], input[type="submit"], input[type="button"]');
+    if (!el) return null;
+    const href = (el.getAttribute && el.getAttribute('href')) || '';
+    const id = el.id || '';
+    const cls = typeof el.className === 'string' ? el.className : '';
+    const onclick = (el.getAttribute && el.getAttribute('onclick')) || '';
+    if (/logout|logoff|signout/i.test(`${href} ${id} ${cls} ${onclick}`)) return el;
+    const text = (el.textContent || el.value || '').replace(/\s+/g, ' ').trim();
+    if (/^(log\s*out|sign\s*out)$/i.test(text)) return el;
+    return null;
+}
+
+function ffInitAuthenticatedAuthGuard() {
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (isLoginOrLoggedOutPage()) return;
+
+    ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+    ffSafeSessionRemove(FF_MANUAL_LOGOUT_KEY);
+
+    if (!_ffCommitAttemptedForLoad && !isIncognitoContext()) {
+        const hasPortalChrome = Boolean(document.querySelector('#m_aside_left, #m_header, .m-page'));
+        if (hasPortalChrome) {
+            _ffCommitAttemptedForLoad = true;
+            sendVaultMessage({ action: 'FF_LOGIN_COMMIT_PENDING' });
+        }
+    }
+
+    if (!_ffLogoutGuardBound) {
+        _ffLogoutGuardBound = true;
+        document.addEventListener('click', (e) => {
+            if (!findLogoutTrigger(e && e.target)) return;
+            ffSafeSessionSet(FF_MANUAL_LOGOUT_KEY, Date.now());
+            ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+            sendVaultMessage({ action: 'FF_LOGIN_CLEAR_SAVED' });
+        }, true);
+    }
+}
+window.ffInitAuthenticatedAuthGuard = ffInitAuthenticatedAuthGuard;
+
+function getLoginDom() {
+    const forms = Array.from(document.querySelectorAll('form'));
+    const loginForm = forms.find(f => f && typeof f.querySelector === 'function' && f.querySelector('input[type="password"]')) || null;
+    const scope = loginForm || document;
+    const passInput = scope.querySelector('input[type="password"]');
+    if (!passInput) return null;
+
+    const rollInput =
+        scope.querySelector('input[name*="user" i]:not([type="hidden"]), input[name*="roll" i]:not([type="hidden"]), input[id*="inputmask" i]:not([type="hidden"]), input[placeholder*="roll" i]:not([type="hidden"])') ||
+        scope.querySelector('input[type="text"]:not([type="hidden"])');
+
+    let rememberCheckbox = scope.querySelector('input[type="checkbox"][name*="remember" i], input[type="checkbox"][id*="remember" i]');
+    if (!rememberCheckbox && typeof scope.querySelectorAll === 'function') {
+        const boxes = Array.from(scope.querySelectorAll('input[type="checkbox"]'));
+        rememberCheckbox = boxes.find(cb => {
+            const label = cb.closest ? cb.closest('label') : null;
+            const txt = (label && label.textContent) || (cb.parentElement && cb.parentElement.textContent) || '';
+            return /remember/i.test(txt);
+        }) || null;
+    }
+
+    let submitBtn = scope.querySelector('#m_login_signin_submit, button[type="submit"], input[type="submit"]');
+    if (!submitBtn && typeof scope.querySelectorAll === 'function') {
+        const btns = Array.from(scope.querySelectorAll('button, input[type="button"]'));
+        submitBtn = btns.find(b => /^(sign\s*in|log\s*in)$/i.test((b.textContent || b.value || '').replace(/\s+/g, ' ').trim())) || null;
+    }
+
+    return { loginForm, scope, rollInput, passInput, rememberCheckbox, submitBtn };
+}
+
+function hasLoginErrorBanner() {
+    try {
+        const candidates = document.querySelectorAll(
+            '.alert-danger, .m-alert--outline.alert-danger, .validation-summary-errors, .field-validation-error, .toast-error, .swal2-error, .m-login .text-danger'
+        );
+        for (const el of candidates) {
+            if (isElementVisiblyShown(el) && (el.textContent || '').trim().length > 0) {
+                return true;
+            }
+        }
+    } catch (e) {}
+    return false;
+}
+
+function isSignInFormVisible(dom) {
+    if (!dom || !dom.submitBtn) return false;
+    try {
+        const mLogin = document.querySelector('.m-login');
+        if (mLogin && mLogin.classList && mLogin.classList.contains('m-login--forget-password')) {
+            return false;
+        }
+    } catch (e) {}
+    return isElementVisiblyShown(dom.submitBtn);
+}
+
+function getCaptchaReadiness(scope, mountTs) {
+    try {
+        const doc = scope || document;
+        const responses = [];
+        if (typeof doc.querySelectorAll === 'function') {
+            doc.querySelectorAll('input[name="cf-turnstile-response"], textarea[name="g-recaptcha-response"], input[name="g-recaptcha-response"]')
+                .forEach(el => responses.push(el));
+        }
+        if (doc !== document && typeof document.querySelectorAll === 'function') {
+            document.querySelectorAll('input[name="cf-turnstile-response"], textarea[name="g-recaptcha-response"], input[name="g-recaptcha-response"]')
+                .forEach(el => { if (!responses.includes(el)) responses.push(el); });
+        }
+        for (const el of responses) {
+            if (typeof el.value === 'string' && el.value.trim().length > 20) {
+                return 'ready';
+            }
+        }
+        if (responses.length > 0) return 'waiting';
+
+        const hasWidgetOrScript = Boolean(document.querySelector(
+            '.cf-turnstile, iframe[src*="challenges.cloudflare.com/turnstile"], .g-recaptcha, iframe[src*="recaptcha"], script[src*="turnstile"], script[src*="recaptcha"]'
+        ));
+        if (hasWidgetOrScript) return 'waiting';
+    } catch (e) {}
+
+    return (Date.now() - mountTs >= FF_AUTOLOGIN_NO_WIDGET_GRACE_MS) ? 'ready' : 'waiting';
+}
+
+function ffTearDownLoginAutoSignIn() {
+    if (!_ffLoginAutoState) return;
+    const st = _ffLoginAutoState;
+    _ffLoginAutoState = null;
+    st.cancelled = true;
+    if (st.pollTimer) { clearInterval(st.pollTimer); st.pollTimer = null; }
+    if (st.countdownTimer) { clearTimeout(st.countdownTimer); st.countdownTimer = null; }
+    if (st.observer && typeof st.observer.disconnect === 'function') {
+        st.observer.disconnect();
+        st.observer = null;
+    }
+    if (st.cleanups) {
+        st.cleanups.forEach(fn => { try { fn(); } catch (e) {} });
+        st.cleanups = [];
+    }
+    st.statusEl?.remove?.();
+    st.hintEl?.remove?.();
+}
+window.ffTearDownLoginAutoSignIn = ffTearDownLoginAutoSignIn;
+
+function ffInitLoginAutoSignIn() {
+    if (!window.location.pathname.toLowerCase().includes('/login')) return;
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    if (isIncognitoContext()) return;
+    if (_ffLoginAutoState) return;
+
+    const dom = getLoginDom();
+    if (!dom || !dom.rollInput || !dom.passInput || !dom.submitBtn) return;
+
+    const state = {
+        cancelled: false,
+        isProgrammaticFill: false,
+        isAutoSubmitting: false,
+        lastStageTs: 0,
+        mountTs: Date.now(),
+        pollTimer: null,
+        countdownTimer: null,
+        observer: null,
+        cleanups: [],
+        statusEl: null,
+        hintEl: null,
+        savedCreds: null,
+        countingDown: false
+    };
+    _ffLoginAutoState = state;
+
+    const addListener = (target, type, fn, opts) => {
+        if (!target || typeof target.addEventListener !== 'function') return;
+        target.addEventListener(type, fn, opts);
+        state.cleanups.push(() => {
+            if (typeof target.removeEventListener === 'function') target.removeEventListener(type, fn, opts);
+        });
+    };
+
+    const stopWatchers = () => {
+        if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+        if (state.countdownTimer) { clearTimeout(state.countdownTimer); state.countdownTimer = null; }
+        state.countingDown = false;
+        if (state.observer && typeof state.observer.disconnect === 'function') {
+            state.observer.disconnect();
+            state.observer = null;
+        }
+    };
+
+    const updateRememberHint = () => {
+        if (!dom.rememberCheckbox) return;
+        if (!state.hintEl) {
+            const label = (dom.rememberCheckbox.closest && dom.rememberCheckbox.closest('label')) || dom.rememberCheckbox.parentElement;
+            if (!label || typeof document.createElement !== 'function') return;
+            const hint = document.createElement('span');
+            hint.id = 'ff-remember-hint';
+            hint.className = 'ff-remember-hint';
+            hint.textContent = '· Auto sign-in';
+            label.appendChild(hint);
+            state.hintEl = hint;
+        }
+        state.hintEl.style.display = dom.rememberCheckbox.checked ? 'inline' : 'none';
+    };
+
+    const showStatus = (message, { paused = false, showCancel = false } = {}) => {
+        if (typeof document.createElement !== 'function') return;
+        if (!state.statusEl) {
+            const pill = document.createElement('div');
+            pill.id = 'ff-autologin-status';
+            pill.className = 'ff-autologin-status';
+            pill.setAttribute('role', 'status');
+            const anchor = (dom.submitBtn.closest && dom.submitBtn.closest('.m-login__form-action')) || dom.submitBtn;
+            if (anchor && anchor.parentNode && typeof anchor.parentNode.insertBefore === 'function') {
+                anchor.parentNode.insertBefore(pill, anchor);
+            } else if (dom.loginForm && typeof dom.loginForm.appendChild === 'function') {
+                dom.loginForm.appendChild(pill);
+            }
+            state.statusEl = pill;
+        }
+        state.statusEl.className = 'ff-autologin-status' + (paused ? ' is-paused' : '');
+        state.statusEl.textContent = '';
+
+        const dot = document.createElement('span');
+        dot.className = 'ff-autologin-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        state.statusEl.appendChild(dot);
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'ff-autologin-text';
+        textSpan.textContent = message;
+        state.statusEl.appendChild(textSpan);
+
+        if (showCancel) {
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'ff-autologin-cancel';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', (e) => {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                cancelAutoSignIn('Auto sign-in cancelled');
+            });
+            state.statusEl.appendChild(cancelBtn);
+        }
+    };
+
+    const cancelAutoSignIn = (reasonMsg) => {
+        if (state.cancelled && !state.pollTimer && !state.countdownTimer) return;
+        state.cancelled = true;
+        stopWatchers();
+        if (reasonMsg) {
+            showStatus(reasonMsg, { paused: true, showCancel: false });
+        } else if (state.statusEl && typeof state.statusEl.remove === 'function') {
+            state.statusEl.remove();
+            state.statusEl = null;
+        }
+    };
+
+    // Bind manual submit staging (2-stage commit) + uncheck clearing
+    const handleManualSubmit = () => {
+        if (state.isAutoSubmitting) return;
+        const now = Date.now();
+        if (now - state.lastStageTs < 300) return;
+        state.lastStageTs = now;
+
+        state.cancelled = true;
+        stopWatchers();
+
+        if (!dom.rememberCheckbox) return;
+        if (dom.rememberCheckbox.checked) {
+            const roll = (dom.rollInput.value || '').trim();
+            const password = dom.passInput.value || '';
+            if (!isMaskOnlyRoll(roll) && password) {
+                sendVaultMessage({ action: 'FF_LOGIN_STAGE_PENDING', roll, password });
+            }
+        } else {
+            sendVaultMessage({ action: 'FF_LOGIN_CLEAR_SAVED' });
+        }
+    };
+
+    if (dom.loginForm) addListener(dom.loginForm, 'submit', handleManualSubmit, true);
+    addListener(dom.submitBtn, 'click', handleManualSubmit, true);
+
+    if (dom.rememberCheckbox) {
+        updateRememberHint();
+        addListener(dom.rememberCheckbox, 'change', () => {
+            updateRememberHint();
+            if (!dom.rememberCheckbox.checked) {
+                cancelAutoSignIn('');
+                sendVaultMessage({ action: 'FF_LOGIN_CLEAR_SAVED' });
+            }
+        });
+    }
+
+    const handleUserEdit = () => {
+        if (state.isProgrammaticFill || state.isAutoSubmitting || state.cancelled) return;
+        if (state.savedCreds) cancelAutoSignIn('');
+    };
+    addListener(dom.rollInput, 'input', handleUserEdit);
+    addListener(dom.rollInput, 'keydown', handleUserEdit);
+    addListener(dom.rollInput, 'paste', handleUserEdit);
+    addListener(dom.passInput, 'input', handleUserEdit);
+    addListener(dom.passInput, 'keydown', handleUserEdit);
+    addListener(dom.passInput, 'paste', handleUserEdit);
+
+    const forgetTrigger = document.querySelector('#m_login_forget_password, a[href*="forget" i], a[href*="forgot" i]');
+    if (forgetTrigger) {
+        addListener(forgetTrigger, 'click', () => cancelAutoSignIn(''));
+    }
+
+    // Check manual logout flag (handles async storage removal race after clicking Logout)
+    const manualLogoutRaw = ffSafeSessionGet(FF_MANUAL_LOGOUT_KEY);
+    if (manualLogoutRaw) {
+        const ts = parseInt(manualLogoutRaw, 10);
+        ffSafeSessionRemove(FF_MANUAL_LOGOUT_KEY);
+        ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+        if (!Number.isNaN(ts) && (Date.now() - ts) < FF_MANUAL_LOGOUT_TTL_MS) {
+            if (dom.rememberCheckbox) dom.rememberCheckbox.checked = false;
+            updateRememberHint();
+            sendVaultMessage({ action: 'FF_LOGIN_CLEAR_SAVED' });
+            showStatus('Auto sign-in cleared after logout', { paused: true, showCancel: false });
+            return;
+        }
+    }
+
+    const fillCredentials = (roll, password) => {
+        state.isProgrammaticFill = true;
+        try {
+            if (roll && (isMaskOnlyRoll(dom.rollInput.value) || dom.rollInput.value.trim() !== roll)) {
+                ffSetLoginInputValue(dom.rollInput, roll);
+            }
+            if (password && dom.passInput.value !== password) {
+                ffSetLoginInputValue(dom.passInput, password);
+            }
+        } finally {
+            state.isProgrammaticFill = false;
+        }
+    };
+
+    const attemptAutoSubmit = () => {
+        if (state.cancelled || state.isAutoSubmitting || !state.savedCreds) return;
+        if (document.visibilityState === 'hidden') {
+            state.countingDown = false;
+            return;
+        }
+        if (!isSignInFormVisible(dom)) {
+            cancelAutoSignIn('');
+            return;
+        }
+        if (hasLoginErrorBanner()) {
+            cancelAutoSignIn('Auto sign-in paused — check your details or click Sign In');
+            return;
+        }
+
+        // Recover if late jQuery Inputmask wiped Roll No. back to '-'
+        fillCredentials(state.savedCreds.roll, state.savedCreds.password);
+
+        if (isMaskOnlyRoll(dom.rollInput.value) || !dom.passInput.value) {
+            cancelAutoSignIn('Auto sign-in paused — please enter your details');
+            return;
+        }
+
+        if (dom.submitBtn.disabled || (dom.submitBtn.classList && dom.submitBtn.classList.contains('m-loader'))) {
+            state.countingDown = false;
+            return;
+        }
+
+        const lockTs = parseInt(ffSafeLocalGet(FF_AUTOLOGIN_LOCK_KEY) || '0', 10);
+        if (!Number.isNaN(lockTs) && lockTs > 0 && (Date.now() - lockTs) < FF_AUTOLOGIN_LOCK_TTL_MS) {
+            cancelAutoSignIn('Signing in in another tab…');
+            return;
+        }
+
+        ffSafeSessionSet(FF_AUTOLOGIN_ATTEMPT_KEY, Date.now());
+        ffSafeLocalSet(FF_AUTOLOGIN_LOCK_KEY, Date.now());
+        state.isAutoSubmitting = true;
+        state.cancelled = true;
+        stopWatchers();
+        dom.submitBtn.click();
+    };
+
+    const evaluate = () => {
+        if (state.cancelled || state.isAutoSubmitting || !state.savedCreds) return;
+        if (Date.now() - state.mountTs > FF_AUTOLOGIN_MAX_WAIT_MS) {
+            cancelAutoSignIn('Verification timed out — click Sign In when ready');
+            return;
+        }
+        if (document.visibilityState === 'hidden') return;
+        if (!isSignInFormVisible(dom)) {
+            cancelAutoSignIn('');
+            return;
+        }
+        if (hasLoginErrorBanner()) {
+            cancelAutoSignIn('Auto sign-in paused — check your details or click Sign In');
+            return;
+        }
+
+        // Keep Inputmask cleanly filled if it initialized after load
+        if (isMaskOnlyRoll(dom.rollInput.value)) {
+            fillCredentials(state.savedCreds.roll, state.savedCreds.password);
+        }
+
+        const readiness = getCaptchaReadiness(dom.scope, state.mountTs);
+        if (readiness === 'ready') {
+            if (!state.countingDown) {
+                state.countingDown = true;
+                showStatus(`Signing in as ${state.savedCreds.roll}…`, { showCancel: true });
+                state.countdownTimer = setTimeout(attemptAutoSubmit, FF_AUTOLOGIN_COUNTDOWN_MS);
+            }
+        } else {
+            showStatus('Waiting for Cloudflare verification…', { showCancel: true });
+        }
+    };
+
+    sendVaultMessage({ action: 'FF_LOGIN_GET_SAVED' }, (res) => {
+        if (_ffLoginAutoState !== state || state.cancelled) return;
+        if (!res || !res.ok || !res.hasSaved || !res.roll || !res.password) return;
+
+        if (dom.rememberCheckbox) {
+            dom.rememberCheckbox.checked = true;
+            updateRememberHint();
+        }
+
+        const attemptRaw = ffSafeSessionGet(FF_AUTOLOGIN_ATTEMPT_KEY);
+        const attemptTs = attemptRaw ? parseInt(attemptRaw, 10) : 0;
+        const hadRecentAttempt = !Number.isNaN(attemptTs) && attemptTs > 0 && (Date.now() - attemptTs) < FF_AUTOLOGIN_ATTEMPT_TTL_MS;
+
+        if (hasLoginErrorBanner() || hadRecentAttempt) {
+            ffSafeSessionRemove(FF_AUTOLOGIN_ATTEMPT_KEY);
+            sendVaultMessage({ action: 'FF_LOGIN_DISCARD_PENDING' });
+            showStatus('Auto sign-in paused — check your details or click Sign In', { paused: true, showCancel: false });
+            return;
+        }
+
+        state.savedCreds = { roll: res.roll, password: res.password };
+        fillCredentials(res.roll, res.password);
+
+        addListener(document, 'visibilitychange', () => {
+            if (document.visibilityState === 'visible') evaluate();
+            else if (state.countdownTimer) {
+                clearTimeout(state.countdownTimer);
+                state.countdownTimer = null;
+                state.countingDown = false;
+            }
+        });
+
+        if (typeof MutationObserver === 'function' && document.body) {
+            state.observer = new MutationObserver(() => evaluate());
+            state.observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+        }
+        state.pollTimer = setInterval(evaluate, 250);
+        evaluate();
+    });
+}
+window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
+
+// ══════════════════════════════════════════════════════════════════════════
 // 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE (v3.0)
 // ══════════════════════════════════════════════════════════════════════════
 
@@ -4432,6 +4991,8 @@ window.ffRunTutorial = function() {
             if (window.ffInjectLoginToggle) window.ffInjectLoginToggle();
             if (window.ffEnhanceLoginAutofill) window.ffEnhanceLoginAutofill();
             if (window.ffInjectRecaptchaThemer) window.ffInjectRecaptchaThemer();
+            if (window.ffInitLoginAutoSignIn) window.ffInitLoginAutoSignIn();
+            if (window.ffInitAuthenticatedAuthGuard) window.ffInitAuthenticatedAuthGuard();
             if (window.ffInjectUpdateNote) window.ffInjectUpdateNote();
         };
 

@@ -1834,6 +1834,565 @@ suite('UI', 'Login page enables native browser autofill and styles :-webkit-auto
     assert.ok(css.includes('filter: none !important'), 'styles.css must neutralize browser autofill filter');
 });
 
+suite('LoginVault', 'background.js encrypts credentials with non-extractable AES-256-GCM key, enforces sender guards, and wipes on clear', async () => {
+    const bgSrc = readRootFile('src/background/background.js');
+    const storageData = {};
+    const idbStores = new Map();
+    const generatedKeyCalls = [];
+
+    const makeIdbRequest = (fn) => {
+        const req = { result: undefined, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+        setImmediate(() => {
+            try {
+                fn(req);
+            } catch (e) {
+                req.error = e;
+                if (req.onerror) req.onerror();
+            }
+        });
+        return req;
+    };
+
+    const mockIndexedDB = {
+        open: (dbName) => {
+            const req = { result: null, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+            setImmediate(() => {
+                if (!idbStores.has(dbName)) idbStores.set(dbName, new Map());
+                const dbMap = idbStores.get(dbName);
+                const db = {
+                    objectStoreNames: { contains: (n) => dbMap.has(n) },
+                    createObjectStore: (n) => { if (!dbMap.has(n)) dbMap.set(n, new Map()); },
+                    close: () => {},
+                    transaction: (storeName) => {
+                        const tx = { oncomplete: null, onerror: null, onabort: null, error: null };
+                        if (!dbMap.has(storeName)) dbMap.set(storeName, new Map());
+                        const storeMap = dbMap.get(storeName);
+                        let ops = 0;
+                        const finishCheck = () => {
+                            if (ops === 0 && tx.oncomplete) tx.oncomplete();
+                        };
+                        tx.objectStore = () => ({
+                            get: (k) => {
+                                ops++;
+                                return makeIdbRequest((r) => {
+                                    r.result = storeMap.get(k);
+                                    if (r.onsuccess) r.onsuccess();
+                                    ops--;
+                                    finishCheck();
+                                });
+                            },
+                            put: (v, k) => {
+                                ops++;
+                                return makeIdbRequest((r) => {
+                                    storeMap.set(k, v);
+                                    r.result = k;
+                                    if (r.onsuccess) r.onsuccess();
+                                    ops--;
+                                    finishCheck();
+                                });
+                            },
+                            delete: (k) => {
+                                ops++;
+                                return makeIdbRequest((r) => {
+                                    storeMap.delete(k);
+                                    if (r.onsuccess) r.onsuccess();
+                                    ops--;
+                                    finishCheck();
+                                });
+                            }
+                        });
+                        return tx;
+                    }
+                };
+                req.result = db;
+                if (req.onupgradeneeded) req.onupgradeneeded();
+                if (req.onsuccess) req.onsuccess();
+            });
+            return req;
+        }
+    };
+
+    const nodeCrypto = require('crypto').webcrypto;
+    const wrappedSubtle = {
+        generateKey: async (algo, extractable, usages) => {
+            generatedKeyCalls.push({ algo, extractable, usages });
+            return nodeCrypto.subtle.generateKey(algo, extractable, usages);
+        },
+        encrypt: (...args) => nodeCrypto.subtle.encrypt(...args),
+        decrypt: (...args) => nodeCrypto.subtle.decrypt(...args)
+    };
+    const mockCrypto = {
+        subtle: wrappedSubtle,
+        getRandomValues: (arr) => nodeCrypto.getRandomValues(arr)
+    };
+
+    let msgListener = null;
+    const noop = () => {};
+    const sandbox = {
+        console: { log: noop, warn: noop, error: noop },
+        URL,
+        URLSearchParams,
+        TextEncoder,
+        TextDecoder,
+        Uint8Array,
+        Date,
+        Promise,
+        setTimeout,
+        clearTimeout,
+        btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+        atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+        crypto: mockCrypto,
+        indexedDB: mockIndexedDB,
+        self: {},
+        fetch: async () => ({ ok: false }),
+        chrome: {
+            runtime: {
+                id: 'test-ext-id',
+                lastError: null,
+                onInstalled: { addListener: noop },
+                onStartup: { addListener: noop },
+                onMessage: { addListener: (fn) => { msgListener = fn; } },
+                setUninstallURL: noop,
+                sendMessage: noop
+            },
+            alarms: { create: noop, onAlarm: { addListener: noop } },
+            notifications: { create: noop },
+            storage: {
+                local: {
+                    get: (keys, cb) => {
+                        const out = {};
+                        const arr = Array.isArray(keys) ? keys : (keys ? [keys] : Object.keys(storageData));
+                        for (const k of arr) if (k in storageData) out[k] = storageData[k];
+                        cb(out);
+                    },
+                    set: (obj, cb) => { Object.assign(storageData, obj); if (cb) cb(); },
+                    remove: (keys, cb) => {
+                        const arr = Array.isArray(keys) ? keys : [keys];
+                        for (const k of arr) delete storageData[k];
+                        if (cb) cb();
+                    }
+                },
+                sync: { get: (_, cb) => cb({}), set: (_, cb) => { if (cb) cb(); } }
+            }
+        }
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(bgSrc, sandbox);
+    assert.ok(typeof msgListener === 'function', 'background.js must register onMessage listener');
+
+    const callBg = (request, sender) => new Promise((resolve) => {
+        const ret = msgListener(request, sender, resolve);
+        if (ret !== true) {
+            // sync response already fired
+        }
+    });
+
+    const loginSender = { id: 'test-ext-id', tab: { url: 'https://flexstudent.nu.edu.pk/Login', incognito: false } };
+    const marksSender = { id: 'test-ext-id', tab: { url: 'https://flexstudent.nu.edu.pk/Student/Marks', incognito: false } };
+    const incognitoLoginSender = { id: 'test-ext-id', tab: { url: 'https://flexstudent.nu.edu.pk/Login', incognito: true } };
+    const popupSender = { id: 'test-ext-id', url: 'chrome-extension://test-ext-id/src/popup/popup.html' };
+
+    // 1. Stage pending secret from /Login
+    const secretPw = 'SuperSecret!2026';
+    const stageRes = await callBg({ action: 'FF_LOGIN_STAGE_PENDING', roll: '25K-0557', password: secretPw }, loginSender);
+    assert.strictEqual(stageRes.ok, true);
+    assert.ok(storageData.ff_login_vault_pending_v1, 'Pending vault record must be created');
+    assert.strictEqual(JSON.stringify(storageData).includes(secretPw), false, 'Plaintext password must NEVER appear in chrome.storage.local');
+    assert.strictEqual(generatedKeyCalls.length, 1);
+    assert.strictEqual(generatedKeyCalls[0].extractable, false, 'Vault CryptoKey must be non-extractable');
+    assert.strictEqual(generatedKeyCalls[0].algo.name, 'AES-GCM');
+
+    // 2. Reject stage from non-login or incognito
+    const badStage = await callBg({ action: 'FF_LOGIN_STAGE_PENDING', roll: '25K-0557', password: 'abc' }, marksSender);
+    assert.strictEqual(badStage.ok, false);
+    const incStage = await callBg({ action: 'FF_LOGIN_STAGE_PENDING', roll: '25K-0557', password: 'abc' }, incognitoLoginSender);
+    assert.strictEqual(incStage.ok, false);
+
+    // 3. Reject commit from /Login, succeed from /Student/Marks
+    const badCommit = await callBg({ action: 'FF_LOGIN_COMMIT_PENDING' }, loginSender);
+    assert.strictEqual(badCommit.committed, false);
+    const goodCommit = await callBg({ action: 'FF_LOGIN_COMMIT_PENDING' }, marksSender);
+    assert.strictEqual(goodCommit.ok, true);
+    assert.strictEqual(goodCommit.committed, true);
+    assert.strictEqual(goodCommit.roll, '25K-0557');
+    assert.strictEqual(storageData.ff_login_vault_pending_v1, undefined, 'Pending record must be removed after commit');
+    assert.deepStrictEqual({ ...storageData.ff_remember_meta }, { enabled: true, roll: '25K-0557' });
+    assert.strictEqual(JSON.stringify(storageData).includes(secretPw), false, 'Plaintext password must NEVER appear after commit');
+
+    // 4. Get saved allowed ONLY on non-incognito /Login
+    const deniedMarks = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, marksSender);
+    assert.strictEqual(deniedMarks.ok, false);
+    assert.strictEqual(deniedMarks.hasSaved, false);
+    const deniedPopup = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, popupSender);
+    assert.strictEqual(deniedPopup.ok, false);
+    const deniedInc = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, incognitoLoginSender);
+    assert.strictEqual(deniedInc.ok, false);
+
+    const allowedLogin = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, loginSender);
+    assert.strictEqual(allowedLogin.ok, true);
+    assert.strictEqual(allowedLogin.hasSaved, true);
+    assert.strictEqual(allowedLogin.roll, '25K-0557');
+    assert.strictEqual(allowedLogin.password, secretPw);
+
+    // 5. Clear from popup wipes storage AND IndexedDB CryptoKey
+    const clearRes = await callBg({ action: 'FF_LOGIN_CLEAR_SAVED' }, popupSender);
+    assert.strictEqual(clearRes.ok, true);
+    assert.strictEqual(storageData.ff_login_vault_v1, undefined);
+    assert.strictEqual(storageData.ff_login_vault_pending_v1, undefined);
+    assert.strictEqual(storageData.ff_remember_meta, undefined);
+    assert.strictEqual(idbStores.get('ff_login_vault_db').get('keys').get('aes_gcm_v1'), undefined, 'CryptoKey must be deleted on clear');
+
+    const afterClear = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, loginSender);
+    assert.strictEqual(afterClear.hasSaved, false);
+});
+
+suite('LoginAutoSignIn', 'Turnstile-gated 0-click auto sign-in, Inputmask recovery, loop breakers, logout wipe, and cancel guards', async () => {
+    const contentSource = readRootFile('src/content/content.js');
+    const start = contentSource.indexOf('// 2.55. LOGIN REMEMBER ME AUTO SIGN-IN & LOGOUT GUARD');
+    const end = contentSource.indexOf('// 2.6. POST-LOGIN UPDATE ANNOUNCEMENT NOTE');
+    assert.ok(start > 0 && end > start, 'Login Auto Sign-In section not found in content.js');
+    const sectionSrc = contentSource.slice(start, end);
+
+    const makeClassList = (initial = []) => {
+        const s = new Set(initial);
+        return {
+            add: (c) => s.add(c),
+            remove: (c) => s.delete(c),
+            contains: (c) => s.has(c)
+        };
+    };
+
+    const makeEmitter = () => {
+        const listeners = new Map();
+        return {
+            _listeners: listeners,
+            addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, []);
+                listeners.get(type).push(fn);
+            },
+            removeEventListener(type, fn) {
+                const arr = listeners.get(type);
+                if (!arr) return;
+                const idx = arr.indexOf(fn);
+                if (idx >= 0) arr.splice(idx, 1);
+            },
+            dispatchEvent(ev) {
+                const arr = (listeners.get(ev.type) || []).slice();
+                arr.forEach(fn => fn(ev));
+            }
+        };
+    };
+
+    const makeEl = (tag, props = {}) => {
+        const em = makeEmitter();
+        const el = {
+            tagName: tag.toUpperCase(),
+            value: '',
+            checked: false,
+            disabled: false,
+            hidden: false,
+            textContent: '',
+            className: '',
+            id: '',
+            style: {},
+            offsetParent: {},
+            children: [],
+            parentNode: null,
+            parentElement: null,
+            classList: makeClassList(props.classes || []),
+            attrs: { ...(props.attrs || {}) },
+            setAttribute(k, v) { this.attrs[k] = String(v); },
+            getAttribute(k) { return this.attrs[k] ?? null; },
+            appendChild(child) {
+                child.parentNode = this;
+                child.parentElement = this;
+                this.children.push(child);
+                return child;
+            },
+            insertBefore(node, ref) {
+                node.parentNode = this;
+                node.parentElement = this;
+                const idx = this.children.indexOf(ref);
+                if (idx >= 0) this.children.splice(idx, 0, node);
+                else this.children.push(node);
+                return node;
+            },
+            remove() {
+                if (this.parentNode && Array.isArray(this.parentNode.children)) {
+                    const idx = this.parentNode.children.indexOf(this);
+                    if (idx >= 0) this.parentNode.children.splice(idx, 1);
+                }
+                this.parentNode = null;
+            },
+            closest(sel) {
+                if (sel === 'label' && this._label) return this._label;
+                if (sel === '.m-login__form-action' && this._actionWrap) return this._actionWrap;
+                return null;
+            },
+            click() {
+                this._clicked = (this._clicked || 0) + 1;
+                this.dispatchEvent({ type: 'click', target: this, preventDefault() {} });
+            },
+            ...em,
+            ...props
+        };
+        return el;
+    };
+
+    const buildHarness = ({
+        pathname = '/Login',
+        incognito = false,
+        cloudflare = false,
+        saved = { ok: true, hasSaved: true, roll: '25K-0557', password: 'pw123' },
+        turnstileToken = '',
+        hasErrorBanner = false,
+        forgetPasswordMode = false,
+        sessionInit = {},
+        localInit = {}
+    } = {}) => {
+        const sentMessages = [];
+        const sessionMap = new Map(Object.entries(sessionInit));
+        const localMap = new Map(Object.entries(localInit));
+        let nowMs = 1_700_000_000_000;
+        let nextTimerId = 1;
+        const timers = new Map();
+
+        const formWrap = makeEl('div');
+        const label = makeEl('label', { textContent: 'Remember me' });
+        const rememberCb = makeEl('input', { attrs: { type: 'checkbox', name: 'RememberMe' }, _label: label });
+        label.appendChild(rememberCb);
+        const rollInput = makeEl('input', { value: '-', attrs: { type: 'text', id: 'm_inputmask_1' } });
+        const passInput = makeEl('input', { value: '', attrs: { type: 'password' } });
+        const submitBtn = makeEl('button', { id: 'm_login_signin_submit', textContent: 'Sign In', _actionWrap: formWrap });
+        const turnstileInput = makeEl('input', { value: turnstileToken, attrs: { name: 'cf-turnstile-response' } });
+        const errorBanner = makeEl('div', { textContent: hasErrorBanner ? 'Invalid credentials' : '' });
+        const mLogin = makeEl('div', { classes: forgetPasswordMode ? ['m-login', 'm-login--forget-password'] : ['m-login'] });
+        const form = makeEl('form');
+        const forgetLink = makeEl('a', { id: 'm_login_forget_password', textContent: 'Forget Password ?' });
+        formWrap.appendChild(submitBtn);
+        form.appendChild(formWrap);
+
+        form.querySelector = (sel) => {
+            if (sel.includes('type="password"')) return passInput;
+            if (sel.includes('inputmask') || sel.includes('type="text"')) return rollInput;
+            if (sel.includes('remember')) return rememberCb;
+            if (sel.includes('m_login_signin_submit')) return submitBtn;
+            return null;
+        };
+        form.querySelectorAll = (sel) => {
+            if (sel.includes('cf-turnstile-response')) return [turnstileInput];
+            if (sel.includes('type="checkbox"')) return [rememberCb];
+            return [];
+        };
+
+        const docEmitter = makeEmitter();
+        const document = {
+            visibilityState: 'visible',
+            body: makeEl('body'),
+            createElement: (tag) => makeEl(tag),
+            querySelector: (sel) => {
+                if (sel === '.m-login') return mLogin;
+                if (sel.includes('m_login_forget_password')) return forgetLink;
+                if (sel.includes('#m_aside_left')) return pathname.includes('/Login') ? null : makeEl('div');
+                return null;
+            },
+            querySelectorAll: (sel) => {
+                if (sel === 'form') return [form];
+                if (sel.includes('cf-turnstile-response')) return [turnstileInput];
+                if (sel.includes('.alert-danger')) return hasErrorBanner ? [errorBanner] : [];
+                return [];
+            },
+            ...docEmitter
+        };
+
+        const sandbox = {
+            Array, Object, String, Number, Boolean, Set, Map, RegExp, parseInt, isNaN,
+            Date: { now: () => nowMs },
+            Event: function(type) { this.type = type; },
+            MutationObserver: function() { this.observe = () => {}; this.disconnect = () => {}; },
+            setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, at: nowMs + ms, interval: 0 }); return id; },
+            clearTimeout: (id) => timers.delete(id),
+            setInterval: (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, at: nowMs + ms, interval: ms }); return id; },
+            clearInterval: (id) => timers.delete(id),
+            sessionStorage: {
+                getItem: (k) => (sessionMap.has(k) ? sessionMap.get(k) : null),
+                setItem: (k, v) => sessionMap.set(k, String(v)),
+                removeItem: (k) => sessionMap.delete(k)
+            },
+            localStorage: {
+                getItem: (k) => (localMap.has(k) ? localMap.get(k) : null),
+                setItem: (k, v) => localMap.set(k, String(v)),
+                removeItem: (k) => localMap.delete(k)
+            },
+            document,
+            isLoginOrLoggedOutPage: () => pathname.toLowerCase().includes('/login'),
+            window: {
+                location: { pathname },
+                ffIsCloudflareChallenge: () => cloudflare
+            },
+            chrome: {
+                extension: { inIncognitoContext: incognito },
+                runtime: {
+                    lastError: null,
+                    sendMessage: (payload, cb) => {
+                        sentMessages.push(payload);
+                        if (!cb) return;
+                        if (payload.action === 'FF_LOGIN_GET_SAVED') cb(saved);
+                        else cb({ ok: true });
+                    }
+                }
+            }
+        };
+
+        vm.createContext(sandbox);
+        vm.runInContext(sectionSrc, sandbox);
+
+        const advance = (ms) => {
+            const target = nowMs + ms;
+            let guard = 0;
+            while (guard++ < 500) {
+                let soonestId = null;
+                let soonest = null;
+                for (const [id, t] of timers.entries()) {
+                    if (t.at <= target && (!soonest || t.at < soonest.at)) {
+                        soonestId = id;
+                        soonest = t;
+                    }
+                }
+                if (!soonest) break;
+                nowMs = soonest.at;
+                if (soonest.interval) soonest.at = nowMs + soonest.interval;
+                else timers.delete(soonestId);
+                soonest.fn();
+            }
+            nowMs = target;
+        };
+
+        return {
+            sandbox, formWrap, label, rememberCb, rollInput, passInput, submitBtn,
+            turnstileInput, mLogin, forgetLink, document, sentMessages, sessionMap, localMap, advance
+        };
+    };
+
+    // Case 1: Waits while Turnstile token is empty, recovers from '-' mask reset, submits after token + 650ms
+    {
+        const h = buildHarness({ turnstileToken: '' });
+        h.sandbox.window.ffInitLoginAutoSignIn();
+        assert.strictEqual(h.rollInput.value, '25K-0557');
+        assert.strictEqual(h.passInput.value, 'pw123');
+        assert.strictEqual(h.rememberCb.checked, true);
+
+        // Even after 2s with no Turnstile token, must NOT submit
+        h.advance(2000);
+        assert.strictEqual(h.submitBtn._clicked || 0, 0, 'Must never submit while Turnstile token is empty');
+
+        // Simulate late jQuery Inputmask wiping Roll No. back to '-'
+        h.rollInput.value = '-';
+        h.turnstileInput.value = '0.turnstile_verified_token_1234567890';
+        h.advance(300);
+        assert.strictEqual(h.rollInput.value, '25K-0557', 'Must recover if Inputmask resets Roll No. to "-"');
+        assert.strictEqual(h.submitBtn._clicked || 0, 0, 'Must respect 650ms countdown before clicking Sign In');
+
+        h.advance(700);
+        assert.strictEqual(h.submitBtn._clicked, 1, 'Must click Sign In once Turnstile completes and countdown finishes');
+        assert.ok(h.sessionMap.has('ff_autologin_attempt'), 'Must set single-attempt latch before submit');
+    }
+
+    // Case 2: Error banner blocks auto-submit (no lockout loop)
+    {
+        const h = buildHarness({ hasErrorBanner: true, turnstileToken: '0.turnstile_verified_token_1234567890' });
+        h.sandbox.window.ffInitLoginAutoSignIn();
+        h.advance(3000);
+        assert.strictEqual(h.submitBtn._clicked || 0, 0, 'Must never auto-submit when error banner is visible');
+        assert.ok(h.sentMessages.some(m => m.action === 'FF_LOGIN_DISCARD_PENDING'));
+    }
+
+    // Case 3: Recent attempt latch blocks infinite reload loop
+    {
+        const h = buildHarness({
+            turnstileToken: '0.turnstile_verified_token_1234567890',
+            sessionInit: { ff_autologin_attempt: String(1_700_000_000_000 - 1000) }
+        });
+        h.sandbox.window.ffInitLoginAutoSignIn();
+        h.advance(3000);
+        assert.strictEqual(h.submitBtn._clicked || 0, 0, 'Must never auto-submit twice within attempt latch window');
+    }
+
+    // Case 4: Manual logout flag clears saved creds and unchecks Remember me
+    {
+        const h = buildHarness({
+            turnstileToken: '0.turnstile_verified_token_1234567890',
+            sessionInit: { ff_manual_logout_ts: String(1_700_000_000_000 - 1000) }
+        });
+        h.sandbox.window.ffInitLoginAutoSignIn();
+        h.advance(3000);
+        assert.strictEqual(h.rememberCb.checked, false);
+        assert.strictEqual(h.submitBtn._clicked || 0, 0);
+        assert.ok(h.sentMessages.some(m => m.action === 'FF_LOGIN_CLEAR_SAVED'), 'Must clear vault after manual logout');
+    }
+
+    // Case 5: User typing / Cancel / Forget Password / Unchecking Remember me cancel auto-submit
+    {
+        const h1 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        h1.sandbox.window.ffInitLoginAutoSignIn();
+        h1.rollInput.dispatchEvent({ type: 'keydown' });
+        h1.advance(2000);
+        assert.strictEqual(h1.submitBtn._clicked || 0, 0, 'Typing must cancel auto-submit');
+
+        const h2 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        h2.sandbox.window.ffInitLoginAutoSignIn();
+        h2.rememberCb.checked = false;
+        h2.rememberCb.dispatchEvent({ type: 'change' });
+        h2.advance(2000);
+        assert.strictEqual(h2.submitBtn._clicked || 0, 0, 'Unchecking Remember me must cancel auto-submit');
+        assert.ok(h2.sentMessages.some(m => m.action === 'FF_LOGIN_CLEAR_SAVED'));
+
+        const h3 = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890', forgetPasswordMode: true });
+        h3.sandbox.window.ffInitLoginAutoSignIn();
+        h3.advance(2000);
+        assert.strictEqual(h3.submitBtn._clicked || 0, 0, 'Forget Password view must never auto-submit');
+    }
+
+    // Case 6: Incognito and Cloudflare challenge skip completely
+    {
+        const hInc = buildHarness({ incognito: true, turnstileToken: '0.turnstile_verified_token_1234567890' });
+        hInc.sandbox.window.ffInitLoginAutoSignIn();
+        hInc.advance(2000);
+        assert.strictEqual(hInc.sentMessages.length, 0, 'Incognito must never query vault');
+
+        const hCf = buildHarness({ cloudflare: true, turnstileToken: '0.turnstile_verified_token_1234567890' });
+        hCf.sandbox.window.ffInitLoginAutoSignIn();
+        hCf.advance(2000);
+        assert.strictEqual(hCf.sentMessages.length, 0, 'Cloudflare challenge must never query vault');
+    }
+
+    // Case 7: Authenticated portal commits pending login and clears vault on Logout click
+    {
+        const hAuth = buildHarness({
+            pathname: '/Student/Marks',
+            sessionInit: { ff_autologin_attempt: '12345' }
+        });
+        hAuth.sandbox.window.ffInitAuthenticatedAuthGuard();
+        assert.strictEqual(hAuth.sessionMap.has('ff_autologin_attempt'), false, 'Authenticated page must clear attempt latch');
+        assert.ok(hAuth.sentMessages.some(m => m.action === 'FF_LOGIN_COMMIT_PENDING'), 'Authenticated page must commit pending login');
+
+        const logoutLink = makeEl('a', { textContent: 'Logout', attrs: { href: '/Login/Logout' } });
+        logoutLink.closest = () => logoutLink;
+        hAuth.document.dispatchEvent({ type: 'click', target: logoutLink });
+        assert.ok(hAuth.sessionMap.has('ff_manual_logout_ts'), 'Clicking Logout must stamp ff_manual_logout_ts synchronously');
+        assert.ok(hAuth.sentMessages.some(m => m.action === 'FF_LOGIN_CLEAR_SAVED'), 'Clicking Logout must clear saved vault');
+    }
+
+    // Case 8: CSS & PRIVACY.md checks
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(css.includes('.ff-autologin-status'), 'styles.css must style .ff-autologin-status');
+    assert.ok(css.includes('.ff-remember-hint'), 'styles.css must style .ff-remember-hint');
+    assert.ok(css.includes('#ff-autologin-status'), 'styles.css must suppress #ff-autologin-status in print');
+    const privacy = readRootFile('PRIVACY.md');
+    assert.ok(privacy.includes('AES-256-GCM') && privacy.includes('non-extractable'), 'PRIVACY.md must disclose local AES-256-GCM Auto Sign-In vault');
+});
+
 suite('Firefox', 'ff-preload.js adds ff-firefox only on Firefox UA and styles.css scopes mobile rules to html.ff-firefox', () => {
     const preloadSrc = readRootFile('src/content/ff-preload.js');
     const runPreload = (ua) => {
