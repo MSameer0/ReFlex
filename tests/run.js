@@ -1551,11 +1551,11 @@ suite('Edge', 'background.js uses credentials:include on Flex fetches and handle
     assert.ok(credMatches.length >= 3, `expected at least 3 Flex fetch credentials:include calls, got ${credMatches.length}`);
 });
 
-suite('Edge', 'popup.js delegates LOGIN_OAUTH on Edge/Firefox with fallback and content.js injects #ff-edge-fonts only on Edge/Firefox', () => {
+suite('Edge', 'popup.js delegates LOGIN_OAUTH to background across all browsers and content.js injects #ff-edge-fonts only on Edge/Firefox', () => {
     const popupJs = readRootFile('src/popup/popup.js');
-    assert.ok(popupJs.includes('/\\b(Edg|Firefox)\\//.test(navigator.userAgent'), 'popup.js must detect Edge and Firefox UAs');
-    assert.ok(popupJs.includes("action: 'LOGIN_OAUTH'"), 'popup.js must delegate LOGIN_OAUTH on Edge/Firefox');
-    assert.ok(popupJs.includes('runInlineOAuthFlow()'), 'popup.js must keep inline OAuth flow fallback');
+    assert.ok(popupJs.includes("action: 'LOGIN_OAUTH'"), 'popup.js must delegate LOGIN_OAUTH to background');
+    assert.ok(!popupJs.includes('runInlineOAuthFlow'), 'popup.js must not duplicate inline OAuth flow');
+    assert.ok(!popupJs.includes('/api/auth'), 'popup.js must not exchange OAuth tokens in the ephemeral popup');
 
     const contentSource = readRootFile('src/content/content.js');
     const start = contentSource.indexOf('function ensureEdgeFontsInjected()');
@@ -2752,6 +2752,553 @@ suite('UI', 'Custom portal loader styles #overlay23 frosted orbit pill + top bar
     for (const m of overlayBlocks) {
         assert.ok(!/display\s*:\s*(flex|block|inline-flex)\b/i.test(m[1]), 'Must never force display flex/block on #overlay23');
     }
+});
+
+suite('Archive', 'Compact codec round-trip fidelity, Grand Total preservation, and >55% space savings', () => {
+    const h = createBgSandbox({});
+    const { packMarksSemester, unpackMarksSemester } = h.sandbox;
+    const sample = [
+        {
+            courseName: 'CS1002 - Programming Fundamentals',
+            grandTotal: { totalMarks: 100, obtainedMarks: 84.5, classAverage: 67.2, min: 18, max: 97, stdDev: 13.4 },
+            categories: [
+                {
+                    name: 'Quiz',
+                    givenWeightage: 10,
+                    givenObtained: 8.5,
+                    items: [
+                        { label: 'Quiz #1', weight: 2.5, obtained: 9, total: 10, avg: 7.2, min: '0', max: '10' },
+                        { label: 'Quiz #2', weight: 2.5, obtained: null, total: 10, avg: 6.5, min: null, max: null },
+                        { label: 'Quiz #3', weight: 2.5, obtained: 10, total: 10, avg: 8.1, min: '2', max: '10' },
+                        { label: 'Quiz #4', weight: 2.5, obtained: 8, total: 10, avg: 7.0, min: '1', max: '10' }
+                    ]
+                },
+                {
+                    name: 'Assignment',
+                    givenWeightage: 15,
+                    items: [
+                        { label: 'Assignment #1', weight: 5, obtained: 95, total: 100, avg: 76.4, min: '0', max: '100' },
+                        { label: 'Assignment #2', weight: 5, obtained: 88, total: 100, avg: 70.2, min: '10', max: '100' },
+                        { label: 'Assignment #3', weight: 5, obtained: 92, total: 100, avg: 74.0, min: '5', max: '100' }
+                    ]
+                }
+            ]
+        },
+        {
+            courseName: 'MT1003 - Calculus and Analytical Geometry',
+            grandTotal: { totalMarks: 100, obtainedMarks: 79.0, classAverage: 61.5, min: 14, max: 95, stdDev: 15.1 },
+            categories: [
+                {
+                    name: 'Sessional-I',
+                    givenWeightage: 15,
+                    givenObtained: 12,
+                    items: [
+                        { label: 'Sessional-I #1', weight: 15, obtained: 24, total: 30, avg: 18.2, min: '3', max: '29' }
+                    ]
+                },
+                {
+                    name: 'Final Exam',
+                    givenWeightage: 50,
+                    items: [
+                        { label: 'Final Exam #1', weight: 50, obtained: 40, total: 50, avg: 31.1, min: '5', max: '48' }
+                    ]
+                }
+            ]
+        }
+    ];
+
+    const packed = packMarksSemester(sample, 'Fall 2025', '20253');
+    assert.ok(packed && packed.n === 'Fall 2025' && packed.o === 20253, 'Packed record metadata mismatch');
+    const unpacked = unpackMarksSemester(packed);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(unpacked)), sample, 'Pack/unpack round-trip must be 100% lossless');
+
+    // Space savings check
+    const rawBytes = Buffer.byteLength(JSON.stringify(sample), 'utf8');
+    const packedBytes = Buffer.byteLength(JSON.stringify(packed), 'utf8');
+    const savingsPct = ((rawBytes - packedBytes) / rawBytes) * 100;
+    assert.ok(savingsPct > 55, `Expected >55% byte savings, got ${savingsPct.toFixed(1)}% (${packedBytes}/${rawBytes})`);
+
+    // Grand Total preservation when incoming background fetch lacks lazy-loaded grandTotal
+    const withoutGt = sample.map(c => ({ courseName: c.courseName, categories: c.categories }));
+    const repacked = packMarksSemester(withoutGt, '20253', '20253', packed);
+    assert.strictEqual(repacked.n, 'Fall 2025', 'Must preserve human-readable name when semName falls back to semId');
+    assert.deepStrictEqual(
+        JSON.parse(JSON.stringify(unpackMarksSemester(repacked)[0].grandTotal)),
+        sample[0].grandTotal,
+        'Must preserve previously archived grandTotal when incoming lacks it'
+    );
+});
+
+suite('Archive', 'Per-student isolation, roll/email alias adoption, empty guard, and one-time backfill probedEmpty', async () => {
+    const fetchCalls = [];
+    let onMessageListener = null;
+    const localStore = { ff_schema_version: 4, ff_active_student_id: '25K-0557' };
+    const syncStore = {};
+    const makeArea = (store) => ({
+        get: (keys, cb) => {
+            if (keys === null) { cb({ ...store }); return; }
+            const out = {};
+            const list = Array.isArray(keys) ? keys : [keys];
+            list.forEach(k => { if (k in store) out[k] = store[k]; });
+            cb(out);
+        },
+        set: (obj, cb) => { Object.assign(store, obj); if (cb) cb(); },
+        remove: (keys, cb) => { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete store[k]); if (cb) cb(); }
+    });
+
+    const sandbox = {
+        chrome: {
+            runtime: {
+                lastError: null,
+                getURL: (p) => `chrome-extension://test/${p}`,
+                onInstalled: { addListener: () => {} },
+                onStartup: { addListener: () => {} },
+                onMessage: { addListener: (fn) => { onMessageListener = fn; } }
+            },
+            alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+            tabs: { query: (_q, cb) => cb([]), sendMessage: () => Promise.resolve() },
+            storage: { local: makeArea(localStore), sync: makeArea(syncStore) }
+        },
+        ffParseMarksHtml: (html) => {
+            if (html.includes('HAS_MARKS_20253')) {
+                return {
+                    marksData: [{ courseName: 'CS1002 - PF', categories: [{ name: 'Quiz', items: [{ label: 'Q1', weight: 5, obtained: 4, total: 5, avg: 3, min: '0', max: '5' }] }] }],
+                    studentId: 'k250557@nu.edu.pk'
+                };
+            }
+            return { marksData: [], studentId: 'k250557@nu.edu.pk' };
+        },
+        TextEncoder, URL, URLSearchParams, Promise, Set, Map, Array, Object, Date, JSON,
+        Number, String, Boolean, Math, Error, setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {}, console,
+        AbortController: class { constructor() { this.signal = {}; } abort() {} },
+        fetch: async (_url, opts) => {
+            const body = String(opts?.body || '');
+            fetchCalls.push(body);
+            if (body.includes('SemId=20253')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">HAS_MARKS_20253</div>' };
+            if (body.includes('SemId=20243')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">No record found</div>' };
+            if (body.includes('SemId=20262')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">No record found</div>' };
+            return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">No record found</div>' };
+        }
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(readRootFile('src/background/background.js'), sandbox);
+
+    const diffAsync = (marks, semId, semName, sid) => new Promise(res => {
+        sandbox._robustDiffAndSave(marks, semId, semName, sid, (_c, _u, _h, archList) => res(archList));
+    });
+
+    // Save under roll number 25K-0557
+    await diffAsync(makeCourse('CS2001 - DS', [{ label: '1', obtained: 8, total: 10 }]), '20263', 'Fall 2026', '25K-0557');
+    // Save empty marks — must NOT wipe 20263
+    await diffAsync([], '20263', 'Fall 2026', 'k250557@nu.edu.pk');
+    // Verify canonical alias bucket k250557 holds 20263
+    assert.ok(localStore.ff_marks_archive.k250557.semesters['20263'], 'Roll and email must resolve to canonical k250557 bucket');
+    assert.strictEqual(localStore.ff_marks_archive['25K-0557'], undefined, 'No duplicate non-canonical bucket should exist');
+
+    // Different student 25K-9999 must be strictly isolated
+    await diffAsync(makeCourse('EE1001 - Circuits', [{ label: '1', obtained: 5, total: 10 }]), '20261', 'Spring 2026', '25K-9999');
+    assert.ok(localStore.ff_marks_archive.k259999, 'Second student must get isolated canonical k259999 bucket');
+    assert.strictEqual(localStore.ff_marks_archive.k250557.semesters['20261'], undefined, 'Student B semester must never leak into Student A');
+
+    // Verify BACKFILL_SEMESTER_ARCHIVE recovers Fall 2025 (20253), records 20243 in probedEmpty, skips live 20262 from probedEmpty
+    const sendMsg = (req) => new Promise(resolve => onMessageListener(req, { tab: { id: 1 } }, resolve));
+    const bf1 = await sendMsg({
+        action: 'BACKFILL_SEMESTER_ARCHIVE',
+        studentId: 'k250557@nu.edu.pk',
+        activeSemId: '20263',
+        liveOptions: [
+            { id: '20263', name: 'Fall 2026' },
+            { id: '20262', name: 'Summer 2026' }
+        ],
+        transcriptSemesterNames: ['Fall 2025', 'Fall 2024']
+    });
+    assert.strictEqual(bf1.addedAny, true, 'Backfill must recover Fall 2025');
+    assert.ok(localStore.ff_marks_archive.k250557.semesters['20253'], 'Fall 2025 (20253) must be archived');
+    assert.ok(localStore.ff_marks_archive.k250557.probedEmpty.includes('20243'), 'Empty historical 20243 must be recorded in probedEmpty');
+    assert.ok(!localStore.ff_marks_archive.k250557.probedEmpty.includes('20262'), 'Live option 20262 must never be added to probedEmpty');
+
+    // Second backfill must NOT re-probe 20243 or 20253
+    fetchCalls.length = 0;
+    const bf2 = await sendMsg({
+        action: 'BACKFILL_SEMESTER_ARCHIVE',
+        studentId: 'k250557@nu.edu.pk',
+        activeSemId: '20263',
+        liveOptions: [
+            { id: '20263', name: 'Fall 2026' },
+            { id: '20262', name: 'Summer 2026' }
+        ],
+        transcriptSemesterNames: ['Fall 2025', 'Fall 2024']
+    });
+    assert.ok(!fetchCalls.some(b => b.includes('SemId=20243')), 'probedEmpty 20243 must not be re-fetched');
+    assert.ok(!fetchCalls.some(b => b.includes('SemId=20253')), 'Archived 20253 must not be re-fetched');
+    assert.ok(Array.isArray(bf2.archivedSemesters) && bf2.archivedSemesters.some(s => s.id === '20253'), 'Backfill must return existing archivedSemesters even when nothing new was added');
+});
+
+suite('Archive', 'Silent-fallback protection, fresh-bucket probedEmpty, and sync archived_only guard', async () => {
+    let onMessageListener = null;
+    const localStore = { ff_schema_version: 4, ff_active_student_id: 'k250557@nu.edu.pk' };
+    const syncStore = {};
+    const makeArea = (store) => ({
+        get: (keys, cb) => {
+            const out = {};
+            if (keys === null) { Object.assign(out, store); }
+            else { (Array.isArray(keys) ? keys : [keys]).forEach(k => { if (k in store) out[k] = store[k]; }); }
+            if (typeof cb === 'function') { cb(out); return; }
+            return Promise.resolve(out);
+        },
+        set: (obj, cb) => { Object.assign(store, obj); if (cb) cb(); },
+        remove: (keys, cb) => { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete store[k]); if (cb) cb(); }
+    });
+
+    const liveCourseNoGt = { courseName: 'CS2001 - DS', categories: [{ name: 'Quiz', items: [{ label: 'Q1', weight: 5, obtained: 8, total: 10, avg: 6, min: '1', max: '10' }] }] };
+    const liveCourseWithGt = { ...liveCourseNoGt, grandTotal: { totalMarks: 100, obtainedMarks: 80, classAverage: 60, min: 10, max: 95, stdDev: 12 } };
+    const oldUniqueCourse = { courseName: 'CS1002 - PF', categories: [{ name: 'Quiz', items: [{ label: 'Q1', weight: 5, obtained: 9, total: 10, avg: 7, min: '2', max: '10' }] }] };
+
+    const sandbox = {
+        chrome: {
+            runtime: {
+                lastError: null,
+                getURL: (p) => `chrome-extension://test/${p}`,
+                onInstalled: { addListener: () => {} },
+                onStartup: { addListener: () => {} },
+                onMessage: { addListener: (fn) => { onMessageListener = fn; } }
+            },
+            alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+            tabs: { query: (_q, cb) => cb([]), sendMessage: () => Promise.resolve() },
+            storage: { local: makeArea(localStore), sync: makeArea(syncStore) }
+        },
+        ffParseMarksHtml: (html) => {
+            if (html.includes('DUP_LIVE')) {
+                return { marksData: [liveCourseNoGt], semesterInfo: { options: [{ id: '20263', name: 'Fall 2026' }] }, studentId: 'k250557@nu.edu.pk' };
+            }
+            if (html.includes('EXPLICIT_MISMATCH')) {
+                return { marksData: [oldUniqueCourse], semesterInfo: { options: [{ id: '20263', name: 'Fall 2026' }] }, studentId: 'k250557@nu.edu.pk' };
+            }
+            return { marksData: [], semesterInfo: { options: [{ id: '20263', name: 'Fall 2026' }] }, studentId: 'k250557@nu.edu.pk' };
+        },
+        TextEncoder, URL, URLSearchParams, Promise, Set, Map, Array, Object, Date, JSON,
+        Number, String, Boolean, Math, Error, setTimeout: (fn) => { fn(); return 0; }, clearTimeout: () => {}, console,
+        AbortController: class { constructor() { this.signal = {}; } abort() {} },
+        fetch: async (_url, opts) => {
+            const body = String(opts?.body || '');
+            if (body.includes('SemId=20241')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">No record found</div>' };
+            if (body.includes('SemId=20253')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header"><select id="SemId"><option value="20263" selected="selected">Fall 2026</option></select>EXPLICIT_MISMATCH</div>' };
+            if (body.includes('SemId=20251')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header"><select id="SemId"><option value="20263">Fall 2026</option></select>DUP_LIVE</div>' };
+            if (body.includes('SemId=20243')) return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header"><select id="SemId"><option value="20263" selected>Fall 2026</option></select>DUP_LIVE</div>' };
+            return { ok: true, url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks', text: async () => '<div id="m_header">No record found</div>' };
+        }
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(readRootFile('src/background/background.js'), sandbox);
+    const sendMsg = (req) => new Promise(resolve => onMessageListener(req, { tab: { id: 1 } }, resolve));
+
+    // 1. Fresh bucket (0 archived semesters): probedEmpty must still persist!
+    await sendMsg({
+        action: 'BACKFILL_SEMESTER_ARCHIVE',
+        studentId: 'k250557@nu.edu.pk',
+        activeSemId: '20263',
+        liveOptions: [{ id: '20263', name: 'Fall 2026' }],
+        transcriptSemesterNames: ['Spring 2024']
+    });
+    assert.ok(localStore.ff_marks_archive?.k250557?.probedEmpty?.includes('20241'), 'probedEmpty must persist even when bucket starts empty');
+
+    // 2. Seed live 20263 (with grandTotal) and archived 20243 (with real PF course)
+    await new Promise(res => sandbox._robustDiffAndSave([liveCourseWithGt], '20263', 'Fall 2026', 'k250557@nu.edu.pk', res));
+    await new Promise(res => sandbox._robustDiffAndSave([oldUniqueCourse], '20243', 'Fall 2024', 'k250557@nu.edu.pk', res));
+
+    // 3. Backfill must reject both explicit <option selected value="20263"> (20253) AND duplicate live signature ignoring grandTotal (20251)
+    await sendMsg({
+        action: 'BACKFILL_SEMESTER_ARCHIVE',
+        studentId: 'k250557@nu.edu.pk',
+        activeSemId: '20263',
+        liveOptions: [{ id: '20263', name: 'Fall 2026' }],
+        transcriptSemesterNames: ['Fall 2025', 'Spring 2025']
+    });
+    assert.strictEqual(localStore.ff_marks_archive.k250557.semesters['20253'], undefined, 'Explicit SemId mismatch must not poison archive');
+    assert.strictEqual(localStore.ff_marks_archive.k250557.semesters['20251'], undefined, 'Duplicate live signature (ignoring grandTotal) must not poison archive');
+    assert.ok(localStore.ff_marks_archive.k250557.probedEmpty.includes('20253'), 'Explicit mismatch must be recorded in probedEmpty');
+    assert.ok(localStore.ff_marks_archive.k250557.probedEmpty.includes('20251'), 'Duplicate live signature must be recorded in probedEmpty');
+
+    // 4. syncSpecificSemester on archived 20243 returning silent fallback to 20263 must return archived_only without overwriting PF course
+    const syncRes = await sendMsg({ action: 'syncSpecificSemester', semId: '20243', semName: 'Fall 2024', studentId: 'k250557@nu.edu.pk' });
+    assert.strictEqual(syncRes.status, 'archived_only', 'Silent fallback sync on archived semester must return archived_only');
+    assert.strictEqual(
+        sandbox.unpackMarksSemester(localStore.ff_marks_archive.k250557.semesters['20243'])[0].courseName,
+        'CS1002 - PF',
+        'Archived 20243 marks must remain intact'
+    );
+});
+
+suite('UI', 'Marks semester dropdown shows top 3, toggles Load more/Load less, and resets on reopen', () => {
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(/\.ff-semester-dropdown:not\(\.is-expanded-more\)\s+\.ff-semester-option-extra\s*\{\s*display:\s*none\s*!important;/.test(css), 'Extra semester options must be hidden when collapsed');
+    assert.ok(/\.ff-semester-more-btn/.test(css) && /html\.ff-dark\s+\.ff-semester-more-btn/.test(css), 'Missing light/dark styles for .ff-semester-more-btn');
+
+    const contentSrc = readRootFile('src/content/content.js');
+    const start = contentSrc.indexOf('// ─ All-Semester Archive & Top-3 Dropdown Helpers');
+    const end = contentSrc.indexOf('// ─ Empty State Helper');
+    assert.ok(start > 0 && end > start, 'Archive dropdown helpers block not found in content.js');
+    const helperSrc = contentSrc.slice(start, end);
+
+    const makeEl = (tag) => {
+        const classes = new Set();
+        const listeners = {};
+        const el = {
+            tagName: tag.toUpperCase(),
+            className: '',
+            textContent: '',
+            innerHTML: '',
+            dataset: {},
+            attrs: {},
+            children: [],
+            scrollTop: 0,
+            classList: {
+                add: (...cs) => cs.forEach(c => classes.add(c)),
+                remove: (...cs) => cs.forEach(c => classes.delete(c)),
+                toggle: (c, force) => {
+                    const add = force === undefined ? !classes.has(c) : Boolean(force);
+                    if (add) classes.add(c); else classes.delete(c);
+                    return add;
+                },
+                contains: (c) => classes.has(c)
+            },
+            setAttribute: (k, v) => { el.attrs[k] = String(v); },
+            getAttribute: (k) => el.attrs[k],
+            addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+            dispatch: (ev) => { (listeners[ev] || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); },
+            appendChild: (ch) => { el.children.push(ch); return ch; },
+            insertAdjacentHTML: () => {},
+            querySelector: () => null
+        };
+        Object.defineProperty(el, 'className', {
+            get: () => Array.from(classes).join(' '),
+            set: (v) => { classes.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); }
+        });
+        return el;
+    };
+
+    const sandbox = {
+        _archivedSemestersList: [],
+        _backfillTriggeredForScope: null,
+        _semBackfillTimer: null,
+        _activeSemDropdownCtx: null,
+        _transcriptSemesters: null,
+        ffUIEnabled: true,
+        isMarksPageRoute: () => true,
+        resolveStudentCacheKey: () => 'k250557',
+        getCurrentStudentId: () => 'k250557@nu.edu.pk',
+        ffShowToast: () => {},
+        sessionStorage: { setItem: () => {} },
+        document: { createElement: makeEl, querySelector: () => null },
+        window: { _ffLiveSemesterOptions: [{ id: '20263', name: 'Fall 2026' }, { id: '20262', name: 'Summer 2026' }, { id: '20261', name: 'Spring 2026' }] },
+        chrome: { runtime: { sendMessage: () => {} } },
+        setTimeout, clearTimeout, Set, Array, Object, String, Boolean, parseInt
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(helperSrc, sandbox);
+
+    const merged = sandbox.ffMergeSemesterInfoWithArchive(
+        { options: sandbox.window._ffLiveSemesterOptions, selectedId: '20263', selectedName: 'Fall 2026' },
+        [
+            { id: '20251', name: 'Spring 2025', order: 20251 },
+            { id: '20263', name: 'Fall 2026', order: 20263 },
+            { id: '20253', name: 'Fall 2025', order: 20253 }
+        ]
+    );
+    assert.deepStrictEqual(
+        Array.from(merged.options, o => o.name),
+        ['Fall 2026', 'Summer 2026', 'Spring 2026', 'Fall 2025', 'Spring 2025'],
+        'Merged options must keep live top 3 and sort older archived newest to oldest'
+    );
+
+    const dropdown = makeEl('div');
+    const semBtn = makeEl('button');
+    const populated = sandbox.ffPopulateMarksSemesterDropdown(dropdown, semBtn, merged, () => {});
+    const optionEls = dropdown.children.filter(c => c.classList.contains('ff-semester-option'));
+    assert.strictEqual(optionEls.length, 5);
+    assert.strictEqual(optionEls[0].classList.contains('ff-semester-option-extra'), false);
+    assert.strictEqual(optionEls[1].classList.contains('ff-semester-option-extra'), false);
+    assert.strictEqual(optionEls[2].classList.contains('ff-semester-option-extra'), false);
+    assert.strictEqual(optionEls[3].classList.contains('ff-semester-option-extra'), true);
+    assert.strictEqual(optionEls[4].classList.contains('ff-semester-option-extra'), true);
+
+    const moreBtn = dropdown.children.find(c => c.classList.contains('ff-semester-more-btn'));
+    assert.ok(moreBtn, 'Must render Load more button when >3 semesters exist');
+    assert.strictEqual(moreBtn.children[0].textContent, 'Load more');
+
+    // Expand -> Load less
+    moreBtn.dispatch('click');
+    assert.strictEqual(dropdown.classList.contains('is-expanded-more'), true);
+    assert.strictEqual(moreBtn.children[0].textContent, 'Load less');
+    dropdown.scrollTop = 120;
+
+    // Collapse via Load less
+    moreBtn.dispatch('click');
+    assert.strictEqual(dropdown.classList.contains('is-expanded-more'), false);
+    assert.strictEqual(moreBtn.children[0].textContent, 'Load more');
+    assert.strictEqual(dropdown.scrollTop, 0);
+
+    // Reopen always resets to collapsed top 3
+    moreBtn.dispatch('click');
+    assert.strictEqual(dropdown.classList.contains('is-expanded-more'), true);
+    populated.setMoreExpanded(false);
+    assert.strictEqual(dropdown.classList.contains('is-expanded-more'), false);
+    assert.strictEqual(moreBtn.children[0].textContent, 'Load more');
+
+    // Deferred refresh while dropdown is open sets pendingRefresh=true and flushes once closed
+    dropdown.isConnected = true;
+    const ctx = { dropdown, semBtn, syncSemOpen: () => {}, setMoreExpanded: populated.setMoreExpanded, pendingRefresh: false };
+    sandbox._activeSemDropdownCtx = ctx;
+    dropdown.classList.add('open');
+    sandbox.ffRefreshMarksSemesterDropdown();
+    assert.strictEqual(ctx.pendingRefresh, true, 'Must defer refresh while dropdown is open');
+    dropdown.classList.remove('open');
+    sandbox.window._ffSemesterInfo = merged;
+    sandbox.ffRefreshMarksSemesterDropdown();
+    assert.strictEqual(ctx.pendingRefresh, false, 'Must clear pendingRefresh once refreshed');
+});
+
+suite('Email', '1. NEW -> UPDATED replaces queued item in-place and Mark as Read prunes both variants', async () => {
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        userEmail: 'student@gmail.com'
+    });
+    const base = makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 8, total: 10 }]);
+    await h.diffAsync(base, '20263', 'Fall 2026', '25K-0557');
+
+    const withNew = makeCourse('CS2001-Data Structures', [
+        { label: '1', obtained: 8, total: 10 },
+        { label: '2', obtained: 7, total: 10 }
+    ]);
+    await h.diffAsync(withNew, '20263', 'Fall 2026', '25K-0557');
+    assert.strictEqual(h.localStore.pending_email_queue.length, 1);
+    assert.ok(h.localStore.pending_email_queue[0].endsWith('(NEW)'));
+
+    const withUpdated = makeCourse('CS2001-Data Structures', [
+        { label: '1', obtained: 8, total: 10 },
+        { label: '2', obtained: 9, total: 10 }
+    ]);
+    await h.diffAsync(withUpdated, '20263', 'Fall 2026', '25K-0557');
+    assert.strictEqual(h.localStore.pending_email_queue.length, 1, 'UPDATED must replace NEW in-place instead of duplicating');
+    assert.ok(h.localStore.pending_email_queue[0].endsWith('(UPDATED)'));
+
+    // Seed both legacy (NEW) and (UPDATED) strings and ensure Mark as Read removes both
+    h.localStore.pending_email_queue = [
+        '[Fall 2026] CS2001-Data Structures > Quiz > 2 (NEW)',
+        '[Fall 2026] CS2001-Data Structures > Quiz > 2 (UPDATED)'
+    ];
+    h.localStore.email_queue_start_time = Date.now();
+    await h.sandbox.processMarkAsRead(
+        ['25K-0557::20263::CS2001-Data Structures||Quiz||2'],
+        ['[Fall 2026] CS2001-Data Structures > Quiz > 2 (UPDATED)'],
+        '20263',
+        '25K-0557'
+    );
+    assert.strictEqual(h.localStore.pending_email_queue, undefined, 'Both (NEW) and (UPDATED) variants must be pruned');
+    assert.strictEqual(h.localStore.email_queue_start_time, undefined, 'Queue timer must be cleared when empty');
+});
+
+suite('Email', '2. Oversized >50-item batch is summarized under Worker limits and HTTP 400 clears wedged batch while 500 retries', async () => {
+    const items65 = Array.from({ length: 65 }, (_, i) => `[Fall 2026] CS2001-Course > Quiz > Item ${i + 1} (NEW)`);
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        userEmail: 'student@gmail.com',
+        authToken: 'tok-valid',
+        tokenExpiry: Date.now() + 3600000,
+        pending_email_queue: items65.slice(),
+        email_queue_start_time: Date.now() - (31 * 60 * 1000)
+    });
+
+    const digest = h.sandbox.buildEmailDigestPayload(items65);
+    const lines = digest.split('<br>');
+    assert.strictEqual(lines.length, 36, 'Digest must cap at 35 items + 1 summary line');
+    assert.ok(lines.length <= 50, 'Digest must stay under Worker 50-line limit');
+    assert.ok(digest.length <= 4000, 'Digest must stay under Worker 4000-char limit');
+    assert.strictEqual(lines[lines.length - 1], '...and 30 more updates on Flex Portal');
+
+    let fetchStatus = 200;
+    const sentPayloads = [];
+    h.sandbox.fetch = async (url, opts) => {
+        if (String(url).includes('/api/email')) {
+            sentPayloads.push(JSON.parse(opts.body));
+        }
+        return {
+            ok: fetchStatus >= 200 && fetchStatus < 300,
+            status: fetchStatus,
+            text: async () => (fetchStatus === 200 ? '{"success":true}' : '{"error":"fail"}')
+        };
+    };
+
+    // HTTP 200 clears all 65 queued items
+    await h.sandbox.processEmailQueue();
+    assert.strictEqual(sentPayloads.length, 1);
+    assert.ok(sentPayloads[0].message.split('<br>').length <= 50);
+    assert.strictEqual(h.localStore.pending_email_queue, undefined, 'Successful send must clear all 65 items');
+
+    // HTTP 500 keeps queue intact for retry
+    fetchStatus = 500;
+    h.localStore.pending_email_queue = [items65[0]];
+    h.localStore.email_queue_start_time = Date.now() - (31 * 60 * 1000);
+    await h.sandbox.processEmailQueue();
+    assert.deepStrictEqual(h.localStore.pending_email_queue, [items65[0]], 'HTTP 500 must retain queue for retry');
+
+    // HTTP 400 clears non-retryable wedged batch
+    fetchStatus = 400;
+    await h.sandbox.processEmailQueue();
+    assert.strictEqual(h.localStore.pending_email_queue, undefined, 'HTTP 400 must clear non-retryable payload');
+    assert.strictEqual(h.localStore.email_queue_start_time, undefined);
+});
+
+suite('Email', '3. Shared-profile student scoping auto-binds primary student and blocks second student from leaking grades', async () => {
+    const h = createBgSandbox({
+        ff_schema_version: 4,
+        userEmail: 'personal@gmail.com',
+        ff_active_student_id: '25K-9999' // Stale ID left behind by a prior logged-out user
+    });
+
+    // Null explicitStudent must NOT bind emailLinkedStudentScope to stale ff_active_student_id
+    await h.diffAsync(makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 8, total: 10 }]), '20263', 'Fall 2026', null);
+    assert.strictEqual(h.localStore.emailLinkedStudentScope, undefined, 'Stale ff_active_student_id must not be adopted without live explicitStudent');
+
+    // Primary student (upgrading user without emailLinkedStudentScope)
+    await h.diffAsync(makeCourse('CS2001-Data Structures', [{ label: '1', obtained: 8, total: 10 }]), '20263', 'Fall 2026', '25K-0557');
+    assert.strictEqual(h.localStore.emailLinkedStudentScope, 'k250557', 'Must auto-adopt first live active student scope');
+
+    await h.diffAsync(
+        makeCourse('CS2001-Data Structures', [
+            { label: '1', obtained: 8, total: 10 },
+            { label: '2', obtained: 9, total: 10 }
+        ]),
+        '20263', 'Fall 2026', 'k250557@nu.edu.pk'
+    );
+    assert.strictEqual(h.localStore.pending_email_queue.length, 1, 'Canonical alias k250557@nu.edu.pk must still queue');
+
+    // Second student on same browser profile
+    await h.diffAsync(makeCourse('EE1001-Circuits', [{ label: '1', obtained: 5, total: 10 }]), '20263', 'Fall 2026', '25K-9999');
+    await h.diffAsync(
+        makeCourse('EE1001-Circuits', [
+            { label: '1', obtained: 5, total: 10 },
+            { label: '2', obtained: 10, total: 10 }
+        ]),
+        '20263', 'Fall 2026', '25K-9999'
+    );
+    assert.strictEqual(h.localStore.pending_email_queue.length, 1, 'Second student updates must NOT leak into primary email queue');
+    assert.ok(h.localStore.pending_email_queue[0].includes('CS2001-Data Structures'));
+    assert.ok(
+        Object.keys(h.localStore.ff_badge_timestamps || {}).some(k => k.startsWith('25K-9999::')),
+        'Second student must still get their own local UI badges'
+    );
+});
+
+suite('Email', '4. worker.js hashes email rate-limit keys via sha256Prefix and includes plain-text textContent fallback', () => {
+    const workerSrc = readRootFile('cloudflare-worker/src/worker.js');
+    assert.ok(workerSrc.includes('const emailHash = await sha256Prefix(normEmail);'), 'worker.js must hash normEmail before DO storage');
+    assert.ok(workerSrc.includes('checkAndConsumeEmail(\n          emailHash,') || workerSrc.includes('checkAndConsumeEmail(\r\n          emailHash,'), 'worker.js must pass emailHash to checkAndConsumeEmail');
+    assert.ok(!workerSrc.includes('email_min:${normEmail}') && !workerSrc.includes('email_day:${normEmail}'), 'worker.js must not store plaintext emails in DO SQLite keys');
+    assert.ok(workerSrc.includes('textContent,'), 'worker.js must include plain-text textContent fallback in Brevo payload');
+    assert.ok(!workerSrc.includes('BREVO_API_KEY_3'), 'worker.js must not reference deleted BREVO_API_KEY_3');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

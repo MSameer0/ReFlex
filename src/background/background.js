@@ -431,6 +431,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
                     const prev = await storageLocalGet(['ff_auth_epoch', 'refreshToken', 'userEmail']);
                     const savedRefresh = refreshToken || (prev && prev.userEmail === userEmail ? prev.refreshToken : undefined);
+                    const boundScope = extractFastRollCanonical(userEmail);
                     const payload = {
                         isLoggedIn: true,
                         userEmail: userEmail,
@@ -439,6 +440,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         ff_auth_epoch: (Number(prev && prev.ff_auth_epoch) || 0) + 1
                     };
                     if (savedRefresh) payload.refreshToken = savedRefresh;
+                    if (boundScope) {
+                        payload.emailLinkedStudentScope = boundScope;
+                    } else {
+                        await storageLocalRemove(['emailLinkedStudentScope']).catch(() => {});
+                    }
                     await storageLocalSet(payload);
                     sendResponse({ ok: true, userEmail });
                 } catch (err) {
@@ -461,6 +467,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const tokenToRevoke = res.refreshToken || res.authToken;
                 await storageLocalRemove([
                     'userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken',
+                    'emailLinkedStudentScope',
                     'pending_email_queue', 'email_queue_start_time',
                     'email_auth_notified_time', 'email_error_notified_time'
                 ]);
@@ -542,6 +549,35 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 if (marksData.length === 0 && !hasValidPortalMarkers) {
                     throw new Error('Unexpected empty marks response');
                 }
+                if (hasValidPortalMarkers && sId && sId !== 'unknown') {
+                    const explicitSel = extractExplicitSelectedSemId(html);
+                    const isExplicitFallback = Boolean(explicitSel && explicitSel !== String(sId));
+                    const returnedSemOpts = result.semesterInfo && Array.isArray(result.semesterInfo.options)
+                        ? result.semesterInfo.options
+                        : null;
+                    const missingFromReturnedLiveOpts = Boolean(
+                        returnedSemOpts && returnedSemOpts.length > 0 && !returnedSemOpts.some(o => String(o.id) === String(sId))
+                    );
+                    if (marksData.length === 0 || isExplicitFallback || missingFromReturnedLiveOpts) {
+                        const archSnap = await storageLocalGet([MARKS_ARCHIVE_KEY, 'ff_active_student_id']);
+                        const archScope = resolveArchiveStudentScope(studentId, archSnap.ff_active_student_id);
+                        const allArch = (archSnap[MARKS_ARCHIVE_KEY] && typeof archSnap[MARKS_ARCHIVE_KEY] === 'object') ? archSnap[MARKS_ARCHIVE_KEY] : {};
+                        const bucket = getArchiveBucketForScope(allArch, archScope, archSnap.ff_active_student_id);
+                        const hasArchivedTarget = Boolean(bucket && bucket.semesters && bucket.semesters[sId]);
+                        const isDupOfOther = hasArchivedTarget && marksData.length > 0 && isDuplicateOfExistingSemester(marksData, sId, bucket.semesters);
+                        if (hasArchivedTarget && (marksData.length === 0 || isExplicitFallback || isDupOfOther)) {
+                            if (sender && sender.tab) {
+                                chrome.tabs.sendMessage(sender.tab.id, {
+                                    action: 'SYNC_COMPLETED',
+                                    semId: sId,
+                                    archivedOnly: true
+                                }).catch(() => {});
+                            }
+                            sendResponse({ status: 'archived_only' });
+                            return;
+                        }
+                    }
+                }
                 
                 await (diffQueue = diffQueue.then(() => {
                     return new Promise((resolveNext) => {
@@ -598,8 +634,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         diffQueue = diffQueue.then(() => {
             return new Promise((resolveNext) => {
                 try {
-                    _robustDiffAndSave(request.marksData, semId, semName, studentId, (changedKeysSet, allUpdates) => {
-                        sendResponse({ changedKeys: Array.from(changedKeysSet), allUpdates });
+                    _robustDiffAndSave(request.marksData, semId, semName, studentId, (changedKeysSet, allUpdates, _hasRealChanges, archivedSemesters) => {
+                        sendResponse({ changedKeys: Array.from(changedKeysSet), allUpdates, archivedSemesters: archivedSemesters || [] });
                         resolveNext();
                     });
                 } catch (e) {
@@ -639,18 +675,280 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 sendResponse({ success: false, error: e.message || String(e) });
             });
         return true;
+    } else if (request.action === 'GET_ARCHIVED_SEMESTER') {
+        const sId = request.semId ? String(request.semId) : '';
+        storageLocalGet([MARKS_ARCHIVE_KEY, 'ff_active_student_id']).then(stored => {
+            const allArch = (stored && stored[MARKS_ARCHIVE_KEY] && typeof stored[MARKS_ARCHIVE_KEY] === 'object')
+                ? stored[MARKS_ARCHIVE_KEY]
+                : {};
+            const archScope = resolveArchiveStudentScope(request.studentId || null, stored?.ff_active_student_id || null);
+            const bucket = getArchiveBucketForScope(allArch, archScope, stored?.ff_active_student_id || null);
+            const rec = (bucket && bucket.semesters && sId) ? bucket.semesters[sId] : null;
+            sendResponse({
+                found: Boolean(rec),
+                semId: sId,
+                semName: rec ? (rec.n || sId) : sId,
+                marksData: rec ? unpackMarksSemester(rec) : [],
+                archivedSemesters: summarizeArchiveBucket(bucket)
+            });
+        }).catch(e => {
+            console.error('ReFlex Background: GET_ARCHIVED_SEMESTER failed', e);
+            sendResponse({ found: false, semId: sId, semName: sId, marksData: [], archivedSemesters: [] });
+        });
+        return true;
+    } else if (request.action === 'BACKFILL_SEMESTER_ARCHIVE') {
+        if (self._isBackfillingArchive) {
+            sendResponse({ status: 'locked', addedAny: false });
+            return;
+        }
+        self._isBackfillingArchive = true;
+        (async () => {
+            let addedAny = false;
+            let latestArchivedList = [];
+            try {
+                const stored = await storageLocalGet([MARKS_ARCHIVE_KEY, 'ff_active_student_id', 'ff_request_token']);
+                const allArchInitial = (stored && stored[MARKS_ARCHIVE_KEY] && typeof stored[MARKS_ARCHIVE_KEY] === 'object')
+                    ? stored[MARKS_ARCHIVE_KEY]
+                    : {};
+                const existingActive = stored?.ff_active_student_id || null;
+                const archScope = resolveArchiveStudentScope(request.studentId || null, existingActive);
+                const bucketInitial = getArchiveBucketForScope(allArchInitial, archScope, existingActive);
+                const existingSems = (bucketInitial && bucketInitial.semesters) || {};
+                const knownSemesters = { ...existingSems };
+                latestArchivedList = summarizeArchiveBucket(bucketInitial);
+                const probedSet = new Set((bucketInitial && Array.isArray(bucketInitial.probedEmpty)) ? bucketInitial.probedEmpty.map(String) : []);
+                const token = stored?.ff_request_token || '';
+
+                const liveOpts = Array.isArray(request.liveOptions) ? request.liveOptions : [];
+                const liveIdSet = new Set(liveOpts.map(o => String(o.id)));
+                const activeSemId = request.activeSemId ? String(request.activeSemId) : '';
+
+                const candidates = [];
+                const queuedIds = new Set();
+
+                // 1. Live options not yet archived (skipping activeSemId already parsed)
+                liveOpts.forEach(o => {
+                    const id = String(o.id || '').trim();
+                    if (!id || id === 'unknown' || id === activeSemId || existingSems[id] || queuedIds.has(id)) return;
+                    queuedIds.add(id);
+                    candidates.push({ id, name: String(o.name || id).trim(), isHistorical: false });
+                });
+
+                // 2. Historical Transcript semesters ONLY if Flex uses YYYY[1-3] numeric SemIds
+                const usesNumericYyyyTermIds = liveOpts.some(o => {
+                    const d = deriveFlexSemIdFromName(o.name);
+                    return d && d.id === String(o.id || '').trim();
+                });
+                if (usesNumericYyyyTermIds && Array.isArray(request.transcriptSemesterNames)) {
+                    const histCandidates = [];
+                    request.transcriptSemesterNames.forEach(rawName => {
+                        const d = deriveFlexSemIdFromName(rawName);
+                        if (!d) return;
+                        if (liveIdSet.has(d.id) || existingSems[d.id] || probedSet.has(d.id) || queuedIds.has(d.id)) return;
+                        queuedIds.add(d.id);
+                        histCandidates.push({ id: d.id, name: d.name, order: d.order, isHistorical: true });
+                    });
+                    histCandidates.sort((a, b) => b.order - a.order);
+                    candidates.push(...histCandidates.slice(0, 8));
+                }
+
+                for (let i = 0; i < candidates.length; i++) {
+                    const cand = candidates[i];
+                    if (i > 0) {
+                        await new Promise(r => setTimeout(r, 300));
+                    }
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 12000);
+                    let html = '';
+                    let resOk = false;
+                    let isChallenge = false;
+                    try {
+                        const postBody = new URLSearchParams();
+                        postBody.append('SemId', cand.id);
+                        if (token) postBody.append('__RequestVerificationToken', token);
+                        const res = await fetch('https://flexstudent.nu.edu.pk/Student/StudentMarks', {
+                            method: 'POST',
+                            credentials: 'include',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body: postBody.toString(),
+                            signal: controller.signal
+                        });
+                        resOk = Boolean(res && res.ok);
+                        if (!resOk) break;
+                        html = await res.text();
+                        isChallenge = isAuthOrChallengeHtml(res, html);
+                        if (isChallenge) break;
+                    } catch (err) {
+                        break;
+                    } finally {
+                        clearTimeout(timeoutId);
+                    }
+
+                    const parsed = await parseHtmlOffscreen(html);
+                    if (parsed && parsed.studentId && request.studentId && !isSameStudentAlias(parsed.studentId, request.studentId)) {
+                        break; // Account changed mid-backfill; abort immediately
+                    }
+                    const parsedMarks = (parsed && Array.isArray(parsed.marksData)) ? parsed.marksData : [];
+                    const explicitSel = extractExplicitSelectedSemId(html);
+                    const isFallbackMismatch = Boolean(explicitSel && explicitSel !== cand.id);
+                    const isDupSemester = parsedMarks.length > 0 && isDuplicateOfExistingSemester(parsedMarks, cand.id, knownSemesters);
+                    if (parsedMarks.length > 0 && !isFallbackMismatch && !isDupSemester) {
+                        const resolvedSid = request.studentId || (parsed && parsed.studentId) || null;
+                        await (diffQueue = diffQueue.then(async () => {
+                            const curStore = await storageLocalGet([MARKS_ARCHIVE_KEY, 'ff_active_student_id']);
+                            const curActive = curStore?.ff_active_student_id || existingActive;
+                            const archRes = applyArchiveUpdateInMemory(
+                                curStore?.[MARKS_ARCHIVE_KEY],
+                                resolvedSid,
+                                curActive,
+                                cand.id,
+                                cand.name,
+                                parsedMarks
+                            );
+                            latestArchivedList = archRes.archivedSemesters;
+                            if (archRes.allArchive[archRes.archScope]?.semesters?.[cand.id]) {
+                                knownSemesters[cand.id] = archRes.allArchive[archRes.archScope].semesters[cand.id];
+                            }
+                            if (archRes.changedArchive) {
+                                await storageLocalSet({ [MARKS_ARCHIVE_KEY]: archRes.allArchive });
+                                addedAny = true;
+                            }
+                        }).catch(e => console.error('ReFlex Background: archive backfill save failed', e)));
+                    } else if (cand.isHistorical && (isFallbackMismatch || isDupSemester || /no record found|id=["']?m_header["']?|name=["']?semid["']?/i.test(html))) {
+                        await (diffQueue = diffQueue.then(async () => {
+                            const curStore = await storageLocalGet([MARKS_ARCHIVE_KEY, 'ff_active_student_id']);
+                            const curActive = curStore?.ff_active_student_id || existingActive;
+                            const archRes = applyArchiveUpdateInMemory(
+                                curStore?.[MARKS_ARCHIVE_KEY],
+                                request.studentId || null,
+                                curActive,
+                                null,
+                                null,
+                                null
+                            );
+                            const targetBucket = archRes.allArchive[archRes.archScope] || {
+                                v: 1,
+                                semesters: {},
+                                probedEmpty: []
+                            };
+                            if (!targetBucket.probedEmpty.includes(cand.id)) {
+                                targetBucket.probedEmpty.push(cand.id);
+                                archRes.allArchive[archRes.archScope] = targetBucket;
+                                await storageLocalSet({ [MARKS_ARCHIVE_KEY]: archRes.allArchive });
+                            }
+                        }).catch(() => {}));
+                    }
+                }
+
+                if (addedAny && sender && sender.tab && sender.tab.id) {
+                    chrome.tabs.sendMessage(sender.tab.id, {
+                        action: 'MARKS_ARCHIVE_UPDATED',
+                        archivedSemesters: latestArchivedList
+                    }).catch(() => {});
+                }
+                sendResponse({ status: 'ok', addedAny, archivedSemesters: latestArchivedList });
+            } catch (e) {
+                console.error('ReFlex Background: BACKFILL_SEMESTER_ARCHIVE error', e);
+                sendResponse({ status: 'error', addedAny });
+            } finally {
+                self._isBackfillingArchive = false;
+            }
+        })();
+        return true;
     }
 });
+
+const EMAIL_MAX_DIGEST_ITEMS = 35;
+const EMAIL_MAX_MESSAGE_CHARS = 3600;
+
+function normalizeEmailQueueIdentity(entry) {
+    return String(entry || '').trim().replace(/\s*\((?:NEW|UPDATED)\)\s*$/i, '');
+}
+
+function buildEmailDigestPayload(items) {
+    if (!Array.isArray(items) || items.length === 0) return '';
+    const cleaned = items
+        .map(s => String(s || '').replace(/<br\s*\/?>/gi, ' / ').trim().slice(0, 220))
+        .filter(Boolean);
+    if (cleaned.length === 0) return '';
+
+    const included = [];
+    let charCount = 0;
+    for (let i = 0; i < cleaned.length; i++) {
+        const line = cleaned[i];
+        const sepLen = included.length === 0 ? 0 : 4;
+        const remainingAfter = cleaned.length - (i + 1);
+        const reserveForSummary = remainingAfter > 0 ? 64 : 0;
+        if (
+            included.length >= EMAIL_MAX_DIGEST_ITEMS ||
+            charCount + sepLen + line.length + reserveForSummary > EMAIL_MAX_MESSAGE_CHARS
+        ) {
+            break;
+        }
+        included.push(line);
+        charCount += sepLen + line.length;
+    }
+    const omitted = cleaned.length - included.length;
+    if (omitted > 0) {
+        included.push(`...and ${omitted} more update${omitted === 1 ? '' : 's'} on Flex Portal`);
+    }
+    return included.join('<br>');
+}
+
+function evaluateEmailStudentScope(explicitStudent, fallbackScope, userEmail, linkedScopeRaw) {
+    if (!userEmail || typeof userEmail !== 'string') {
+        return { canQueue: false, adoptScope: null };
+    }
+    const liveCanonical = explicitStudent ? resolveArchiveStudentScope(explicitStudent, null) : 'default';
+    const currentCanonical = liveCanonical !== 'default'
+        ? liveCanonical
+        : resolveArchiveStudentScope(fallbackScope, null);
+    const emailRoll = extractFastRollCanonical(userEmail);
+    if (emailRoll) {
+        const canQueue = (currentCanonical === 'default' || currentCanonical === emailRoll);
+        const adoptScope = (linkedScopeRaw !== emailRoll) ? emailRoll : null;
+        return { canQueue, adoptScope };
+    }
+    const linked = resolveArchiveStudentScope(linkedScopeRaw, null);
+    if (!linked || linked === 'default') {
+        return {
+            canQueue: true,
+            adoptScope: liveCanonical !== 'default' ? liveCanonical : null
+        };
+    }
+    const canQueue = (currentCanonical === 'default' || isMatchingArchiveScopeKey(linked, currentCanonical));
+    return { canQueue, adoptScope: null };
+}
+
+function clearSentItemsFromEmailQueue(itemsSent) {
+    return runEmailQueueMutation(async () => {
+        const qRes = await storageLocalGet(['pending_email_queue']);
+        const currentQueue = Array.isArray(qRes.pending_email_queue) ? qRes.pending_email_queue : [];
+        const sentSet = new Set(Array.isArray(itemsSent) ? itemsSent : []);
+        const remainingQueue = currentQueue.filter(item => !sentSet.has(item));
+
+        if (remainingQueue.length > 0) {
+            await storageLocalSet({
+                pending_email_queue: remainingQueue,
+                email_queue_start_time: Date.now()
+            });
+            chrome.alarms.create('emailQueueCheck', { delayInMinutes: 30 });
+        } else {
+            await storageLocalRemove(['pending_email_queue', 'email_queue_start_time']);
+        }
+    });
+}
 
 function processMarkAsRead(uiKeys, queueStrings, semesterId, studentId = null) {
     uiKeys = Array.isArray(uiKeys) ? uiKeys : [];
     queueStrings = Array.isArray(queueStrings) ? queueStrings : [];
+    const removeIds = new Set(queueStrings.map(normalizeEmailQueueIdentity).filter(Boolean));
 
-    // 1. Remove from Email Queue
+    // 1. Remove from Email Queue (matching base identity so NEW + UPDATED variants are both pruned)
     const queueRemoval = runEmailQueueMutation(async () => {
         const res = await storageLocalGet(['pending_email_queue']);
         if (res.pending_email_queue && res.pending_email_queue.length > 0) {
-            const newQueue = res.pending_email_queue.filter(item => !queueStrings.includes(item));
+            const newQueue = res.pending_email_queue.filter(item => !removeIds.has(normalizeEmailQueueIdentity(item)));
             
             if (newQueue.length === 0) {
                 // If queue is now empty, delete it and the timer
@@ -704,26 +1002,48 @@ function queueEmailUpdates(updatesArray) {
 
     return runEmailQueueMutation(async () => {
         const res = await storageLocalGet(['pending_email_queue', 'email_queue_start_time']);
-        let queue = res.pending_email_queue || [];
+        let queue = Array.isArray(res.pending_email_queue) ? [...res.pending_email_queue] : [];
         let startTime = res.email_queue_start_time || Date.now();
         const wasEmpty = queue.length === 0;
-        
-        let added = false;
-        let queueSet = new Set(queue);
+
+        const indexById = new Map();
+        const dedupedQueue = [];
+        queue.forEach(existing => {
+            const id = normalizeEmailQueueIdentity(existing);
+            if (!id) return;
+            if (indexById.has(id)) {
+                dedupedQueue[indexById.get(id)] = existing;
+            } else {
+                indexById.set(id, dedupedQueue.length);
+                dedupedQueue.push(existing);
+            }
+        });
+        let mutated = dedupedQueue.length !== queue.length;
+        queue = dedupedQueue;
+
         updatesArray.forEach(update => {
-            if (!queueSet.has(update)) {
-                queueSet.add(update);
-                queue.push(update);
-                added = true;
+            const clean = typeof update === 'string' ? update.trim() : '';
+            const id = normalizeEmailQueueIdentity(clean);
+            if (!id) return;
+            if (indexById.has(id)) {
+                const idx = indexById.get(id);
+                if (queue[idx] !== clean) {
+                    queue[idx] = clean;
+                    mutated = true;
+                }
+            } else {
+                indexById.set(id, queue.length);
+                queue.push(clean);
+                mutated = true;
             }
         });
 
-        if (added) {
+        if (mutated) {
             await storageLocalSet({ 
                 pending_email_queue: queue,
                 email_queue_start_time: wasEmpty ? Date.now() : startTime 
             });
-            if (wasEmpty) {
+            if (wasEmpty && queue.length > 0) {
                 chrome.alarms.create('emailQueueCheck', { delayInMinutes: 30 });
             }
         }
@@ -743,9 +1063,14 @@ async function processEmailQueue() {
                 // Check if 30 minutes have passed since the first item was queued (with a 60-second alarm buffer)
                 if (Date.now() - res.email_queue_start_time >= (30 * 60 * 1000) - 60000) {
                     const itemsToSend = [...res.pending_email_queue];
+                    const messageStr = buildEmailDigestPayload(itemsToSend);
+                    if (!messageStr) {
+                        await storageLocalRemove(['pending_email_queue', 'email_queue_start_time']);
+                        return;
+                    }
                     emailJob = {
                         userEmail: res.userEmail,
-                        messageStr: itemsToSend.join('<br>'),
+                        messageStr,
                         itemsToSend
                     };
                 }
@@ -797,6 +1122,7 @@ function getValidToken(callback, opts = {}) {
                 if (tokenResponse.status === 400 && /invalid_grant|unauthorized_client/i.test(errTxt)) {
                     await storageLocalRemove([
                         'userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken',
+                        'emailLinkedStudentScope',
                         'pending_email_queue', 'email_queue_start_time'
                     ]).catch(() => {});
                 }
@@ -883,6 +1209,11 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
             if (!r.ok) {
                 const errText = await r.text();
                 console.error("ReFlex Background: Email Failed!", r.status, errText);
+                if (r.status === 400) {
+                    // Non-retryable payload error — clear sent items so the queue cannot wedge forever
+                    await clearSentItemsFromEmailQueue(itemsSent);
+                    return { ok: false, reason: 'bad-request' };
+                }
                 chrome.storage.local.get(['email_error_notified_time'], (res) => {
                     const lastNotified = (res && res.email_error_notified_time) || 0;
                     if (Date.now() - lastNotified > 12 * 60 * 60 * 1000) {
@@ -901,23 +1232,7 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
             } else {
                 console.log("ReFlex Background: Email Sent successfully!");
                 // Clear ONLY the items we just successfully sent, protecting new items that arrived during the fetch
-                await runEmailQueueMutation(async () => {
-                    const qRes = await storageLocalGet(['pending_email_queue']);
-                    let currentQueue = qRes.pending_email_queue || [];
-                    let sentSet = new Set(itemsSent);
-                    let remainingQueue = currentQueue.filter(item => !sentSet.has(item));
-                    
-                    if (remainingQueue.length > 0) {
-                        // Keep new items that arrived and schedule another delayed send
-                        await storageLocalSet({ 
-                            pending_email_queue: remainingQueue,
-                            email_queue_start_time: Date.now()
-                        });
-                        chrome.alarms.create('emailQueueCheck', { delayInMinutes: 30 });
-                    } else {
-                        await storageLocalRemove(['pending_email_queue', 'email_queue_start_time']);
-                    }
-                });
+                await clearSentItemsFromEmailQueue(itemsSent);
                 return { ok: true };
             }
     } catch (e) {
@@ -1300,6 +1615,341 @@ function writeBadges(badges) {
     });
 }
 
+// ── Compact Lossless All-Semester Marks Archive (chrome.storage.local only) ──
+const MARKS_ARCHIVE_KEY = 'ff_marks_archive';
+
+function deriveSemSortOrder(semId, semName) {
+    const idStr = String(semId || '').trim();
+    if (/^\d{5}$/.test(idStr)) return parseInt(idStr, 10);
+    const derived = deriveFlexSemIdFromName(semName);
+    return derived ? derived.order : 0;
+}
+
+function deriveFlexSemIdFromName(rawName) {
+    const s = String(rawName || '').trim();
+    if (!s) return null;
+    const termMatch = s.match(/\b(spring|summer|fall)\b/i);
+    const yearMatch = s.match(/\b(20\d{2})\b/);
+    if (!termMatch || !yearMatch) return null;
+    const termLower = termMatch[1].toLowerCase();
+    const year = parseInt(yearMatch[1], 10);
+    const termDigit = termLower === 'spring' ? 1 : (termLower === 'summer' ? 2 : 3);
+    const titleTerm = termLower.charAt(0).toUpperCase() + termLower.slice(1);
+    return {
+        id: `${year}${termDigit}`,
+        name: `${titleTerm} ${year}`,
+        order: year * 10 + termDigit
+    };
+}
+
+function resolveArchiveStudentScope(rawStudentId, existingActive) {
+    const cRaw = extractFastRollCanonical(rawStudentId);
+    if (cRaw) return cRaw;
+    const nRaw = normalizeStudentScope(rawStudentId);
+    if (nRaw) return nRaw;
+    const cAct = extractFastRollCanonical(existingActive);
+    if (cAct) return cAct;
+    const nAct = normalizeStudentScope(existingActive);
+    if (nAct) return nAct;
+    return 'default';
+}
+
+function normalizeArchiveCourseCode(courseName) {
+    const m = String(courseName || '').replace(/[\s-]+/g, '').toUpperCase().match(/([A-Z]{2,4}\d{4})/);
+    return m ? m[1] : '';
+}
+
+function isMatchingArchiveScopeKey(key, targetScope) {
+    if (!key || !targetScope || targetScope === 'default') return false;
+    if (key === targetScope) return true;
+    const ck = extractFastRollCanonical(key);
+    const ct = extractFastRollCanonical(targetScope);
+    if (ck && (ck === targetScope || (ct && ck === ct))) return true;
+    return isSameStudentAlias(key, targetScope);
+}
+
+function packMarksSemester(marksData, semName, semId, existingRecord) {
+    if (!Array.isArray(marksData) || marksData.length === 0 || !semId || semId === 'unknown') return null;
+
+    const existingGtByName = new Map();
+    const existingGtByCode = new Map();
+    if (existingRecord && Array.isArray(existingRecord.c)) {
+        existingRecord.c.forEach(cTuple => {
+            if (!Array.isArray(cTuple) || !Array.isArray(cTuple[1])) return;
+            const cName = cTuple[0];
+            existingGtByName.set(cName, cTuple[1]);
+            const code = normalizeArchiveCourseCode(cName);
+            if (code) existingGtByCode.set(code, cTuple[1]);
+        });
+    }
+
+    const packedCourses = [];
+    marksData.forEach(course => {
+        if (!course || !course.courseName || !Array.isArray(course.categories)) return;
+        let gtTuple = 0;
+        const gt = course.grandTotal;
+        if (gt && typeof gt === 'object') {
+            const arr = [
+                gt.totalMarks !== undefined ? gt.totalMarks : null,
+                gt.obtainedMarks !== undefined ? gt.obtainedMarks : null,
+                gt.classAverage !== undefined ? gt.classAverage : null,
+                gt.min !== undefined ? gt.min : null,
+                gt.max !== undefined ? gt.max : null,
+                gt.stdDev !== undefined ? gt.stdDev : null
+            ];
+            if (arr.some(v => v !== null && v !== undefined)) {
+                gtTuple = arr;
+            }
+        }
+        if (gtTuple === 0) {
+            const prevGt = existingGtByName.get(course.courseName)
+                || existingGtByCode.get(normalizeArchiveCourseCode(course.courseName));
+            if (prevGt) gtTuple = prevGt.slice();
+        }
+
+        const packedCats = [];
+        course.categories.forEach(cat => {
+            if (!cat || !Array.isArray(cat.items) || cat.items.length === 0) return;
+            const packedItems = cat.items.map(it => {
+                const row = [
+                    it.label || 'Item',
+                    it.weight !== undefined && it.weight !== null ? it.weight : 0,
+                    it.obtained !== undefined ? it.obtained : null,
+                    it.total !== undefined ? it.total : null,
+                    it.avg !== undefined ? it.avg : null,
+                    it.min !== undefined ? it.min : null,
+                    it.max !== undefined ? it.max : null
+                ];
+                while (row.length > 2 && row[row.length - 1] === null) row.pop();
+                return row;
+            });
+            packedCats.push([
+                cat.name || 'Assessments',
+                cat.givenWeightage !== undefined ? cat.givenWeightage : null,
+                cat.givenObtained !== undefined ? cat.givenObtained : null,
+                packedItems
+            ]);
+        });
+
+        if (packedCats.length > 0) {
+            packedCourses.push([course.courseName, gtTuple, packedCats]);
+        }
+    });
+
+    if (packedCourses.length === 0) return null;
+    const rawName = String(semName || '').trim();
+    const displayName = (rawName && rawName !== String(semId))
+        ? rawName
+        : ((existingRecord && existingRecord.n) || String(semId));
+    return {
+        n: displayName,
+        o: deriveSemSortOrder(semId, displayName),
+        t: Math.floor(Date.now() / 1000),
+        c: packedCourses
+    };
+}
+
+function unpackMarksSemester(record) {
+    if (!record || !Array.isArray(record.c)) return [];
+    return record.c.map(cTuple => {
+        const courseName = cTuple[0];
+        const gt = cTuple[1];
+        const cats = cTuple[2];
+        const out = {
+            courseName,
+            categories: (Array.isArray(cats) ? cats : []).map(catTuple => {
+                const catObj = {
+                    name: catTuple[0],
+                    items: (Array.isArray(catTuple[3]) ? catTuple[3] : []).map(it => ({
+                        label: it[0],
+                        weight: it[1] !== undefined && it[1] !== null ? it[1] : 0,
+                        obtained: it[2] !== undefined ? it[2] : null,
+                        total: it[3] !== undefined ? it[3] : null,
+                        avg: it[4] !== undefined ? it[4] : null,
+                        min: it[5] !== undefined ? it[5] : null,
+                        max: it[6] !== undefined ? it[6] : null
+                    }))
+                };
+                if (catTuple[1] !== null && catTuple[1] !== undefined) catObj.givenWeightage = catTuple[1];
+                if (catTuple[2] !== null && catTuple[2] !== undefined) catObj.givenObtained = catTuple[2];
+                return catObj;
+            })
+        };
+        if (Array.isArray(gt)) {
+            out.grandTotal = {
+                totalMarks: gt[0] !== undefined ? gt[0] : null,
+                obtainedMarks: gt[1] !== undefined ? gt[1] : null,
+                classAverage: gt[2] !== undefined ? gt[2] : null,
+                min: gt[3] !== undefined ? gt[3] : null,
+                max: gt[4] !== undefined ? gt[4] : null,
+                stdDev: gt[5] !== undefined ? gt[5] : null
+            };
+        }
+        return out;
+    });
+}
+
+function extractExplicitSelectedSemId(html) {
+    if (typeof html !== 'string' || !html) return null;
+    const selectMatch = html.match(/<select\b[^>]*(?:\bid|\bname)\s*=\s*["']?SemId["']?[^>]*>([\s\S]*?)<\/select>/i);
+    if (!selectMatch) return null;
+    const optionsHtml = selectMatch[1];
+    const optRegex = /<option\b([^>]*)>/gi;
+    let m;
+    while ((m = optRegex.exec(optionsHtml)) !== null) {
+        const attrs = m[1];
+        if (/\bselected\b/i.test(attrs) && !/\bselected\s*=\s*["']?false["']?/i.test(attrs)) {
+            const valMatch = attrs.match(/\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+            if (valMatch) {
+                const val = (valMatch[1] ?? valMatch[2] ?? valMatch[3] ?? '').trim();
+                if (val) return val;
+            }
+        }
+    }
+    return null;
+}
+
+function isDuplicateOfExistingSemester(marksData, requestedSemId, existingSemestersMap) {
+    if (!Array.isArray(marksData) || marksData.length === 0 || !existingSemestersMap || typeof existingSemestersMap !== 'object') {
+        return false;
+    }
+    const candPack = packMarksSemester(marksData, requestedSemId, requestedSemId);
+    if (!candPack || !Array.isArray(candPack.c) || candPack.c.length === 0) return false;
+    const candSig = JSON.stringify(candPack.c.map(c => [c[0], c[2]]));
+    const reqStr = String(requestedSemId);
+    for (const [otherId, otherRec] of Object.entries(existingSemestersMap)) {
+        if (String(otherId) === reqStr) continue;
+        if (!otherRec || !Array.isArray(otherRec.c) || otherRec.c.length === 0) continue;
+        const otherSig = JSON.stringify(otherRec.c.map(c => [c[0], c[2]]));
+        if (otherSig === candSig) return true;
+    }
+    return false;
+}
+
+function summarizeArchiveBucket(bucket) {
+    if (!bucket || !bucket.semesters || typeof bucket.semesters !== 'object') return [];
+    return Object.entries(bucket.semesters)
+        .map(([id, rec]) => ({
+            id: String(id),
+            name: (rec && rec.n) || String(id),
+            order: (rec && rec.o) || deriveSemSortOrder(id, rec && rec.n)
+        }))
+        .sort((a, b) => (b.order - a.order) || String(b.id).localeCompare(String(a.id)));
+}
+
+function getArchiveBucketForScope(allArchive, archScope, existingActive) {
+    if (!allArchive || typeof allArchive !== 'object') return null;
+    if (allArchive[archScope]) return allArchive[archScope];
+    const canAdopt = archScope !== 'default' && (
+        !existingActive ||
+        isMatchingArchiveScopeKey(existingActive, archScope)
+    );
+    if (!canAdopt) return null;
+    for (const k of Object.keys(allArchive)) {
+        if (k === 'default' || isMatchingArchiveScopeKey(k, archScope)) {
+            return allArchive[k];
+        }
+    }
+    return null;
+}
+
+function mergeSemesterRecords(existingRec, incomingRec, semId) {
+    if (!existingRec) return incomingRec;
+    if (!incomingRec) return existingRec;
+    const newer = (incomingRec.t || 0) >= (existingRec.t || 0) ? incomingRec : existingRec;
+    const older = newer === incomingRec ? existingRec : incomingRec;
+    const mergedCourses = Array.isArray(newer.c) ? newer.c.map(c => c.slice()) : [];
+    const olderGtByName = new Map();
+    const olderGtByCode = new Map();
+    (Array.isArray(older.c) ? older.c : []).forEach(c => {
+        if (Array.isArray(c[1])) {
+            olderGtByName.set(c[0], c[1]);
+            const code = normalizeArchiveCourseCode(c[0]);
+            if (code) olderGtByCode.set(code, c[1]);
+        }
+    });
+    mergedCourses.forEach(c => {
+        if (!Array.isArray(c[1])) {
+            const fallbackGt = olderGtByName.get(c[0]) || olderGtByCode.get(normalizeArchiveCourseCode(c[0]));
+            if (fallbackGt) c[1] = fallbackGt.slice();
+        }
+    });
+    return {
+        n: (newer.n && newer.n !== String(semId)) ? newer.n : (older.n || String(semId)),
+        o: newer.o || older.o || deriveSemSortOrder(semId, newer.n || older.n),
+        t: Math.max(newer.t || 0, older.t || 0),
+        c: mergedCourses
+    };
+}
+
+function applyArchiveUpdateInMemory(allArchiveRaw, studentId, existingActive, semId, semName, marksData) {
+    const allArchive = (allArchiveRaw && typeof allArchiveRaw === 'object') ? { ...allArchiveRaw } : {};
+    const archScope = resolveArchiveStudentScope(studentId, existingActive);
+    const targetRaw = allArchive[archScope];
+    const bucket = {
+        v: 1,
+        semesters: { ...((targetRaw && targetRaw.semesters) || {}) },
+        probedEmpty: Array.from(new Set((targetRaw && Array.isArray(targetRaw.probedEmpty)) ? targetRaw.probedEmpty.map(String) : []))
+    };
+    let changedArchive = false;
+
+    const canAdopt = archScope !== 'default' && (
+        !existingActive ||
+        isMatchingArchiveScopeKey(existingActive, archScope)
+    );
+    if (canAdopt) {
+        Object.keys(allArchive).forEach(k => {
+            if (k === archScope) return;
+            if (k !== 'default' && !isMatchingArchiveScopeKey(k, archScope)) return;
+            const legacy = allArchive[k];
+            if (legacy && typeof legacy === 'object') {
+                if (legacy.semesters && typeof legacy.semesters === 'object') {
+                    Object.entries(legacy.semesters).forEach(([id, rec]) => {
+                        bucket.semesters[id] = mergeSemesterRecords(bucket.semesters[id], rec, id);
+                    });
+                }
+                if (Array.isArray(legacy.probedEmpty)) {
+                    legacy.probedEmpty.forEach(p => {
+                        const ps = String(p);
+                        if (!bucket.probedEmpty.includes(ps)) bucket.probedEmpty.push(ps);
+                    });
+                }
+            }
+            delete allArchive[k];
+            changedArchive = true;
+        });
+    }
+
+    if (Array.isArray(marksData) && marksData.length > 0 && semId && semId !== 'unknown') {
+        const sidStr = String(semId);
+        const prevRec = bucket.semesters[sidStr];
+        const nextRec = packMarksSemester(marksData, semName, sidStr, prevRec);
+        if (nextRec) {
+            const changed = !prevRec
+                || prevRec.n !== nextRec.n
+                || prevRec.o !== nextRec.o
+                || JSON.stringify(prevRec.c) !== JSON.stringify(nextRec.c);
+            if (changed) {
+                bucket.semesters[sidStr] = nextRec;
+                const pIdx = bucket.probedEmpty.indexOf(sidStr);
+                if (pIdx !== -1) bucket.probedEmpty.splice(pIdx, 1);
+                changedArchive = true;
+            }
+        }
+    }
+
+    if (changedArchive || allArchive[archScope]) {
+        allArchive[archScope] = bucket;
+    }
+
+    return {
+        allArchive,
+        changedArchive,
+        archivedSemesters: summarizeArchiveBucket(bucket),
+        archScope
+    };
+}
+
 function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, callback) {
     if (typeof studentId === 'function') {
         callback = studentId;
@@ -1571,12 +2221,31 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, call
                 });
             }
 
-            if (newUpdates.length > 0 && !isFirstRun) {
-                chrome.storage.local.get(['userEmail'], (res) => {
-                    if (res && res.userEmail) {
-                        queueEmailUpdates(newUpdates);
-                    }
-                });
+            const emailState = await storageLocalGet(['userEmail', 'emailLinkedStudentScope']);
+            const scopeEval = evaluateEmailStudentScope(
+                explicitStudent,
+                studentScope,
+                emailState && emailState.userEmail,
+                emailState && emailState.emailLinkedStudentScope
+            );
+            if (scopeEval.adoptScope) {
+                localWrites.emailLinkedStudentScope = scopeEval.adoptScope;
+            }
+            if (newUpdates.length > 0 && !isFirstRun && scopeEval.canQueue) {
+                await queueEmailUpdates(newUpdates);
+            }
+
+            // Persist compact all-semester Marks archive strictly in chrome.storage.local
+            const archRes = applyArchiveUpdateInMemory(
+                allStored[MARKS_ARCHIVE_KEY],
+                explicitStudent || studentScope,
+                existingActive,
+                semesterId,
+                semesterName,
+                marksData
+            );
+            if (archRes.changedArchive) {
+                localWrites[MARKS_ARCHIVE_KEY] = archRes.allArchive;
             }
 
             // Await local snapshot persistence before releasing diffQueue
@@ -1590,7 +2259,7 @@ function _robustDiffAndSave(marksData, semesterId, semesterName, studentId, call
             if (JSON.stringify(badgeTimestamps) !== rawPrevBadgesJson) {
                 await writeBadges(badgeTimestamps);
             }
-            callback(changed, allUpdates, newUpdates.length > 0);
+            callback(changed, allUpdates, newUpdates.length > 0, archRes.archivedSemesters);
             } catch (syncError) {
                 console.error("ReFlex Background: Ghost freeze caught in _robustDiffAndSave", syncError);
                 callback(new Set(), [], false);

@@ -98,141 +98,40 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Login button logic
-    const OAUTH_CLIENT_ID = '650320840540-bjo54gekj5o1m0s5cmekiq6c86op2f5e.apps.googleusercontent.com';
-    const shouldUseBackgroundOAuth = /\b(Edg|Firefox)\//.test(navigator.userAgent || '');
-
-    function runInlineOAuthFlow() {
-        const stateBytes = new Uint8Array(16);
-        crypto.getRandomValues(stateBytes);
-        const oauthState = Array.from(stateBytes, b => b.toString(16).padStart(2, '0')).join('');
-
-        const redirectUri = `https://${chrome.runtime.id}.chromiumapp.org/`;
-        const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth' +
-            `?client_id=${encodeURIComponent(OAUTH_CLIENT_ID)}` +
-            `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-            `&response_type=code` +
-            `&access_type=offline` +
-            `&prompt=consent` +
-            `&state=${encodeURIComponent(oauthState)}` +
-            `&scope=${encodeURIComponent('https://www.googleapis.com/auth/userinfo.email')}`;
-        
-        chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true }, async (redirectUrl) => {
-            if (chrome.runtime.lastError || !redirectUrl) {
-                const errMsg = chrome.runtime.lastError ? chrome.runtime.lastError.message : 'Unknown error';
-                console.error('Auth Error:', errMsg);
-                
-                loginBtn.textContent = 'Error (See Console)';
-                loginBtn.style.backgroundColor = 'var(--danger-color)';
-                setTimeout(() => {
-                    resetLoginBtn();
-                }, 3000);
-                return;
-            }
-
-            try {
-                // Parse the authorization code and validate state nonce
-                const params = new URL(redirectUrl).searchParams;
-                if (params.get('state') !== oauthState) {
-                    throw new Error("OAuth state mismatch");
-                }
-                const code = params.get('code');
-                if (!code) throw new Error("No authorization code returned");
-
-                // Exchange the code for tokens via Cloudflare Worker
-                const tokenResponse = await fetch('https://reflex-notifier.shayanasim-dev.workers.dev/api/auth', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        client_id: OAUTH_CLIENT_ID,
-                        redirect_uri: redirectUri,
-                        code: code
-                    })
-                });
-
-                if (!tokenResponse.ok) {
-                    const errTxt = await tokenResponse.text();
-                    throw new Error("Worker token exchange failed: " + errTxt);
-                }
-
-                const tokenData = await tokenResponse.json();
-                const accessToken = tokenData.access_token;
-                const refreshToken = tokenData.refresh_token;
-                const expiresIn = tokenData.expires_in || 3599;
-
-                if (!accessToken) throw new Error("No access token returned from worker");
-
-                // Fetch the user's email using the access token
-                const userInfoResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                    headers: { 'Authorization': 'Bearer ' + accessToken }
-                });
-                
-                const userInfo = await userInfoResponse.json();
-                const userEmail = userInfo.email;
-                if (!userEmail) throw new Error("Email not found");
-                
-                // Store token + expiry + refresh token so the background script can stay logged in
-                chrome.storage.local.get(['ff_auth_epoch', 'refreshToken', 'userEmail'], (prev) => {
-                    const savedRefresh = refreshToken || (prev && prev.userEmail === userEmail ? prev.refreshToken : undefined);
-                    const payload = {
-                        isLoggedIn: true,
-                        userEmail: userEmail,
-                        authToken: accessToken,
-                        tokenExpiry: Date.now() + (expiresIn * 1000),
-                        ff_auth_epoch: (Number(prev && prev.ff_auth_epoch) || 0) + 1
-                    };
-                    if (savedRefresh) payload.refreshToken = savedRefresh;
-                    chrome.storage.local.set(payload, () => {
-                        loginBtn.textContent = `✓ Logged in as: ${userEmail}`;
-                        loginBtn.style.backgroundColor = 'var(--success-color)';
-                        loginBtn.disabled = true;
-                        updateLoginUI(userEmail);
-                    });
-                });
-
-            } catch (err) {
-                console.error("Secure OAuth Error:", err);
-                loginBtn.textContent = 'Error Authenticating';
-                loginBtn.style.backgroundColor = 'var(--danger-color)';
-                setTimeout(() => {
-                    resetLoginBtn();
-                }, 3000);
-            }
-        });
+    // Login button logic (delegated to background service worker across all browsers so closing the popup never aborts token exchange)
+    function showLoginError() {
+        loginBtn.textContent = 'Error Authenticating';
+        loginBtn.style.backgroundColor = 'var(--danger-color)';
+        setTimeout(() => {
+            resetLoginBtn();
+        }, 3000);
     }
 
     loginBtn.addEventListener('click', () => {
         loginBtn.disabled = true;
         loginBtn.textContent = 'Authenticating securely...';
 
-        if (shouldUseBackgroundOAuth) {
-            try {
-                chrome.runtime.sendMessage({ action: 'LOGIN_OAUTH' }, (res) => {
-                    if (chrome.runtime.lastError || !res) {
-                        runInlineOAuthFlow();
-                        return;
-                    }
-                    if (res.ok && res.userEmail) {
-                        loginBtn.textContent = `✓ Logged in as: ${res.userEmail}`;
-                        loginBtn.style.backgroundColor = 'var(--success-color)';
-                        loginBtn.disabled = true;
-                        updateLoginUI(res.userEmail);
-                    } else {
-                        console.error('Auth Error:', res.error || 'Unknown error');
-                        loginBtn.textContent = 'Error Authenticating';
-                        loginBtn.style.backgroundColor = 'var(--danger-color)';
-                        setTimeout(() => {
-                            resetLoginBtn();
-                        }, 3000);
-                    }
-                });
-            } catch (err) {
-                runInlineOAuthFlow();
-            }
-            return;
+        try {
+            chrome.runtime.sendMessage({ action: 'LOGIN_OAUTH' }, (res) => {
+                if (chrome.runtime.lastError || !res) {
+                    console.error('Auth Error:', (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'No response from background');
+                    showLoginError();
+                    return;
+                }
+                if (res.ok && res.userEmail) {
+                    loginBtn.textContent = `✓ Logged in as: ${res.userEmail}`;
+                    loginBtn.style.backgroundColor = 'var(--success-color)';
+                    loginBtn.disabled = true;
+                    updateLoginUI(res.userEmail);
+                } else {
+                    console.error('Auth Error:', res.error || 'Unknown error');
+                    showLoginError();
+                }
+            });
+        } catch (err) {
+            console.error('Auth Error:', err);
+            showLoginError();
         }
-
-        runInlineOAuthFlow();
     });
 
     // Logout logic (delegated to background service worker to prevent refresh races and URL token leaks)
@@ -240,7 +139,7 @@ document.addEventListener('DOMContentLoaded', () => {
         logoutBtn.disabled = true;
         chrome.runtime.sendMessage({ action: 'LOGOUT_OAUTH' }, () => {
             if (chrome.runtime.lastError) {
-                chrome.storage.local.remove(['userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken', 'pending_email_queue', 'email_queue_start_time'], () => {
+                chrome.storage.local.remove(['userEmail', 'isLoggedIn', 'authToken', 'tokenExpiry', 'refreshToken', 'emailLinkedStudentScope', 'pending_email_queue', 'email_queue_start_time'], () => {
                     logoutBtn.disabled = false;
                     updateLoginUI(null);
                 });

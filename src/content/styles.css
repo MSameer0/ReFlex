@@ -4789,6 +4789,39 @@ html.ff-dark .ff-semester-option:disabled {
     background: #1D4ED8;
     color: #ffffff;
 }
+.ff-semester-dropdown:not(.is-expanded-more) .ff-semester-option-extra {
+    display: none !important;
+}
+.ff-semester-more-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: calc(100% - 12px);
+    margin: 4px 6px 2px;
+    padding: 6px 10px 5px;
+    background: transparent;
+    border: none;
+    border-top: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 0 0 6px 6px;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted, #64748b);
+    cursor: pointer;
+    transition: color 0.15s ease, background-color 0.15s ease;
+    user-select: none;
+}
+.ff-semester-more-btn:hover {
+    color: #2563EB;
+    background: rgba(37, 99, 235, 0.05);
+}
+.ff-semester-more-btn svg {
+    transition: transform 0.18s ease;
+}
+.ff-semester-more-btn.expanded svg {
+    transform: rotate(180deg);
+}
 
 /* ── Semester Info Banner (no-assessments fallback) ─────── */
 .ff-semester-notice {
@@ -4979,6 +5012,14 @@ html.ff-dark .ff-semester-option.active {
 html.ff-dark .ff-semester-option.active:hover {
     background: #7DD3FC !important;
     color: #0B1324 !important;
+}
+html.ff-dark .ff-semester-more-btn {
+    border-top-color: #1E2F4D !important;
+    color: #94A3B8 !important;
+}
+html.ff-dark .ff-semester-more-btn:hover {
+    color: #38BDF8 !important;
+    background: rgba(56, 189, 248, 0.08) !important;
 }
 
 html.ff-dark .ff-semester-notice {

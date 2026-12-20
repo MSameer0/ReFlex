@@ -131,7 +131,7 @@ export class RateLimiterDO extends DurableObject {
     return result;
   }
 
-  async checkAndConsumeEmail(normEmail, ip, minBucket, now, dateStr, accountCount) {
+  async checkAndConsumeEmail(emailKey, ip, minBucket, now, dateStr, accountCount) {
     const result = this.ctx.storage.transactionSync(() => {
       this.ensureSchema();
 
@@ -140,12 +140,12 @@ export class RateLimiterDO extends DurableObject {
         return { allowed: false, error: "Global daily email limit reached. Try again tomorrow." };
       }
 
-      const emailMinKey = `email_min:${normEmail}`;
+      const emailMinKey = `email_min:${emailKey}`;
       if (this.isActiveFlag(emailMinKey, now)) {
         return { allowed: false, error: "Rate limit exceeded for this email. Please wait 60 seconds." };
       }
 
-      const emailDayKey = `email_day:${normEmail}`;
+      const emailDayKey = `email_day:${emailKey}`;
       const emailDayCount = this.getActiveCount(emailDayKey, now);
       if (emailDayCount >= 30) {
         return { allowed: false, error: "Daily email limit reached for this account." };
@@ -347,7 +347,30 @@ export default {
           return jsonResponse({ error: "Message exceeds maximum allowed length" }, 400, corsHeaders);
         }
 
-        // Sanitize the message but preserve the intended <br> breaks
+        // Sanitize the message for HTML while keeping raw plain-text lines for textContent
+        const plainLines = rawMsg.split("<br>").map(s => s.trim()).filter(Boolean);
+        let totalUpdateCount = plainLines.length;
+        if (plainLines.length > 1) {
+          const tailMatch = /^\.\.\.and (\d+) more updates?\b/i.exec(plainLines[plainLines.length - 1]);
+          if (tailMatch) {
+            totalUpdateCount = (plainLines.length - 1) + Number(tailMatch[1]);
+          }
+        }
+        const emailSubject = totalUpdateCount > 1
+          ? `ReFlex: Grade/Portal Update Detected! (${totalUpdateCount} updates)`
+          : "ReFlex: Grade/Portal Update Detected!";
+        const textContent = [
+          "ReFlex Alert",
+          "",
+          "Hi there,",
+          "ReFlex has detected a new update on your FAST-NUCES portal:",
+          "",
+          plainLines.map(line => `- ${line}`).join("\n"),
+          "",
+          "Open Flex Portal: https://flexstudent.nu.edu.pk/",
+          "",
+          "Sent securely via the ReFlex Extension."
+        ].join("\n");
         const updateMessage = rawMsg.split("<br>").map(str => {
           return str.replace(/[&<>"']/g, match => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
@@ -378,18 +401,18 @@ export default {
         // Map each key to its specific verified sender email to prevent account linking
         const apiAccounts = [
           { name: "BREVO_API_KEY_1", key: env.BREVO_API_KEY,   email: "shayanasim.dev@gmail.com" },
-          { name: "BREVO_API_KEY_2", key: env.BREVO_API_KEY_2, email: "shaneasim979@gmail.com" },
-          { name: "BREVO_API_KEY_3", key: env.BREVO_API_KEY_3, email: "shaneasim171@gmail.com" }
+          { name: "BREVO_API_KEY_2", key: env.BREVO_API_KEY_2, email: "shaneasim979@gmail.com" }
         ].filter(account => Boolean(account.key));
 
         if (apiAccounts.length === 0) {
           return jsonResponse({ error: "Email service unavailable" }, 500, corsHeaders);
         }
 
-        // Atomic rate limiting + Brevo cooldown lookup via SQLite Durable Object
+        // Atomic rate limiting + Brevo cooldown lookup via SQLite Durable Object (email hashed)
+        const emailHash = await sha256Prefix(normEmail);
         const limiter = getLimiter();
         const limitRes = await limiter.checkAndConsumeEmail(
-          normEmail,
+          emailHash,
           ip,
           minBucket,
           now,
@@ -422,7 +445,8 @@ export default {
                 email: apiAccounts[i].email
               },
               to: [{ email: userEmail }],
-              subject: "ReFlex: Grade/Portal Update Detected!",
+              subject: emailSubject,
+              textContent,
               htmlContent: `
               <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 500px; margin: 0 auto; background-color: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
                 <div style="background-color: #4f46e5; padding: 24px; text-align: center;">

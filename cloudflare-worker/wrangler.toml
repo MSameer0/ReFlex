@@ -17,7 +17,7 @@ enabled = true
 #
 # wrangler secret put BREVO_API_KEY
 # (When prompted, paste your primary Brevo transactional email API key)
-# Optional: wrangler secret put BREVO_API_KEY_2 / BREVO_API_KEY_3 for failover
+# Optional: wrangler secret put BREVO_API_KEY_2 for failover
 
 [[ratelimits]]
 name = "FLOOD_LIMITER"

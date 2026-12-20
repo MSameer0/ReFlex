@@ -10,14 +10,25 @@
 
     function runMarks(isSilent = false) {
         try {
+            // Never let late native Grand Total mutations overwrite an open archived semester view
+            if (isSilent && window._ffViewingArchivedSemId) return;
+            if (!isSilent && window._ffViewingArchivedSemId && !window._ffBackgroundMarksCache) {
+                window._ffViewingArchivedSemId = null;
+            }
             if (!isSilent && window._ffBackgroundMarksCache && !location.search.includes('ff_sync=1')) {
                 const marksData = window._ffBackgroundMarksCache;
                 window._ffBackgroundMarksCache = null;
                 const semId = window._ffCurrentSemesterId || 'unknown';
                 if (window.ffDiffAndSave) {
-                    window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates) => {
+                    window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates, archivedSemesters) => {
                         try {
-                            if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo: window._ffSemesterInfo, allUpdates });
+                            window._ffLastAllUpdates = allUpdates || [];
+                            let mergedSemInfo = window._ffSemesterInfo;
+                            if (window.ffMergeSemesterInfoWithArchive) {
+                                mergedSemInfo = window.ffMergeSemesterInfoWithArchive(mergedSemInfo, archivedSemesters);
+                                window._ffSemesterInfo = mergedSemInfo;
+                            }
+                            if (window.renderMarksDashboard) window.renderMarksDashboard(marksData, changedKeys, { semesterInfo: mergedSemInfo, allUpdates });
                         } catch (err) {
                             console.error('ReFlex Marks Render Error:', err);
                             document.documentElement.classList.remove('ff-veil-native');
@@ -45,7 +56,8 @@
             selectedName: selectedOpt ? selectedOpt.textContent.trim() : (options[0]?.name || null)
         };
     }
-    // Store on window for background cache path and content.js access
+    // Store live options separately so archived semesters can be merged without losing native reference
+    window._ffLiveSemesterOptions = semesterInfo ? semesterInfo.options.slice() : [];
     window._ffSemesterInfo = semesterInfo;
     window._ffCurrentSemesterId = semesterInfo?.selectedId || 'unknown';
 
@@ -301,8 +313,13 @@
     // marksData is empty ([]), which is safely handled by the diffing engine.
 
     if (window.ffDiffAndSave) {
-        window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates) => {
+        window.ffDiffAndSave(marksData, semId, (changedKeys, allUpdates, archivedSemesters) => {
             try {
+                window._ffLastAllUpdates = allUpdates || [];
+                if (window.ffMergeSemesterInfoWithArchive) {
+                    semesterInfo = window.ffMergeSemesterInfoWithArchive(semesterInfo, archivedSemesters);
+                    window._ffSemesterInfo = semesterInfo;
+                }
                 if (isSilent && window.updateGrandTotalCardsInDOM) {
                     window.updateGrandTotalCardsInDOM(marksData);
                 } else {
@@ -331,12 +348,15 @@
     
     // Trigger a silent background sync for older semesters or when viewing a non-default semester
     if (!isSilent) {
-        const firstOptId = semesterInfo?.options?.[0]?.id;
+        const firstOptId = window._ffLiveSemesterOptions?.[0]?.id || semesterInfo?.options?.[0]?.id;
         const isViewingDefaultSem = !firstOptId || semId === firstOptId;
         if (marksData.length === 0 || !isViewingDefaultSem) {
             try {
                 chrome.runtime.sendMessage({ action: 'silentBackgroundSync' }).catch(() => {});
             } catch (e) {}
+        }
+        if (window.ffTriggerSemesterArchiveBackfill && window._ffLiveSemesterOptions && window._ffLiveSemesterOptions.length > 0) {
+            window.ffTriggerSemesterArchiveBackfill(window._ffLiveSemesterOptions, semId);
         }
     }
 

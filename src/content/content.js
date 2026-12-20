@@ -287,15 +287,34 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 window.location.assign(_cachedMarksUrl || 'https://flexstudent.nu.edu.pk/');
             }
         }, 50);
+    } else if (request.action === 'MARKS_ARCHIVE_UPDATED') {
+        if (Array.isArray(request.archivedSemesters)) {
+            _archivedSemestersList = request.archivedSemesters;
+        }
+        if (ffUIEnabled && isMarksPageRoute() && window._ffSemesterInfo && typeof ffRefreshMarksSemesterDropdown === 'function') {
+            window._ffSemesterInfo = ffMergeSemesterInfoWithArchive(window._ffSemesterInfo, _archivedSemestersList);
+            ffRefreshMarksSemesterDropdown();
+        }
     } else if (request.action === 'NEW_MARKS_DATA' || request.action === 'SYNC_COMPLETED') {
         if (request.action === 'SYNC_COMPLETED') {
             resetSyncButtonState();
+            if (request.archivedOnly) {
+                ffShowToast('Showing saved archive — this semester is no longer live on Flex.', 'info');
+                return;
+            }
             if (request.error) {
                 ffShowToast('Could not sync marks right now. Please try again.', 'error');
                 return;
             }
         }
         if (!ffUIEnabled || !isMarksPageRoute()) return;
+        // Keep archived semester view isolated from background live-semester refreshes
+        if (window._ffViewingArchivedSemId) {
+            if (request.semId && request.semId === window._ffViewingArchivedSemId && Array.isArray(request.marksData) && request.marksData.length > 0) {
+                ffSwitchMarksSemester(window._ffViewingArchivedSemId);
+            }
+            return;
+        }
         if (request.semId && request.semId === window._ffCurrentSemesterId && request.marksData) {
             // Background worker sent fresh data for the active semester
             // The raw background fetch lacks the lazy-loaded Grand Totals, so we graft them from the live DOM!
@@ -1883,6 +1902,11 @@ let _crCacheLoadPromise = null;
 let _ghostTranscriptPromise = null;
 const _ghostFetchedUrls = new Set();
 const _transcriptSemSyncedKeys = new Set();
+let _archivedSemestersList = [];
+let _backfillTriggeredForScope = null;
+let _semBackfillTimer = null;
+let _archiveSwitchSeq = 0;
+let _activeSemDropdownCtx = null;
 
 function resetStudentMemoryCachesIfChanged() {
     const curSid = typeof getCurrentStudentId === 'function' ? getCurrentStudentId() : null;
@@ -1895,6 +1919,9 @@ function resetStudentMemoryCachesIfChanged() {
         _crCacheLoadPromise = null;
         _ghostFetchedUrls.clear();
         _transcriptSemSyncedKeys.clear();
+        _archivedSemestersList = [];
+        _backfillTriggeredForScope = null;
+        window._ffViewingArchivedSemId = null;
         _activeStudentScope = curSid;
         return true;
     }
@@ -2503,6 +2530,13 @@ window.ffTearDownMarks = function() {
     _initialBarTimer = null;
     clearTimeout(_gpaCloseTimer);
     _gpaCloseTimer = null;
+    if (_semBackfillTimer) {
+        clearTimeout(_semBackfillTimer);
+        _semBackfillTimer = null;
+        _backfillTriggeredForScope = null;
+    }
+    _archiveSwitchSeq++;
+    _activeSemDropdownCtx = null;
     if (window._ffGpaThemeHandler) {
         window.removeEventListener('ff-theme-changed', window._ffGpaThemeHandler);
         window._ffGpaThemeHandler = null;
@@ -2510,6 +2544,7 @@ window.ffTearDownMarks = function() {
     document.getElementById('ff-gpa-backdrop')?.remove();
     _gpaSidebarOpen = false;
     _lastMarksSemId = null;
+    window._ffViewingArchivedSemId = null;
     window._ffBackgroundMarksCache = null;
     resetSyncButtonState();
     if (window.ffTearDownTutorial) {
@@ -2525,6 +2560,253 @@ window.ffTearDownMarks = function() {
 // ══════════════════════════════════════════════════════════════════════════
 // 4. MARKS DASHBOARD
 // ══════════════════════════════════════════════════════════════════════════
+
+// ─ All-Semester Archive & Top-3 Dropdown Helpers ──────────────────────
+const TOP_VISIBLE_SEM_COUNT = 3;
+
+function ffDeriveSemOrder(semId, semName) {
+    const idStr = String(semId || '').trim();
+    if (/^\d{5}$/.test(idStr)) return parseInt(idStr, 10);
+    const s = String(semName || '').trim();
+    const termMatch = s.match(/\b(spring|summer|fall)\b/i);
+    const yearMatch = s.match(/\b(20\d{2})\b/);
+    if (!termMatch || !yearMatch) return 0;
+    const t = termMatch[1].toLowerCase();
+    const y = parseInt(yearMatch[1], 10);
+    return y * 10 + (t === 'spring' ? 1 : (t === 'summer' ? 2 : 3));
+}
+
+function ffMergeSemesterInfoWithArchive(baseSemInfo, archivedList) {
+    if (typeof resetStudentMemoryCachesIfChanged === 'function') resetStudentMemoryCachesIfChanged();
+    if (Array.isArray(archivedList) && archivedList.length > 0) {
+        _archivedSemestersList = archivedList.slice();
+    }
+    const liveOptsRaw = (Array.isArray(window._ffLiveSemesterOptions) && window._ffLiveSemesterOptions.length > 0)
+        ? window._ffLiveSemesterOptions
+        : ((baseSemInfo && Array.isArray(baseSemInfo.options)) ? baseSemInfo.options.filter(o => !o.isArchived) : []);
+
+    const seen = new Set();
+    const merged = [];
+    liveOptsRaw.forEach(o => {
+        const id = String(o.id);
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        merged.push({ id, name: o.name, isArchived: false });
+    });
+
+    const older = _archivedSemestersList
+        .filter(a => a && a.id && !seen.has(String(a.id)))
+        .map(a => ({
+            id: String(a.id),
+            name: a.name || String(a.id),
+            order: a.order || ffDeriveSemOrder(a.id, a.name),
+            isArchived: true
+        }))
+        .sort((a, b) => (b.order - a.order) || String(b.id).localeCompare(String(a.id)));
+
+    older.forEach(a => {
+        seen.add(a.id);
+        merged.push({ id: a.id, name: a.name, isArchived: true });
+    });
+
+    if (merged.length === 0 && !baseSemInfo) return null;
+    const selectedId = (baseSemInfo && baseSemInfo.selectedId !== undefined && baseSemInfo.selectedId !== null)
+        ? String(baseSemInfo.selectedId)
+        : (merged[0]?.id || null);
+    const matchedOpt = merged.find(o => o.id === selectedId);
+    const selectedName = (baseSemInfo && baseSemInfo.selectedName && baseSemInfo.selectedName !== selectedId)
+        ? baseSemInfo.selectedName
+        : (matchedOpt?.name || (baseSemInfo && baseSemInfo.selectedName) || merged[0]?.name || null);
+
+    return { options: merged, selectedId, selectedName };
+}
+window.ffMergeSemesterInfoWithArchive = ffMergeSemesterInfoWithArchive;
+
+function ffPopulateMarksSemesterDropdown(dropdown, semBtn, semesterInfo, syncSemOpen) {
+    dropdown.innerHTML = '';
+    dropdown.classList.remove('is-expanded-more');
+    dropdown.scrollTop = 0;
+
+    const options = (semesterInfo && Array.isArray(semesterInfo.options)) ? semesterInfo.options : [];
+    const hasMore = options.length > TOP_VISIBLE_SEM_COUNT;
+    let moreBtn = null;
+    let moreBtnLabel = null;
+
+    const setMoreExpanded = (expanded) => {
+        if (!moreBtn || !moreBtnLabel) return;
+        const on = Boolean(expanded);
+        dropdown.classList.toggle('is-expanded-more', on);
+        moreBtn.classList.toggle('expanded', on);
+        moreBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+        moreBtnLabel.textContent = on ? 'Load less' : 'Load more';
+        if (!on) dropdown.scrollTop = 0;
+    };
+
+    options.forEach((opt, idx) => {
+        const isSelected = String(opt.id) === String(semesterInfo.selectedId);
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'ff-semester-option'
+            + (isSelected ? ' active' : '')
+            + (idx >= TOP_VISIBLE_SEM_COUNT ? ' ff-semester-option-extra' : '');
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        item.dataset.semId = String(opt.id);
+        item.textContent = opt.name;
+        item.addEventListener('click', () => {
+            if (String(opt.id) === String(semesterInfo.selectedId)) {
+                syncSemOpen(false);
+                return;
+            }
+            syncSemOpen(false);
+            ffSwitchMarksSemester(opt.id, opt.name, () => {
+                const titleNode = semBtn.querySelector('span');
+                if (titleNode) titleNode.textContent = opt.name + ' (Loading...)';
+            });
+        });
+        dropdown.appendChild(item);
+    });
+
+    if (hasMore) {
+        moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'ff-semester-more-btn';
+        moreBtn.setAttribute('aria-expanded', 'false');
+
+        moreBtnLabel = document.createElement('span');
+        moreBtnLabel.textContent = 'Load more';
+        moreBtn.appendChild(moreBtnLabel);
+        moreBtn.insertAdjacentHTML(
+            'beforeend',
+            '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+        );
+        moreBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setMoreExpanded(!dropdown.classList.contains('is-expanded-more'));
+        });
+        dropdown.appendChild(moreBtn);
+    }
+
+    return { setMoreExpanded };
+}
+
+function ffRefreshMarksSemesterDropdown() {
+    const ctx = _activeSemDropdownCtx;
+    if (!ctx || !ctx.dropdown || !ctx.dropdown.isConnected) return;
+    if (ctx.dropdown.classList.contains('open')) {
+        ctx.pendingRefresh = true;
+        return; // never mutate while user is actively interacting; flush on close
+    }
+    ctx.pendingRefresh = false;
+    const info = window._ffSemesterInfo;
+    if (!info || !Array.isArray(info.options) || info.options.length <= 1) return;
+    const populated = ffPopulateMarksSemesterDropdown(ctx.dropdown, ctx.semBtn, info, ctx.syncSemOpen);
+    ctx.setMoreExpanded = populated.setMoreExpanded;
+}
+
+function ffSwitchMarksSemester(targetSemId, targetSemName, onLoadingUi) {
+    const idStr = String(targetSemId || '').trim();
+    if (!idStr) return;
+    const seq = ++_archiveSwitchSeq;
+    sessionStorage.setItem('ff_manual_sem', 'true');
+
+    const nativeSelect = document.querySelector('select#SemId');
+    const form = nativeSelect?.closest('form');
+    const hasNativeOpt = Boolean(nativeSelect && Array.from(nativeSelect.options).some(o => o.value === idStr));
+
+    if (hasNativeOpt && nativeSelect) {
+        const wasArchived = Boolean(window._ffViewingArchivedSemId);
+        window._ffViewingArchivedSemId = null;
+        if (nativeSelect.value === idStr && wasArchived) {
+            if (window.ffRunMarks) window.ffRunMarks(false);
+            return;
+        }
+        if (form) {
+            if (typeof onLoadingUi === 'function') onLoadingUi();
+            nativeSelect.value = idStr;
+            nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            if (typeof window.$ !== 'undefined') window.$(nativeSelect).trigger('change');
+            else form.submit();
+            return;
+        }
+    }
+
+    // Archived-only semester (no longer in Flex's native select#SemId)
+    try {
+        chrome.runtime.sendMessage({
+            action: 'GET_ARCHIVED_SEMESTER',
+            semId: idStr,
+            studentId: getCurrentStudentId()
+        }, (res) => {
+            if (seq !== _archiveSwitchSeq || !ffUIEnabled || !isMarksPageRoute()) return;
+            if (chrome.runtime.lastError || !res || !res.found || !Array.isArray(res.marksData) || res.marksData.length === 0) {
+                ffShowToast('Archived marks are not available for this semester.', 'error');
+                return;
+            }
+            window._ffViewingArchivedSemId = idStr;
+            if (window.ffStopGtPoller) window.ffStopGtPoller();
+            window._ffCurrentSemesterId = idStr;
+            const nextSemInfo = ffMergeSemesterInfoWithArchive({
+                options: window._ffLiveSemesterOptions || [],
+                selectedId: idStr,
+                selectedName: res.semName || targetSemName || idStr
+            }, res.archivedSemesters);
+            window._ffSemesterInfo = nextSemInfo;
+            if (window.renderMarksDashboard) {
+                window.renderMarksDashboard(res.marksData, new Set(), {
+                    semesterInfo: nextSemInfo,
+                    allUpdates: window._ffLastAllUpdates || [],
+                    isArchivedView: true
+                });
+            }
+        });
+    } catch (e) {
+        ffShowToast('Could not load archived semester right now.', 'error');
+    }
+}
+window.ffSwitchMarksSemester = ffSwitchMarksSemester;
+
+function ffTriggerSemesterArchiveBackfill(liveOptions, activeSemId) {
+    if (!Array.isArray(liveOptions) || liveOptions.length === 0) return;
+    if (window.ffIsCloudflareChallenge && window.ffIsCloudflareChallenge()) return;
+    const scopeKey = `${resolveStudentCacheKey()}::${String(activeSemId || '')}`;
+    if (_backfillTriggeredForScope === scopeKey) return;
+    _backfillTriggeredForScope = scopeKey;
+
+    clearTimeout(_semBackfillTimer);
+    _semBackfillTimer = setTimeout(async () => {
+        _semBackfillTimer = null;
+        if (!ffUIEnabled || !isMarksPageRoute()) return;
+        try {
+            if (!_transcriptSemesters && window.ffEnsureCreditHoursForCodes) {
+                await window.ffEnsureCreditHoursForCodes([], { ensureTranscriptSemesters: true });
+            }
+        } catch (e) {}
+        const transcriptSemesterNames = (_transcriptSemesters && typeof _transcriptSemesters === 'object')
+            ? Object.keys(_transcriptSemesters)
+            : [];
+        try {
+            chrome.runtime.sendMessage({
+                action: 'BACKFILL_SEMESTER_ARCHIVE',
+                liveOptions: liveOptions.map(o => ({ id: String(o.id), name: o.name })),
+                activeSemId: String(activeSemId || ''),
+                transcriptSemesterNames,
+                studentId: getCurrentStudentId()
+            }, (res) => {
+                if (chrome.runtime.lastError || !res) return;
+                if (Array.isArray(res.archivedSemesters) && res.archivedSemesters.length > 0) {
+                    _archivedSemestersList = res.archivedSemesters;
+                    if (ffUIEnabled && isMarksPageRoute() && window._ffSemesterInfo) {
+                        window._ffSemesterInfo = ffMergeSemesterInfoWithArchive(window._ffSemesterInfo, _archivedSemestersList);
+                        ffRefreshMarksSemesterDropdown();
+                    }
+                }
+            });
+        } catch (e) {}
+    }, 900);
+}
+window.ffTriggerSemesterArchiveBackfill = ffTriggerSemesterArchiveBackfill;
 
 // ─ Empty State Helper ─────────────────────────────────────────────────
 function showMarksEmptyState(root, semesterName) {
@@ -3099,19 +3381,10 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 const itemLabel = row.getAttribute('data-item-label');
 
                 if (updSemId && updSemId !== 'unknown' && updSemId !== window._ffCurrentSemesterId) {
-                    // Update is from another semester! Switch semester and reload.
-                    const nativeSelect = document.querySelector('select#SemId');
-                    const form = nativeSelect?.closest('form');
-                    if (nativeSelect && form) {
-                        sessionStorage.setItem('ff_manual_sem', 'true');
-                        nativeSelect.value = updSemId;
-                        nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                        if (typeof window.$ !== 'undefined') window.$(nativeSelect).trigger('change');
-                        else form.submit();
-                        
-                        syncUpdatesOpen(false);
-                        return; // Let the page reload
-                    }
+                    // Update is from another semester — switch live or archived cleanly
+                    syncUpdatesOpen(false);
+                    ffSwitchMarksSemester(updSemId, upd.semName);
+                    return;
                 }
 
                 // 1. Switch tab
@@ -3166,7 +3439,8 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
     title.style.margin = '0';
     
     // ─ Semester Selector ──────────────────────────────────────────────
-    const semesterInfo = options.semesterInfo || window._ffSemesterInfo || null;
+    const semesterInfo = ffMergeSemesterInfoWithArchive(options.semesterInfo || window._ffSemesterInfo || null);
+    window._ffSemesterInfo = semesterInfo;
     let semesterDropdownEl = null;
 
     if (semesterInfo && semesterInfo.options && semesterInfo.options.length > 1) {
@@ -3186,52 +3460,74 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         dropdown.setAttribute('role', 'listbox');
         semesterDropdownEl = dropdown;
 
+        const dropdownCtx = { dropdown, semBtn, syncSemOpen: null, setMoreExpanded: null, pendingRefresh: false };
         const syncSemOpen = (isOpen) => {
             if (isOpen) syncUpdatesOpen(false);
+            // Always reset to top 3 + "Load more" on every open and close
+            if (dropdownCtx.setMoreExpanded) dropdownCtx.setMoreExpanded(false);
+            dropdown.scrollTop = 0;
             dropdown.classList.toggle('open', isOpen);
             semBtn.classList.toggle('open', isOpen);
             semBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            if (!isOpen && dropdownCtx.pendingRefresh) {
+                dropdownCtx.pendingRefresh = false;
+                ffRefreshMarksSemesterDropdown();
+            }
         };
+        dropdownCtx.syncSemOpen = syncSemOpen;
         semDropdownCloseFn = () => syncSemOpen(false);
 
-        semesterInfo.options.forEach(opt => {
-            const isSelected = opt.id === semesterInfo.selectedId;
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'ff-semester-option' + (isSelected ? ' active' : '');
-            item.setAttribute('role', 'option');
-            item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-            item.textContent = opt.name;
-            item.addEventListener('click', () => {
-                if (opt.id === semesterInfo.selectedId) {
-                    syncSemOpen(false);
-                    return;
-                }
-                
-                // Mark that the user manually selected a semester to prevent auto-fallback later
-                sessionStorage.setItem('ff_manual_sem', 'true');
-                
-                const nativeSelect = document.querySelector('select#SemId');
-                const form = nativeSelect?.closest('form');
-                if (nativeSelect && form) {
-                    syncSemOpen(false);
-                    
-                    // Show loading on the button
-                    const titleNode = semBtn.querySelector('span');
-                    if (titleNode) titleNode.textContent = opt.name + ' (Loading...)';
-                    
-                    nativeSelect.value = opt.id;
-                    nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-                    if (typeof window.$ !== 'undefined') window.$(nativeSelect).trigger('change');
-                    else form.submit();
-                }
-            });
-            dropdown.appendChild(item);
-        });
+        const populated = ffPopulateMarksSemesterDropdown(dropdown, semBtn, semesterInfo, syncSemOpen);
+        dropdownCtx.setMoreExpanded = populated.setMoreExpanded;
+        _activeSemDropdownCtx = dropdownCtx;
+
+        const getVisibleDropdownItems = () => {
+            const expanded = dropdown.classList.contains('is-expanded-more');
+            const sel = expanded
+                ? '.ff-semester-option, .ff-semester-more-btn'
+                : '.ff-semester-option:not(.ff-semester-option-extra), .ff-semester-more-btn';
+            return Array.from(dropdown.querySelectorAll(sel));
+        };
 
         semBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             syncSemOpen(!dropdown.classList.contains('open'));
+        });
+
+        semBtn.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!dropdown.classList.contains('open')) syncSemOpen(true);
+                const items = getVisibleDropdownItems();
+                if (items.length === 0) return;
+                const target = e.key === 'ArrowUp'
+                    ? items[items.length - 1]
+                    : (items.find(el => el.classList.contains('active')) || items[0]);
+                target.focus();
+            }
+        });
+
+        dropdown.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                syncSemOpen(false);
+                return;
+            }
+            const items = getVisibleDropdownItems();
+            if (items.length === 0) return;
+            const curIdx = items.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                items[curIdx === -1 ? 0 : (curIdx + 1) % items.length].focus();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                items[curIdx === -1 ? items.length - 1 : (curIdx - 1 + items.length) % items.length].focus();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                items[0].focus();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                items[items.length - 1].focus();
+            }
         });
 
         semWrapper.appendChild(semBtn);
@@ -3311,6 +3607,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             chrome.runtime.sendMessage({
                 action: 'syncSpecificSemester',
                 semId: window._ffCurrentSemesterId || 'unknown',
+                semName: (window._ffSemesterInfo && window._ffSemesterInfo.selectedName) || undefined,
                 studentId: getCurrentStudentId()
             }).then((res) => {
                 if (res && res.status === 'locked') {
@@ -3342,13 +3639,15 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
     // ─ Empty Semester / New Student State ──────────────────────────────
     if (marksData.length === 0) {
-        // Auto-fallback logic: if the current semester is empty, and the user hasn't
-        // explicitly clicked a semester yet, find the most recent populated semester.
-        if (semesterInfo && semesterInfo.options && semesterInfo.options.length > 1) {
+        // Auto-fallback logic: strictly across LIVE native select#SemId options
+        const liveFallbackOpts = (Array.isArray(window._ffLiveSemesterOptions) && window._ffLiveSemesterOptions.length > 0)
+            ? window._ffLiveSemesterOptions
+            : (semesterInfo && semesterInfo.options ? semesterInfo.options.filter(o => !o.isArchived) : []);
+        if (liveFallbackOpts.length > 1 && !window._ffViewingArchivedSemId) {
             const isManual = sessionStorage.getItem('ff_manual_sem') === 'true';
-            const currIndex = semesterInfo.options.findIndex(o => o.id === semesterInfo.selectedId);
+            const currIndex = liveFallbackOpts.findIndex(o => String(o.id) === String(semesterInfo?.selectedId));
             
-            if (!isManual && currIndex !== -1 && currIndex < semesterInfo.options.length - 1) {
+            if (!isManual && currIndex !== -1 && currIndex < liveFallbackOpts.length - 1) {
                 const nativeSelect = document.querySelector('select#SemId');
                 const form = nativeSelect?.closest('form');
                 
@@ -3366,19 +3665,20 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                     try {
                         chrome.storage.local.get(null, (data) => {
                             let targetOpt = null;
+                            const snapKeys = Object.keys(data || {});
                             
-                            // Look for the first older semester that has cached snapshots
-                            for (let i = currIndex + 1; i < semesterInfo.options.length; i++) {
-                                const checkId = semesterInfo.options[i].id;
-                                if (Object.keys(data).some(k => k.startsWith(`ff_snap_${checkId}__`))) {
-                                    targetOpt = semesterInfo.options[i];
+                            // Look for the first older live semester that has cached snapshots
+                            for (let i = currIndex + 1; i < liveFallbackOpts.length; i++) {
+                                const checkId = liveFallbackOpts[i].id;
+                                if (snapKeys.some(k => k.startsWith(`ff_snap_${checkId}__`) || (k.startsWith('ff_snap_') && k.includes(`__${checkId}__`)))) {
+                                    targetOpt = liveFallbackOpts[i];
                                     break;
                                 }
                             }
                             
                             // If no snapshots found (e.g. fresh install), just cascade to the immediate next one
                             if (!targetOpt) {
-                                targetOpt = semesterInfo.options[currIndex + 1];
+                                targetOpt = liveFallbackOpts[currIndex + 1];
                             }
                             
                             notice.innerHTML = `
@@ -3393,7 +3693,7 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         });
                         return;
                     } catch (e) {
-                        const fallbackOpt = semesterInfo.options[currIndex + 1];
+                        const fallbackOpt = liveFallbackOpts[currIndex + 1];
                         notice.innerHTML = `
                             <span style="font-size: 1.3rem;">📋</span>
                             <span><strong>${esc(semesterInfo.selectedName || 'Current semester')}</strong> has no assessments yet. Redirecting to <strong>${esc(fallbackOpt.name)}</strong>...</span>

@@ -439,34 +439,34 @@ function diffAndSave(marksData, semesterId, callback) {
     const studentId = window.ffGetCurrentStudentId ? window.ffGetCurrentStudentId() : null;
     let settled = false;
     let fallbackTimer = null;
-    const finish = (changedSet, updatesArr) => {
+    const finish = (changedSet, updatesArr, archivedSemesters) => {
         if (settled) return;
         settled = true;
         if (fallbackTimer) {
             clearTimeout(fallbackTimer);
             fallbackTimer = null;
         }
-        if (callback) callback(changedSet, updatesArr);
+        if (callback) callback(changedSet, updatesArr, archivedSemesters || []);
     };
 
     fallbackTimer = setTimeout(() => {
-        finish(new Set(), []);
+        finish(new Set(), [], []);
     }, 2500);
 
     try {
         chrome.runtime.sendMessage({ action: 'processDiff', marksData, semesterId, semesterName: semName, studentId }, (response) => {
             if (chrome.runtime.lastError) {
-                finish(new Set(), []);
+                finish(new Set(), [], []);
                 return;
             }
             if (response && response.changedKeys) {
-                finish(new Set(response.changedKeys), response.allUpdates || []);
+                finish(new Set(response.changedKeys), response.allUpdates || [], response.archivedSemesters || []);
             } else {
-                finish(new Set(), []);
+                finish(new Set(), [], []);
             }
         });
     } catch (e) {
-        finish(new Set(), []);
+        finish(new Set(), [], []);
     }
 }
 
