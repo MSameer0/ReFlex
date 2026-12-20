@@ -122,9 +122,13 @@ function isExtensionPopupSender(sender) {
 }
 
 function getSenderUrl(sender) {
-    return (sender && sender.tab && typeof sender.tab.url === 'string')
-        ? sender.tab.url
-        : (sender && typeof sender.url === 'string' ? sender.url : '');
+    if (sender && typeof sender.url === 'string' && sender.url.trim()) {
+        return sender.url;
+    }
+    if (sender && sender.tab && typeof sender.tab.url === 'string' && sender.tab.url.trim()) {
+        return sender.tab.url;
+    }
+    return '';
 }
 
 function bytesToBase64(bytes) {
@@ -229,13 +233,32 @@ async function encryptLoginSecret(roll, password) {
     };
 }
 
-async function decryptLoginSecret(record) {
-    try {
-        if (!record || typeof record.iv !== 'string' || typeof record.ciphertext !== 'string') {
-            return null;
+async function decryptLoginSecretDetailed(record) {
+    if (!record || typeof record.iv !== 'string' || typeof record.ciphertext !== 'string') {
+        return { status: 'corrupt' };
+    }
+    let key = null;
+    let keyReadErr = null;
+    const retryDelays = [200, 500];
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+        try {
+            key = await getOrCreateVaultKey(false);
+            keyReadErr = null;
+            break;
+        } catch (err) {
+            keyReadErr = err;
+            if (attempt < retryDelays.length) {
+                await new Promise(r => setTimeout(r, retryDelays[attempt]));
+            }
         }
-        const key = await getOrCreateVaultKey(false);
-        if (!key) return null;
+    }
+    if (keyReadErr) {
+        return { status: 'transient' };
+    }
+    if (!key) {
+        return { status: 'corrupt' };
+    }
+    try {
         const iv = base64ToBytes(record.iv);
         const data = base64ToBytes(record.ciphertext);
         const plainBuf = await crypto.subtle.decrypt(
@@ -245,12 +268,17 @@ async function decryptLoginSecret(record) {
         );
         const parsed = JSON.parse(new TextDecoder().decode(plainBuf));
         if (!parsed || typeof parsed.roll !== 'string' || typeof parsed.password !== 'string' || !parsed.roll || !parsed.password) {
-            return null;
+            return { status: 'corrupt' };
         }
-        return { roll: parsed.roll, password: parsed.password };
+        return { status: 'ok', roll: parsed.roll, password: parsed.password };
     } catch (e) {
-        return null;
+        return { status: 'corrupt' };
     }
+}
+
+async function decryptLoginSecret(record) {
+    const res = await decryptLoginSecretDetailed(record);
+    return res.status === 'ok' ? { roll: res.roll, password: res.password } : null;
 }
 
 async function clearLoginVaultAll() {
@@ -299,8 +327,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 if (pending) await storageLocalRemove([LOGIN_VAULT_PENDING_KEY]).catch(() => {});
                 return { ok: true, committed: false };
             }
-            const verified = await decryptLoginSecret(pending);
-            if (!verified) {
+            const verified = await decryptLoginSecretDetailed(pending);
+            if (verified.status === 'transient') {
+                return { ok: false, committed: false, retryable: true };
+            }
+            if (verified.status !== 'ok') {
                 await storageLocalRemove([LOGIN_VAULT_PENDING_KEY]).catch(() => {});
                 return { ok: true, committed: false };
             }
@@ -330,8 +361,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const res = await storageLocalGet([LOGIN_VAULT_STORAGE_KEY]);
             const record = res && res[LOGIN_VAULT_STORAGE_KEY];
             if (!record) return { ok: true, hasSaved: false };
-            const decrypted = await decryptLoginSecret(record);
-            if (!decrypted) {
+            const decrypted = await decryptLoginSecretDetailed(record);
+            if (decrypted.status === 'transient') {
+                return { ok: false, hasSaved: false, retryable: true };
+            }
+            if (decrypted.status !== 'ok') {
                 await clearLoginVaultAll();
                 return { ok: true, hasSaved: false };
             }

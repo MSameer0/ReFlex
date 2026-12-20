@@ -945,7 +945,17 @@ function ffInitAuthenticatedAuthGuard() {
         const hasPortalChrome = Boolean(document.querySelector('#m_aside_left, #m_header, .m-page'));
         if (hasPortalChrome) {
             _ffCommitAttemptedForLoad = true;
-            sendVaultMessage({ action: 'FF_LOGIN_COMMIT_PENDING' });
+            const commitRetryDelays = [400, 1000];
+            const commitPendingWithRetry = (attempt = 0) => {
+                if (isLoginOrLoggedOutPage() || ffSafeSessionGet(FF_MANUAL_LOGOUT_KEY)) return;
+                sendVaultMessage({ action: 'FF_LOGIN_COMMIT_PENDING' }, (res) => {
+                    if (isLoginOrLoggedOutPage() || ffSafeSessionGet(FF_MANUAL_LOGOUT_KEY)) return;
+                    if ((!res || res.retryable || res.ok === false) && attempt < commitRetryDelays.length) {
+                        setTimeout(() => commitPendingWithRetry(attempt + 1), commitRetryDelays[attempt]);
+                    }
+                });
+            };
+            commitPendingWithRetry(0);
         }
     }
 
@@ -1053,6 +1063,8 @@ function ffTearDownLoginAutoSignIn() {
     if (st.countdownTimer) { clearTimeout(st.countdownTimer); st.countdownTimer = null; }
     if (st.evalTimer) { clearTimeout(st.evalTimer); st.evalTimer = null; }
     if (st.readyTimer) { clearTimeout(st.readyTimer); st.readyTimer = null; }
+    if (st.vaultRetryTimer) { clearTimeout(st.vaultRetryTimer); st.vaultRetryTimer = null; }
+    st.vaultRetryPending = false;
     if (Array.isArray(st.postSubmitTimers)) {
         st.postSubmitTimers.forEach(id => clearTimeout(id));
         st.postSubmitTimers = [];
@@ -1089,6 +1101,9 @@ function ffInitLoginAutoSignIn() {
         countdownTimer: null,
         evalTimer: null,
         readyTimer: null,
+        vaultRetryTimer: null,
+        vaultRetryPending: false,
+        vaultVisRetryBound: false,
         postSubmitTimers: [],
         observer: null,
         cleanups: [],
@@ -1116,6 +1131,8 @@ function ffInitLoginAutoSignIn() {
         if (state.countdownTimer) { clearTimeout(state.countdownTimer); state.countdownTimer = null; }
         if (state.evalTimer) { clearTimeout(state.evalTimer); state.evalTimer = null; }
         if (state.readyTimer) { clearTimeout(state.readyTimer); state.readyTimer = null; }
+        if (state.vaultRetryTimer) { clearTimeout(state.vaultRetryTimer); state.vaultRetryTimer = null; }
+        state.vaultRetryPending = false;
         if (Array.isArray(state.postSubmitTimers) && state.postSubmitTimers.length) {
             state.postSubmitTimers.forEach(id => clearTimeout(id));
             state.postSubmitTimers = [];
@@ -1254,7 +1271,7 @@ function ffInitLoginAutoSignIn() {
                 return;
             }
         }
-        if (!state.cancelled && state.savedCreds) {
+        if (!state.cancelled && (state.savedCreds || state.vaultRetryPending)) {
             cancelAutoSignIn('');
         }
         if (state.precheckedByReflex && dom.rememberCheckbox && state.savedRoll && (e?.target === dom.rollInput || e?.type === 'input' || e?.type === 'paste')) {
@@ -1400,9 +1417,39 @@ function ffInitLoginAutoSignIn() {
         }
     };
 
-    sendVaultMessage({ action: 'FF_LOGIN_GET_SAVED' }, (res) => {
-        if (_ffLoginAutoState !== state || state.cancelled) return;
-        if (!res || !res.ok || !res.hasSaved || !res.roll || !res.password) return;
+    const VAULT_RETRY_DELAYS = [250, 600, 1200, 2000, 3000];
+    const requestSavedVault = (attempt = 0) => {
+        if (_ffLoginAutoState !== state || state.cancelled) {
+            state.vaultRetryPending = false;
+            return;
+        }
+        state.vaultRetryPending = true;
+        sendVaultMessage({ action: 'FF_LOGIN_GET_SAVED' }, (res) => {
+            if (_ffLoginAutoState !== state || state.cancelled) {
+                state.vaultRetryPending = false;
+                return;
+            }
+            if (!res || res.retryable || res.ok === false) {
+                if (attempt < VAULT_RETRY_DELAYS.length) {
+                    state.vaultRetryTimer = setTimeout(() => {
+                        state.vaultRetryTimer = null;
+                        requestSavedVault(attempt + 1);
+                    }, VAULT_RETRY_DELAYS[attempt]);
+                    return;
+                }
+                state.vaultRetryPending = false;
+                if (document.visibilityState === 'hidden' && !state.vaultVisRetryBound) {
+                    state.vaultVisRetryBound = true;
+                    addListener(document, 'visibilitychange', () => {
+                        if (document.visibilityState === 'visible' && !state.cancelled && !state.savedCreds && _ffLoginAutoState === state) {
+                            requestSavedVault(VAULT_RETRY_DELAYS.length);
+                        }
+                    }, { once: true });
+                }
+                return;
+            }
+            state.vaultRetryPending = false;
+            if (!res.hasSaved || !res.roll || !res.password) return;
 
         state.savedRoll = res.roll;
         if (dom.rememberCheckbox) {
@@ -1498,7 +1545,9 @@ function ffInitLoginAutoSignIn() {
         } else {
             startAutoFillAndWatch();
         }
-    });
+        });
+    };
+    requestSavedVault(0);
 }
 window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 

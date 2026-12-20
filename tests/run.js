@@ -2104,6 +2104,41 @@ suite('LoginVault', 'background.js encrypts credentials with non-extractable AES
     assert.strictEqual(allowedLogin.roll, '25K-0557');
     assert.strictEqual(allowedLogin.password, secretPw);
 
+    // 4b. Prefer sender.url over empty / about:blank / stale sender.tab.url (Firefox Android cold tab restore)
+    for (const staleTabUrl of ['', 'about:blank', 'https://flexstudent.nu.edu.pk/Student/Marks']) {
+        const androidSender = {
+            id: 'test-ext-id',
+            url: 'https://flexstudent.nu.edu.pk/Login',
+            tab: { url: staleTabUrl, incognito: false }
+        };
+        const res = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, androidSender);
+        assert.strictEqual(res.ok, true, `sender.url /Login must succeed even when sender.tab.url is ${JSON.stringify(staleTabUrl)}`);
+        assert.strictEqual(res.hasSaved, true);
+        assert.strictEqual(res.roll, '25K-0557');
+    }
+
+    // 4c. Transient IndexedDB open failure must return retryable:true WITHOUT wiping saved vault
+    const realOpen = mockIndexedDB.open;
+    const savedVaultBeforeTransient = storageData.ff_login_vault_v1;
+    mockIndexedDB.open = () => {
+        const req = { result: null, error: new Error('Transient cold-start IDB error'), onupgradeneeded: null, onsuccess: null, onerror: null };
+        queueMicrotask(() => req.onerror && req.onerror());
+        return req;
+    };
+    const transientRes = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, loginSender);
+    mockIndexedDB.open = realOpen;
+    assert.strictEqual(transientRes.ok, false);
+    assert.strictEqual(transientRes.hasSaved, false);
+    assert.strictEqual(transientRes.retryable, true, 'Transient IDB error must be marked retryable');
+    assert.deepStrictEqual(storageData.ff_login_vault_v1, savedVaultBeforeTransient, 'Transient IDB error must NEVER wipe saved vault');
+    assert.ok(storageData.ff_remember_meta && storageData.ff_remember_meta.enabled, 'Meta must survive transient IDB error');
+
+    // Recovery after transient IDB error succeeds cleanly
+    const recoveredRes = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, loginSender);
+    assert.strictEqual(recoveredRes.ok, true);
+    assert.strictEqual(recoveredRes.hasSaved, true);
+    assert.strictEqual(recoveredRes.password, secretPw);
+
     // 5. Clear from popup wipes storage AND IndexedDB CryptoKey
     const clearRes = await callBg({ action: 'FF_LOGIN_CLEAR_SAVED' }, popupSender);
     assert.strictEqual(clearRes.ok, true);
@@ -2112,8 +2147,17 @@ suite('LoginVault', 'background.js encrypts credentials with non-extractable AES
     assert.strictEqual(storageData.ff_remember_meta, undefined);
     assert.strictEqual(idbStores.get('ff_login_vault_db').get('keys').get('aes_gcm_v1'), undefined, 'CryptoKey must be deleted on clear');
 
-    const afterClear = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, loginSender);
-    assert.strictEqual(afterClear.hasSaved, false);
+    // 6. Genuine decrypt corruption (tampered ciphertext) MUST still wipe the vault cleanly
+    const badStage2 = await callBg({ action: 'FF_LOGIN_STAGE_PENDING', roll: '25K-0557', password: secretPw }, loginSender);
+    assert.strictEqual(badStage2.ok, true);
+    const badCommit2 = await callBg({ action: 'FF_LOGIN_COMMIT_PENDING' }, marksSender);
+    assert.strictEqual(badCommit2.committed, true);
+    storageData.ff_login_vault_v1 = { ...storageData.ff_login_vault_v1, ciphertext: 'AAAA' };
+    const corruptRes = await callBg({ action: 'FF_LOGIN_GET_SAVED' }, loginSender);
+    assert.strictEqual(corruptRes.ok, true);
+    assert.strictEqual(corruptRes.hasSaved, false);
+    assert.strictEqual(storageData.ff_login_vault_v1, undefined, 'Corrupt ciphertext must still wipe vault');
+    assert.strictEqual(storageData.ff_remember_meta, undefined, 'Corrupt ciphertext must still clear meta');
 });
 
 suite('LoginAutoSignIn', 'Turnstile-gated 0-click auto sign-in, Inputmask recovery, loop breakers, logout wipe, and cancel guards', async () => {
@@ -2607,6 +2651,60 @@ suite('LoginAutoSignIn', 'Turnstile-gated 0-click auto sign-in, Inputmask recove
         assert.ok(h3.sessionMap.has('ff_autologin_attempt'), 'Attempt latch must remain until full 8s elapsed');
         h3.advance(200);
         assert.strictEqual(h3.sessionMap.has('ff_autologin_attempt'), false, 'Attempt latch must clear once 8s stable on authenticated page');
+    }
+
+    // Case 12: Firefox Android cold-start retries on FF_LOGIN_GET_SAVED (and aborts if user types)
+    {
+        // 12a: Fails twice (cold-start lastError, then retryable:true), succeeds on 3rd attempt
+        const hRetry = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        let getCalls = 0;
+        hRetry.sandbox.chrome.runtime.sendMessage = (payload, cb) => {
+            hRetry.sentMessages.push(payload);
+            if (!cb) return;
+            if (payload.action === 'FF_LOGIN_GET_SAVED') {
+                getCalls++;
+                if (getCalls === 1) {
+                    hRetry.sandbox.chrome.runtime.lastError = { message: 'Receiving end does not exist' };
+                    cb(undefined);
+                    hRetry.sandbox.chrome.runtime.lastError = null;
+                } else if (getCalls === 2) {
+                    cb({ ok: false, hasSaved: false, retryable: true });
+                } else {
+                    cb({ ok: true, hasSaved: true, roll: '25K-0557', password: 'pw123' });
+                }
+            } else {
+                cb({ ok: true });
+            }
+        };
+        hRetry.sandbox.window.ffInitLoginAutoSignIn();
+        assert.strictEqual(getCalls, 1, 'Initial cold-start attempt must fire immediately');
+        hRetry.advance(260);
+        assert.strictEqual(getCalls, 2, 'Second attempt must fire after 250ms');
+        hRetry.advance(620);
+        assert.strictEqual(getCalls, 3, 'Third attempt must fire after 600ms');
+        assert.strictEqual(hRetry.rollInput.value, '25K-0557', 'Must auto-fill once background wakes up');
+        hRetry.advance(700);
+        assert.strictEqual(hRetry.submitBtn._clicked, 1, 'Must auto sign-in after cold-start recovery');
+
+        // 12b: Manual typing during pending retry cancels further retries and keeps user input
+        const hType = buildHarness({ turnstileToken: '0.turnstile_verified_token_1234567890' });
+        let typeGetCalls = 0;
+        hType.sandbox.chrome.runtime.sendMessage = (payload, cb) => {
+            if (!cb) return;
+            if (payload.action === 'FF_LOGIN_GET_SAVED') {
+                typeGetCalls++;
+                cb({ ok: false, hasSaved: false, retryable: true });
+            } else {
+                cb({ ok: true });
+            }
+        };
+        hType.sandbox.window.ffInitLoginAutoSignIn();
+        assert.strictEqual(typeGetCalls, 1);
+        hType.rollInput.value = '25K-9999';
+        hType.rollInput.dispatchEvent({ type: 'input', isTrusted: true, target: hType.rollInput });
+        hType.advance(5000);
+        assert.strictEqual(typeGetCalls, 1, 'Manual typing during cold-start retry must stop all retries immediately');
+        assert.strictEqual(hType.rollInput.value, '25K-9999', 'User input must never be overwritten');
     }
 });
 
