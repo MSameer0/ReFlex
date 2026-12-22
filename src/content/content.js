@@ -1556,16 +1556,16 @@ window.ffInitLoginAutoSignIn = ffInitLoginAutoSignIn;
 // ══════════════════════════════════════════════════════════════════════════
 
 const FF_UPDATE_CONFIG = {
-    versionKey: 'v320',
-    storageKey: 'ff_update_v320_note_dismissed',
-    pillText: "🎉 What's New in v3.2",
+    versionKey: 'v330',
+    storageKey: 'ff_update_v330_note_dismissed',
+    pillText: "🎉 What's New in v3.3",
     pillCta: "See updates &rarr;",
-    badgeText: "🎉 WHAT'S NEW IN v3.2",
-    subtitle: "ReFlex has been updated to v3.2!",
+    badgeText: "🎉 WHAT'S NEW IN v3.3",
+    subtitle: "ReFlex has been updated to v3.3!",
     highlights: [
-        { title: "Remember Me ACTUALLY Works Now!", desc: "Tick it once and ReFlex auto-signs you back in — even after timeouts or restarts." },
-        { title: "Cleaner, Faster Login:", desc: "Fixed Turnstile glitches, Inputmask races, and redirect loops." },
-        { title: "Local & Safe:", desc: "Encrypted on-device, wiped on Logout, and toggleable in the popup." }
+        { title: "All-New Transcript Tab:", desc: "Cleaner bento cards with What-If grades and Marks prediction." },
+        { title: "Smooth Trend Bar:", desc: "Expandable GPA trend graph that animates live as grades change." },
+        { title: "Past Semesters Archive:", desc: "Load previous Marks semesters (from Spring 2026 onward)." }
     ],
     feedbackUrl: "https://tally.so/r/5BJ0lv"
 };
