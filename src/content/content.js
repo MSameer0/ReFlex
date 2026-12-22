@@ -7476,6 +7476,7 @@ function debounceSaveSelections() {
 
 window.ffCloseGpaPlanner = function(restoreFocus = false) {
     closeActiveCustomSelect(false);
+    document.getElementById('ff-gpa-tooltip')?.remove();
     clearTimeout(_gpaCloseTimer);
     _gpaCloseTimer = null;
     const sidebar = document.getElementById('ff-gpa-sidebar');
@@ -7826,7 +7827,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
 
         html += `
             <div class="ff-planner-row">
-                <div class="ff-planner-row-info">
+                <div class="ff-planner-row-info" data-full-name="${esc(code)} - ${esc(displayName)}">
                     <strong>${esc(code)}</strong> - ${esc(displayName)}
                     <div class="ff-planner-row-meta" id="ff-planner-meta-${esc(code)}"></div>
                 </div>
@@ -7881,7 +7882,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
 
         html += `
             <div class="ff-planner-row">
-                <div class="ff-planner-row-info">
+                <div class="ff-planner-row-info" data-full-name="${esc(code)} - ${esc(displayName)}">
                     <strong>${esc(code)}</strong> - ${esc(displayName)}
                     <div class="ff-planner-row-meta" id="ff-planner-meta-${esc(code)}"></div>
                 </div>
@@ -7930,7 +7931,46 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
     sidebar.innerHTML = html;
 
     const newList = sidebar.querySelector('.ff-gpa-list');
-    if (newList) newList.scrollTop = savedScrollTop;
+    if (newList) {
+        newList.scrollTop = savedScrollTop;
+
+        // Hover tooltip for truncated course names inside GPA Planner
+        document.getElementById('ff-gpa-tooltip')?.remove();
+        const tip = document.createElement('div');
+        tip.id = 'ff-gpa-tooltip';
+        tip.className = 'ff-gpa-tooltip';
+        tip.setAttribute('role', 'tooltip');
+        document.body.appendChild(tip);
+
+        const hideTip = () => {
+            tip.classList.remove('is-visible');
+        };
+        const showTipFor = (el) => {
+            if (!el || !el.isConnected) return;
+            const fullName = el.getAttribute('data-full-name');
+            if (!fullName || el.scrollWidth <= el.clientWidth + 1) {
+                hideTip();
+                return;
+            }
+            tip.textContent = fullName;
+            tip.classList.add('is-visible');
+            const rect = el.getBoundingClientRect();
+            const tipRect = tip.getBoundingClientRect();
+            const left = Math.max(12, Math.min(window.innerWidth - tipRect.width - 12, rect.left));
+            let top = rect.top - tipRect.height - 8;
+            if (top < 12) top = rect.bottom + 8;
+            tip.style.left = `${Math.round(left)}px`;
+            tip.style.top = `${Math.round(top)}px`;
+        };
+
+        newList.addEventListener('pointerover', (e) => {
+            const info = e.target.closest('.ff-planner-row-info[data-full-name]');
+            if (info && newList.contains(info)) showTipFor(info);
+            else hideTip();
+        });
+        newList.addEventListener('pointerleave', hideTip);
+        newList.addEventListener('scroll', hideTip, { passive: true });
+    }
     sidebar.scrollTop = savedScrollTop;
 
     sidebar.querySelector('#ff-gpa-close-btn').addEventListener('click', (e) => window.ffCloseGpaPlanner(e.detail === 0));
