@@ -36,14 +36,8 @@ let diffQueue = Promise.resolve();
 let emailQueueChain = Promise.resolve();
 let emailSendInFlight = false;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-        clearTimeout(timeoutId);
-    }
+function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+    return fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 function notifyEmailAuthExpired() {
@@ -572,8 +566,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         self.isManualSyncing = true;
         const sId = request.semId;
         (async () => {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 15000);
             try {
                 const reqTokenObj = await chrome.storage.local.get('ff_request_token');
                 const token = reqTokenObj.ff_request_token || '';
@@ -588,13 +580,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const options = {
                     method: sId === 'unknown' ? 'GET' : 'POST',
                     credentials: 'include',
-                    headers: sId === 'unknown' ? undefined : { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    signal: controller.signal
+                    headers: sId === 'unknown' ? undefined : { 'Content-Type': 'application/x-www-form-urlencoded' }
                 };
                 if (sId !== 'unknown') options.body = postBody.toString();
                 
-                const res = await fetch(url, options);
-                clearTimeout(timeoutId);
+                const res = await fetchWithTimeout(url, options, 15000);
                 if (!res.ok) throw new Error('Fetch failed');
                 const html = await res.text();
                 if (isAuthOrChallengeHtml(res, html)) {
@@ -667,7 +657,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 }
                 sendResponse({ status: "error" });
             } finally {
-                clearTimeout(timeoutId);
                 self.isManualSyncing = false;
             }
         })();
@@ -811,8 +800,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     if (i > 0) {
                         await new Promise(r => setTimeout(r, 300));
                     }
-                    const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 12000);
                     let html = '';
                     let resOk = false;
                     let isChallenge = false;
@@ -820,13 +807,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         const postBody = new URLSearchParams();
                         postBody.append('SemId', cand.id);
                         if (token) postBody.append('__RequestVerificationToken', token);
-                        const res = await fetch('https://flexstudent.nu.edu.pk/Student/StudentMarks', {
+                        const res = await fetchWithTimeout('https://flexstudent.nu.edu.pk/Student/StudentMarks', {
                             method: 'POST',
                             credentials: 'include',
                             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                            body: postBody.toString(),
-                            signal: controller.signal
-                        });
+                            body: postBody.toString()
+                        }, 12000);
                         resOk = Boolean(res && res.ok);
                         if (!resOk) break;
                         html = await res.text();
@@ -834,8 +820,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         if (isChallenge) break;
                     } catch (err) {
                         break;
-                    } finally {
-                        clearTimeout(timeoutId);
                     }
 
                     const parsed = await parseHtmlOffscreen(html);
