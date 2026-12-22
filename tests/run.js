@@ -887,6 +887,11 @@ suite('Build', 'Manifest uses https-only patterns, min Chrome 109, no unused oau
 });
 
 suite('Build', 'scripts/pack.js uses explicit allowlist excluding dev & secret files', () => {
+    const packPath = path.join(ROOT, 'scripts', 'pack.js');
+    if (!fs.existsSync(packPath)) {
+        console.log('SKIP [Build] scripts/pack.js is gitignored and absent in this checkout');
+        return;
+    }
     const packSrc = readRootFile('scripts/pack.js');
     const fnStart = packSrc.indexOf('const ALLOWED_TOP_LEVEL');
     const fnEnd = packSrc.indexOf('function collectFiles');
@@ -1225,6 +1230,7 @@ function createBgSandbox(initialLocal = {}, initialSync = {}) {
         Boolean,
         Math,
         Error,
+        AbortController,
         setTimeout,
         clearTimeout,
         console,
@@ -1544,8 +1550,8 @@ suite('Edge', 'background.js uses credentials:include on Flex fetches and handle
     const bgJs = readRootFile('src/background/background.js');
     assert.ok(bgJs.includes("request.action === 'LOGIN_OAUTH'"), 'background.js must handle LOGIN_OAUTH');
     assert.ok(
-        bgJs.includes("fetch('https://flexstudent.nu.edu.pk/Student/Marks', { credentials: 'include' })"),
-        'checkGradesInBackground Marks fetch must include credentials'
+        bgJs.includes("fetchWithTimeout('https://flexstudent.nu.edu.pk/Student/Marks', { credentials: 'include' })"),
+        'checkGradesInBackground Marks fetch must include credentials with timeout'
     );
     const credMatches = bgJs.match(/credentials:\s*'include'/g) || [];
     assert.ok(credMatches.length >= 3, `expected at least 3 Flex fetch credentials:include calls, got ${credMatches.length}`);
@@ -1623,7 +1629,7 @@ suite('Firefox', 'background.js falls back directly to ffParseMarksHtml and ffGe
     let parseCalls = 0;
     let fetchMarksCalls = 0;
     const sandbox = {
-        console, URL, URLSearchParams, TextEncoder, Uint8Array, Array, Number, Object, Promise, Set, Date, Math, JSON, String, Error, Boolean,
+        console, URL, URLSearchParams, TextEncoder, Uint8Array, Array, Number, Object, Promise, Set, Date, Math, JSON, String, Error, Boolean, AbortController,
         setTimeout, clearTimeout,
         self: {},
         ffParseMarksHtml: (html) => {
@@ -1777,7 +1783,12 @@ suite('RecaptchaThemer', 'Does not tear down mounted widgets on initial load and
 });
 
 suite('Firefox', 'scripts/pack.js buildFirefoxManifest produces valid Firefox MV3 manifest without modifying root', () => {
-    const { buildFirefoxManifest } = require(path.join(ROOT, 'scripts', 'pack.js'));
+    const packPath = path.join(ROOT, 'scripts', 'pack.js');
+    if (!fs.existsSync(packPath)) {
+        console.log('SKIP [Firefox] scripts/pack.js is gitignored and absent in this checkout');
+        return;
+    }
+    const { buildFirefoxManifest } = require(packPath);
     const chromeManifest = JSON.parse(readRootFile('manifest.json'));
     const fx = buildFirefoxManifest(chromeManifest);
 
@@ -3627,6 +3638,273 @@ suite('UI', 'Transcript minimalist bento grid, inline sparkline drawer, Marks pr
     assert.ok(contentSrc.includes("'https://flexstudent.nu.edu.pk/Student/Marks'"), 'GET fallback URL must use /Student/Marks');
     assert.ok(contentSrc.includes("res.redirected && res.url && res.url.toLowerCase().includes('/login')"), '_ffFetchMarksText must detect /login redirects');
     assert.ok(contentSrc.includes('archive-fallback') && contentSrc.includes('Flex timed out'), 'Transcript marks fetch must distinguish timeouts and archive fallback');
+});
+
+// ── Audit Reliability & Security Regression Tests ────────────────────────
+suite('Audit', 'Transcript teardown export, parser parity, SemId dedup, and dead code removal', () => {
+    const contentSrc = readRootFile('src/content/content.js');
+    const obsSrc = readRootFile('src/content/ff-observer.js');
+    const runMarksSrc = readRootFile('src/content/runMarks.js');
+    const offscreenSrc = readRootFile('src/offscreen/offscreen.js');
+    const bgSrc = readRootFile('src/background/background.js');
+
+    assert.ok(contentSrc.includes('window.ffTearDownTranscript = function()'), 'content.js must export window.ffTearDownTranscript');
+    assert.ok(obsSrc.includes('window.ffTearDownTranscript && window.ffTearDownTranscript();'), 'ff-observer.js tearDown must call window.ffTearDownTranscript');
+    assert.ok(contentSrc.includes('trAnim.curCgpa = trAnim.targetCgpa.slice();'), 'single-term trend morph must assign targetCgpa to curCgpa');
+    assert.ok(contentSrc.includes('ffDeriveSemOrder(\'\', semName)'), '_ffDeriveSemIdFromName must reuse ffDeriveSemOrder');
+    assert.ok(!bgSrc.includes("request.action === 'queueEmail'") && !bgSrc.includes("request.action === 'triggerEmailQueue'"), 'dead queueEmail/triggerEmailQueue handlers must be removed');
+    assert.ok(!runMarksSrc.includes('ff_sync=1'), 'dead ff_sync=1 query branches must be removed from runMarks.js');
+    assert.ok(offscreenSrc.includes("doc.querySelectorAll('table, .m-datatable')"), 'offscreen.js parser must match runMarks.js .m-datatable selector');
+    assert.ok(offscreenSrc.includes('let lastCourseData = null;'), 'offscreen.js parser must track lastCourseData for Grand Total fallback');
+});
+
+suite('Audit', 'background.js handles missing queue start time, 401 expiry, overlap guard, CSRF save, and targeted Mark-as-Read', async () => {
+    const bgSrc = readRootFile('src/background/background.js');
+    let fullGetCalls = 0;
+    const notifications = [];
+    const localStore = {
+        userEmail: 'k250557@nu.edu.pk',
+        authToken: 'stale-token',
+        tokenExpiry: Date.now() + 60 * 60 * 1000,
+        refreshToken: 'revoked-refresh',
+        pending_email_queue: ['[Fall 2026] CS2001 > Quiz > 1 (NEW)']
+    };
+    const listeners = [];
+    let marksFetchCount = 0;
+
+    const sandbox = {
+        URL, URLSearchParams, Set, Map, Array, Object, Number, String, Boolean, Math, Date, RegExp, JSON, Promise, Error, TextEncoder, AbortController,
+        setTimeout, clearTimeout,
+        console: { log: () => {}, warn: () => {}, error: () => {} },
+        chrome: {
+            runtime: {
+                id: 'ext-id',
+                lastError: null,
+                getURL: (p) => `chrome-extension://ext-id/${p}`,
+                onInstalled: { addListener: () => {} },
+                onStartup: { addListener: () => {} },
+                onMessage: { addListener: (fn) => listeners.push(fn) }
+            },
+            alarms: { create: () => {}, clear: () => {}, onAlarm: { addListener: () => {} } },
+            notifications: { create: (opts) => notifications.push(opts) },
+            tabs: { query: (_q, cb) => cb([]), sendMessage: () => Promise.resolve() },
+            offscreen: undefined,
+            storage: {
+                local: {
+                    get: (keys, cb) => {
+                        if (keys === null) fullGetCalls++;
+                        const out = {};
+                        if (keys === null) Object.assign(out, localStore);
+                        else if (typeof keys === 'string') { if (keys in localStore) out[keys] = localStore[keys]; }
+                        else if (Array.isArray(keys)) keys.forEach(k => { if (k in localStore) out[k] = localStore[k]; });
+                        cb(out);
+                    },
+                    set: (obj, cb) => { Object.assign(localStore, obj); if (cb) cb(); },
+                    remove: (keys, cb) => { (Array.isArray(keys) ? keys : [keys]).forEach(k => delete localStore[k]); if (cb) cb(); }
+                },
+                sync: {
+                    get: (_keys, cb) => cb({}),
+                    set: (_obj, cb) => { if (cb) cb(); },
+                    remove: (_keys, cb) => { if (cb) cb(); }
+                }
+            }
+        },
+        ffParseMarksHtml: () => ({ marksData: [], semesterInfo: { selectedId: '20263', selectedName: 'Fall 2026', options: [] }, studentId: '25K-0557' }),
+        fetch: async (url) => {
+            if (String(url).includes('/api/email')) {
+                return { ok: false, status: 401, text: async () => '{"error":"unauthorized"}' };
+            }
+            if (String(url).includes('/api/refresh')) {
+                return { ok: false, status: 400, text: async () => '{"error":"invalid_grant"}' };
+            }
+            if (String(url).includes('/Student/Marks')) {
+                marksFetchCount++;
+                await new Promise(r => setTimeout(r, 30));
+                return {
+                    ok: true,
+                    redirected: false,
+                    url: 'https://flexstudent.nu.edu.pk/Student/Marks',
+                    text: async () => '<html><input name="__RequestVerificationToken" value="csrf-123" /></html>'
+                };
+            }
+            return { ok: false, status: 404, text: async () => '' };
+        }
+    };
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(bgSrc, sandbox);
+
+    // 1. Missing email_queue_start_time flushes queue & 401 + invalid_grant emits session-expired alert
+    await sandbox.processEmailQueue();
+    assert.ok(notifications.length === 1, 'Expected session-expired notification');
+    assert.ok(/session expired/i.test(notifications[0].message), 'Must NOT show misleading retry-automatically message on revoked grant');
+
+    // 2. checkGradesInBackground prevents overlap & persists scraped ff_request_token
+    await Promise.all([sandbox.checkGradesInBackground(), sandbox.checkGradesInBackground()]);
+    assert.strictEqual(marksFetchCount, 1, 'Concurrent checkGradesInBackground calls must coalesce via in-flight guard');
+    assert.strictEqual(localStore.ff_request_token, 'csrf-123', 'checkGradesInBackground must persist __RequestVerificationToken');
+
+    // 3. processMarkAsRead must perform targeted local reads instead of get(null)
+    fullGetCalls = 0;
+    await sandbox.processMarkAsRead(['25K-0557::20263::CS2001||Quiz||1'], ['[Fall 2026] CS2001 > Quiz > 1 (NEW)'], '20263', '25K-0557');
+    assert.strictEqual(fullGetCalls, 0, 'processMarkAsRead must not call chrome.storage.local.get(null)');
+});
+
+suite('Audit', 'cloudflare-worker enforces strict UUID moz-extension CORS, 400 on bad JSON, and 401 on /api/email', async () => {
+    const workerSrc = readRootFile('cloudflare-worker/src/worker.js')
+        .replace(/import\s+\{\s*DurableObject\s*\}\s+from\s+["']cloudflare:workers["'];?/, 'class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }')
+        .replace(/export\s+class\s+RateLimiterDO/, 'class RateLimiterDO')
+        .replace(/export\s+default\s+/, 'const __workerDefault = ');
+
+    const sandbox = {
+        URL, URLSearchParams, Response, Request, Headers, Date, Math, Number, String, Boolean, Array, Object, JSON, RegExp, Error, TextEncoder, Uint8Array,
+        console: { log: () => {}, warn: () => {}, error: () => {} },
+        crypto: require('crypto').webcrypto,
+        fetch: async () => new Response('{}', { status: 200 })
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(workerSrc + '\nthis.worker = __workerDefault;', sandbox);
+
+    const makeReq = (pathStr, origin, bodyStr, headers = {}) => ({
+        method: 'POST',
+        url: `https://worker.test${pathStr}`,
+        headers: {
+            get: (k) => {
+                const lower = k.toLowerCase();
+                if (lower === 'origin') return origin;
+                if (lower === 'cf-connecting-ip') return '1.2.3.4';
+                return headers[lower] || null;
+            }
+        },
+        json: async () => JSON.parse(bodyStr)
+    });
+    const env = {
+        RATE_LIMITER: {
+            idFromName: (n) => n,
+            get: () => ({})
+        }
+    };
+    const ctx = { waitUntil: () => {} };
+
+    // Forged non-UUID moz-extension origin must be rejected (403)
+    const rBadOrigin = await sandbox.worker.fetch(makeReq('/api/email', 'moz-extension://abc', '{}'), env, ctx);
+    assert.strictEqual(rBadOrigin.status, 403);
+
+    // Valid UUID moz-extension origin with malformed JSON must return 400 (not 500)
+    const validFxOrigin = 'moz-extension://12345678-1234-4234-8234-1234567890ab';
+    const rBadJson = await sandbox.worker.fetch(makeReq('/api/email', validFxOrigin, '{not-json'), env, ctx);
+    assert.strictEqual(rBadJson.status, 400);
+    assert.strictEqual(rBadJson.headers.get('Access-Control-Allow-Origin'), validFxOrigin);
+
+    // Missing Authorization header on /api/email must return 401
+    const rNoAuth = await sandbox.worker.fetch(makeReq('/api/email', validFxOrigin, '{"email":"a@b.com","message":"hi"}'), env, ctx);
+    assert.strictEqual(rNoAuth.status, 401);
+});
+
+suite('Audit', 'fetchMarksForTranscriptSemester handles cache, auth redirect, mismatch retry, and archive fallback', async () => {
+    const contentSrc = readRootFile('src/content/content.js');
+    const orderStart = contentSrc.indexOf('function ffDeriveSemOrder(');
+    const orderEnd = contentSrc.indexOf('\nfunction ', orderStart + 10);
+    const fetchStart = contentSrc.indexOf('const _ffTranscriptMarksCache = new Map();');
+    const fetchEnd = contentSrc.indexOf('let _ffTranscriptCleanup = null;');
+    assert.ok(orderStart > 0 && fetchStart > 0 && fetchEnd > fetchStart, 'Could not locate fetchMarksForTranscriptSemester slice');
+
+    const sampleMarks = [{ courseName: 'CS2001 - DS', categories: [{ name: 'Quizzes', items: [{ label: 'Q1', weight: 5, obtained: 4, total: 5 }] }] }];
+    let mode = 'live';
+    let postBodies = [];
+    let archiveFound = false;
+
+    const sandbox = {
+        Map, Set, Array, Object, String, Boolean, Number, Date, RegExp, URL, URLSearchParams, Promise, setTimeout, clearTimeout, AbortController,
+        normalizeSemesterKey: (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(),
+        getCurrentStudentId: () => '25K-0557',
+        findSidebarMarksLink: () => null,
+        _cachedMarksUrl: 'https://flexstudent.nu.edu.pk/Student/Marks',
+        DOMParser: class {
+            parseFromString(html) {
+                const tok = (html.match(/name="__RequestVerificationToken"\s+value="([^"]+)"/) || [])[1] || '';
+                return {
+                    querySelector: (sel) => sel === 'select#SemId'
+                        ? { closest: () => ({ getAttribute: () => '/Student/StudentMarks', querySelector: () => tok ? { value: tok } : null }) }
+                        : null
+                };
+            }
+        },
+        chrome: {
+            runtime: {
+                lastError: null,
+                sendMessage: (msg, cb) => {
+                    if (msg.action === 'GET_ARCHIVED_SEMESTER') {
+                        cb(archiveFound ? { found: true, updatedAt: 1, marksData: sampleMarks } : { found: false });
+                        return;
+                    }
+                    if (msg.action === 'PARSE_SEMESTER_HTML') {
+                        if (mode === 'mismatch' && postBodies.length === 1) {
+                            cb({
+                                marksData: [],
+                                semesterInfo: {
+                                    selectedId: '99999',
+                                    selectedName: 'Spring 2025',
+                                    options: [{ id: '20263', name: 'Fall 2026' }]
+                                }
+                            });
+                            return;
+                        }
+                        cb({ marksData: sampleMarks, semesterInfo: { selectedId: '20263', selectedName: 'Fall 2026', options: [] } });
+                        return;
+                    }
+                    cb(null);
+                }
+            }
+        },
+        fetch: async (_url, opts) => {
+            if (opts && opts.body) postBodies.push(String(opts.body));
+            if (mode === 'auth') {
+                return { ok: true, status: 200, redirected: true, url: 'https://flexstudent.nu.edu.pk/Login', text: async () => '' };
+            }
+            if (mode === 'network') {
+                throw new Error('offline');
+            }
+            return {
+                ok: true,
+                status: 200,
+                redirected: false,
+                url: 'https://flexstudent.nu.edu.pk/Student/StudentMarks',
+                text: async () => '<select id="SemId"><option value="20263">Fall 2026</option></select><input name="__RequestVerificationToken" value="tok99" />'
+            };
+        }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(contentSrc.slice(orderStart, orderEnd) + '\n' + contentSrc.slice(fetchStart, fetchEnd), sandbox);
+
+    // 1. Live POST & cache hit
+    const rLive = await sandbox.fetchMarksForTranscriptSemester('Fall 2026');
+    assert.strictEqual(rLive.ok, true);
+    assert.strictEqual(rLive.source, 'live');
+    const rCache = await sandbox.fetchMarksForTranscriptSemester('Fall 2026');
+    assert.strictEqual(rCache.source, 'cache');
+
+    // 2. Auth redirect detection (forceLive bypasses cache)
+    mode = 'auth';
+    const rAuth = await sandbox.fetchMarksForTranscriptSemester('Fall 2026', { forceLive: true });
+    assert.strictEqual(rAuth.ok, false);
+    assert.strictEqual(rAuth.reason, 'auth');
+
+    // 3. Semester mismatch retry includes CSRF token
+    mode = 'mismatch';
+    postBodies = [];
+    const rRetry = await sandbox.fetchMarksForTranscriptSemester('Fall 2026', { forceLive: true });
+    assert.strictEqual(rRetry.ok, true);
+    assert.strictEqual(postBodies.length, 2);
+    assert.ok(postBodies[1].includes('__RequestVerificationToken=tok99'), 'Mismatch retry must include scraped CSRF token');
+
+    // 4. Archive fallback on network failure
+    mode = 'network';
+    archiveFound = true;
+    const rArch = await sandbox.fetchMarksForTranscriptSemester('Fall 2026', { forceLive: true });
+    assert.strictEqual(rArch.ok, true);
+    assert.strictEqual(rArch.source, 'archive-fallback');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

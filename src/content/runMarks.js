@@ -15,7 +15,7 @@
             if (!isSilent && window._ffViewingArchivedSemId && !window._ffBackgroundMarksCache) {
                 window._ffViewingArchivedSemId = null;
             }
-            if (!isSilent && window._ffBackgroundMarksCache && !location.search.includes('ff_sync=1')) {
+            if (!isSilent && window._ffBackgroundMarksCache) {
                 const marksData = window._ffBackgroundMarksCache;
                 window._ffBackgroundMarksCache = null;
                 const semId = window._ffCurrentSemesterId || 'unknown';
@@ -470,14 +470,6 @@
             window.ffRunMarks(true);
         }
 
-        // In sync mode, forcibly run after 4.5 seconds to guarantee transmission even if no data changed
-        if (location.search.includes('ff_sync=1') && !window.ffSyncSent && window.ffStartTime) {
-            if (Date.now() - window.ffStartTime > 4500) {
-                window.ffSyncSent = true;
-                if (window.ffRunMarks) window.ffRunMarks(true);
-            }
-        }
-
         const gtContainers = Array.from(document.querySelectorAll('[id$="-Grand_Total_Marks"]')).filter(c => !isIgnoredGtNode(c));
         if (gtContainers.length === 0 || foundNewData) return false;
 
@@ -568,9 +560,8 @@
 
             const allPopulated = inspectGrandTotalRows();
             const elapsed = Date.now() - window.ffStartTime;
-            const syncPending = location.search.includes('ff_sync=1') && !window.ffSyncSent;
 
-            if ((allPopulated || elapsed > GT_POLL_MAX_MS) && !syncPending) {
+            if (allPopulated || elapsed > GT_POLL_MAX_MS) {
                 clearInterval(window.ffGtPoller);
                 window.ffGtPoller = null;
             }

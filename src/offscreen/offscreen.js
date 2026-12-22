@@ -56,8 +56,9 @@ function parseMarksHtml(html) {
         };
     }
 
-    const tables = doc.querySelectorAll('table');
+    const tables = doc.querySelectorAll('table, .m-datatable');
     let marksData = [];
+    let lastCourseData = null;
 
     tables.forEach(table => {
         if (table.querySelector('tr.GrandtotalColumn')) return;
@@ -241,6 +242,9 @@ function parseMarksHtml(html) {
 
         // Clean up empty categories if any
         courseData.categories = courseData.categories.filter(c => c.items.length > 0);
+        if (courseData.categories.length > 0) {
+            lastCourseData = courseData;
+        }
     });
 
     marksData = marksData.filter(c => c.categories.length > 0);
@@ -249,15 +253,12 @@ function parseMarksHtml(html) {
     const gtRows = doc.querySelectorAll('tr.GrandtotalColumn');
     gtRows.forEach(gtRow => {
         if (!gtRow.textContent.trim().match(/\d/)) return;
-        let targetCourse = null;
+        let targetCourse = lastCourseData || (marksData.length > 0 ? marksData[marksData.length - 1] : null);
         const gtContainer = gtRow.closest('[id$="-Grand_Total_Marks"]') ||
                             gtRow.closest('table')?.closest('[id$="-Grand_Total_Marks"]');
         if (gtContainer) {
             const code = gtContainer.id.split('-')[0].trim();
-            targetCourse = marksData.find(c => c.courseName.includes(code));
-        }
-        if (!targetCourse && marksData.length > 0) {
-            targetCourse = marksData[marksData.length - 1];
+            targetCourse = marksData.find(c => c.courseName.includes(code)) || targetCourse;
         }
         if (!targetCourse) return;
 

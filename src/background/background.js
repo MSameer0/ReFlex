@@ -36,6 +36,33 @@ let diffQueue = Promise.resolve();
 let emailQueueChain = Promise.resolve();
 let emailSendInFlight = false;
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
+function notifyEmailAuthExpired() {
+    chrome.storage.local.get(['email_auth_notified_time'], (res) => {
+        const lastNotified = (res && res.email_auth_notified_time) || 0;
+        if (Date.now() - lastNotified > 12 * 60 * 60 * 1000) { // 12 hours cooldown
+            chrome.storage.local.set({ email_auth_notified_time: Date.now() });
+            chrome.notifications.create({
+                type: 'basic',
+                iconUrl: (chrome.runtime && typeof chrome.runtime.getURL === 'function')
+                    ? chrome.runtime.getURL('assets/icons/reflex-icon-128.png')
+                    : 'assets/icons/reflex-icon-128.png',
+                title: 'ReFlex Email Alert',
+                message: 'Failed to send email: Your Google session expired. Please open the ReFlex popup to log in again.'
+            });
+        }
+    });
+}
+
 function storageLocalGet(keys) {
     return new Promise((resolve) => {
         chrome.storage.local.get(keys, (res) => {
@@ -645,14 +672,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
         })();
         return true;
-    } else if (request.action === 'triggerEmailQueue') {
-        Promise.resolve(processEmailQueue())
-            .finally(() => sendResponse({ status: "completed" }));
-        return true;
-    } else if (request.action === 'queueEmail') {
-        Promise.resolve(queueEmailUpdates(request.updates))
-            .finally(() => sendResponse({ status: "queued" }));
-        return true;
     } else if (request.action === 'markAsRead') {
         processMarkAsRead(request.uiKeys, request.queueStrings, request.semesterId || 'unknown', request.studentId || null)
             .then(() => sendResponse({ status: "processed" }))
@@ -994,39 +1013,54 @@ function processMarkAsRead(uiKeys, queueStrings, semesterId, studentId = null) {
         }
     });
 
-    // 2. Remove Badges from UI
-    const badgeRemoval = diffQueue = diffQueue.then(() => {
-        return new Promise((resolve) => {
-            _readStorage(async (allStored) => {
-                const studentScope = normalizeStudentScope(studentId) || normalizeStudentScope(allStored.ff_active_student_id) || 'default';
-                const badgeSemPrefix = `${studentScope}::${semesterId}::`;
-                const legacySemPrefix = `${semesterId}::`;
-                let badges = { ...(allStored.ff_badge_timestamps || {}) };
-                let changed = false;
-                
-                uiKeys.forEach(key => {
-                    const candidates = [
-                        key,
-                        `${studentScope}::${key}`,
-                        `${badgeSemPrefix}${key}`,
-                        `default::${key}`,
-                        `default::${semesterId}::${key}`,
-                        `${legacySemPrefix}${key}`
-                    ];
-                    for (const candidate of candidates) {
-                        if (badges[candidate]) {
-                            delete badges[candidate];
-                            changed = true;
-                        }
-                    }
+    // 2. Remove Badges from UI (targeted read — avoid deserializing ff_marks_archive)
+    const badgeRemoval = diffQueue = diffQueue.then(async () => {
+        const localStored = await storageLocalGet(['ff_active_student_id', 'ff_badge_timestamps', 'ff_badge_timestamps_updated_at']);
+        let mergedBadges = localStored.ff_badge_timestamps || {};
+        try {
+            const syncStored = await new Promise((resolve) => {
+                chrome.storage.sync.get(['ff_badge_timestamps', 'ff_badge_timestamps_updated_at'], (s) => {
+                    if (chrome.runtime.lastError) { resolve({}); return; }
+                    resolve(s || {});
                 });
-
-                if (changed) {
-                    await writeBadges(badges);
-                }
-                resolve();
             });
+            const syncUpdatedAt = Number(syncStored.ff_badge_timestamps_updated_at) || 0;
+            const localUpdatedAt = Number(localStored.ff_badge_timestamps_updated_at) || 0;
+            const hasLocalBadges = Object.keys(mergedBadges).length > 0;
+            if (
+                syncStored.ff_badge_timestamps &&
+                (syncUpdatedAt > localUpdatedAt || (!hasLocalBadges && syncUpdatedAt === localUpdatedAt))
+            ) {
+                mergedBadges = syncStored.ff_badge_timestamps;
+            }
+        } catch (e) {}
+
+        const studentScope = normalizeStudentScope(studentId) || normalizeStudentScope(localStored.ff_active_student_id) || 'default';
+        const badgeSemPrefix = `${studentScope}::${semesterId}::`;
+        const legacySemPrefix = `${semesterId}::`;
+        const badges = { ...mergedBadges };
+        let changed = false;
+
+        uiKeys.forEach(key => {
+            const candidates = [
+                key,
+                `${studentScope}::${key}`,
+                `${badgeSemPrefix}${key}`,
+                `default::${key}`,
+                `default::${semesterId}::${key}`,
+                `${legacySemPrefix}${key}`
+            ];
+            for (const candidate of candidates) {
+                if (badges[candidate]) {
+                    delete badges[candidate];
+                    changed = true;
+                }
+            }
         });
+
+        if (changed) {
+            await writeBadges(badges);
+        }
     }).catch(e => { console.error('ReFlex Background: diffQueue recovered from error:', e); return Promise.resolve(); });
 
     return Promise.all([queueRemoval, badgeRemoval]);
@@ -1095,8 +1129,11 @@ async function processEmailQueue() {
             const res = await storageLocalGet(['pending_email_queue', 'email_queue_start_time', 'userEmail']);
             if (!res.userEmail) return;
             if (res.pending_email_queue && res.pending_email_queue.length > 0) {
+                // Treat missing/invalid start time as expired so the queue can never freeze on NaN
+                const rawStart = Number(res.email_queue_start_time);
+                const startTime = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
                 // Check if 30 minutes have passed since the first item was queued (with a 60-second alarm buffer)
-                if (Date.now() - res.email_queue_start_time >= (30 * 60 * 1000) - 60000) {
+                if (Date.now() - startTime >= (30 * 60 * 1000) - 60000) {
                     const itemsToSend = [...res.pending_email_queue];
                     const messageStr = buildEmailDigestPayload(itemsToSend);
                     if (!messageStr) {
@@ -1141,7 +1178,7 @@ function getValidToken(callback, opts = {}) {
         }
 
         // Use the refresh token to get a new access token via the Worker
-        fetch('https://reflex-notifier.shayanasim-dev.workers.dev/api/refresh', {
+        fetchWithTimeout('https://reflex-notifier.shayanasim-dev.workers.dev/api/refresh', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1206,25 +1243,12 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
     const token = await getValidTokenPromise();
         if (!token) {
             console.error("ReFlex Background: Could not get auth token for email. User might be logged out.");
-            chrome.storage.local.get(['email_auth_notified_time'], (res) => {
-                const lastNotified = res.email_auth_notified_time || 0;
-                if (Date.now() - lastNotified > 12 * 60 * 60 * 1000) { // 12 hours cooldown
-                    chrome.storage.local.set({ email_auth_notified_time: Date.now() });
-                    chrome.notifications.create({
-                        type: 'basic',
-                        iconUrl: (chrome.runtime && typeof chrome.runtime.getURL === 'function')
-                            ? chrome.runtime.getURL('assets/icons/reflex-icon-128.png')
-                            : 'assets/icons/reflex-icon-128.png',
-                        title: 'ReFlex Email Alert',
-                        message: 'Failed to send email: Your Google session expired. Please open the ReFlex popup to log in again.'
-                    });
-                }
-            });
+            notifyEmailAuthExpired();
             return { ok: false, reason: 'missing-token' };
         }
         
     try {
-        const r = await fetch('https://reflex-notifier.shayanasim-dev.workers.dev/api/email', {
+        const r = await fetchWithTimeout('https://reflex-notifier.shayanasim-dev.workers.dev/api/email', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1239,6 +1263,8 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
                 if (refreshed) {
                     return sendEmailSecurely(userEmail, messageStr, itemsSent, true);
                 }
+                notifyEmailAuthExpired();
+                return { ok: false, reason: 'auth-expired' };
             }
 
             if (!r.ok) {
@@ -1265,7 +1291,6 @@ async function sendEmailSecurely(userEmail, messageStr, itemsSent, retriedAuth =
                 });
                 return { ok: false, reason: 'server-error' };
             } else {
-                console.log("ReFlex Background: Email Sent successfully!");
                 // Clear ONLY the items we just successfully sent, protecting new items that arrived during the fetch
                 await clearSentItemsFromEmailQueue(itemsSent);
                 return { ok: true };
@@ -1300,22 +1325,24 @@ function isAuthOrChallengeHtml(res, html) {
 }
 
 async function checkGradesInBackground() {
+    if (self._isBackgroundChecking) return;
+    self._isBackgroundChecking = true;
     try {
-        const res = await fetch('https://flexstudent.nu.edu.pk/Student/Marks', { credentials: 'include' });
+        const res = await fetchWithTimeout('https://flexstudent.nu.edu.pk/Student/Marks', { credentials: 'include' });
         if (!res.ok) return;
 
         const html = await res.text();
         
+        // If the session expired, it redirects to the login page (or shows recaptcha / Cloudflare challenge)
+        if (isAuthOrChallengeHtml(res, html)) {
+            return;
+        }
+
         let requestToken = '';
         const tokenMatch = html.match(/<input[^>]+name="__RequestVerificationToken"[^>]+value="([^"]+)"/i) || html.match(/<input[^>]+value="([^"]+)"[^>]+name="__RequestVerificationToken"/i);
         if (tokenMatch && tokenMatch[1]) {
             requestToken = tokenMatch[1];
-        }
-        
-        // If the session expired, it redirects to the login page (or shows recaptcha / Cloudflare challenge)
-        if (isAuthOrChallengeHtml(res, html)) {
-            console.log("ReFlex Background: Session expired or challenge active. Waiting for user to log in again.");
-            return;
+            await storageLocalSet({ ff_request_token: requestToken }).catch(() => {});
         }
 
         const result = await parseHtmlOffscreen(html);
@@ -1327,10 +1354,9 @@ async function checkGradesInBackground() {
 
         const processSemester = (mData, sId, sName, sStudentId) => {
             if (!mData || mData.length === 0) {
-                console.log('ReFlex Background: Semester', sId, 'has no data. Skipping diff.');
-                return;
+                return Promise.resolve();
             }
-            diffQueue = diffQueue.then(() => {
+            const nextDiff = diffQueue.then(() => {
                 return new Promise((resolveNext) => {
                     _robustDiffAndSave(mData, sId, sName, sStudentId, (changedKeysSet, allUpdates, hasRealChanges) => {
                         if (hasRealChanges) {
@@ -1344,10 +1370,12 @@ async function checkGradesInBackground() {
                     });
                 });
             }).catch(e => console.error('ReFlex Background: diffQueue recovered from error:', e));
+            diffQueue = nextDiff;
+            return nextDiff;
         };
 
-        // 1. Process the default semester
-        processSemester(marksData, defaultSemId, defaultSemName, parsedStudentId);
+        // 1. Process the default semester (await so MV3 service worker stays alive until persisted)
+        await processSemester(marksData, defaultSemId, defaultSemName, parsedStudentId);
 
         // 2. Process the previous semester ONLY if the current one is completely empty (no courses).
         // This optimizes performance because previous semesters don't get updates once the new one starts.
@@ -1362,7 +1390,7 @@ async function checkGradesInBackground() {
                         postBody.append('__RequestVerificationToken', requestToken);
                     }
                     
-                    const oldRes = await fetch('https://flexstudent.nu.edu.pk/Student/StudentMarks', {
+                    const oldRes = await fetchWithTimeout('https://flexstudent.nu.edu.pk/Student/StudentMarks', {
                         method: 'POST',
                         credentials: 'include',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -1374,7 +1402,7 @@ async function checkGradesInBackground() {
                         if (!isAuthOrChallengeHtml(oldRes, oldHtml)) {
                             const oldResult = await parseHtmlOffscreen(oldHtml);
                             const oldMarksData = oldResult?.marksData || oldResult;
-                            processSemester(oldMarksData, prevSemOpt.id, prevSemOpt.name, oldResult?.studentId || parsedStudentId);
+                            await processSemester(oldMarksData, prevSemOpt.id, prevSemOpt.name, oldResult?.studentId || parsedStudentId);
                         }
                     }
                 } catch (err) {
@@ -1384,6 +1412,8 @@ async function checkGradesInBackground() {
         }
     } catch (e) {
         console.error("ReFlex Background Error:", e);
+    } finally {
+        self._isBackgroundChecking = false;
     }
 }
 

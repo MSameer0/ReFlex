@@ -19,8 +19,6 @@
         
         const targetContainer = form.querySelector('.m-portlet__body');
         if (!targetContainer) return;
-        
-        console.log('ReFlex Auto-Fill: Injecting panel into', targetContainer);
 
         // Create Panel
         const panel = document.createElement('div');
