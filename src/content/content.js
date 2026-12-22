@@ -5045,14 +5045,8 @@ async function _ffFetchMarksText(url, options) {
 }
 
 function _ffDeriveSemIdFromName(semName) {
-    const s = String(semName || '').trim();
-    if (!s) return '';
-    const termMatch = s.match(/\b(spring|summer|fall)\b/i);
-    const yearMatch = s.match(/\b(20\d{2})\b/);
-    if (!termMatch || !yearMatch) return '';
-    const term = termMatch[1].toLowerCase();
-    const code = term === 'spring' ? '1' : term === 'summer' ? '2' : '3';
-    return `${yearMatch[1]}${code}`;
+    const order = ffDeriveSemOrder('', semName);
+    return order > 0 ? String(order) : '';
 }
 
 function _ffExtractSemFormDetails(html, fallbackAction) {
@@ -6951,6 +6945,12 @@ function renderTranscriptDashboard(semesters) {
 window.renderMarksDashboard = renderMarksDashboard;
 window.renderTranscriptDashboard = renderTranscriptDashboard;
 window.ffRunTranscript = () => { if (typeof runTranscript === 'function') runTranscript(); };
+window.ffTearDownTranscript = function() {
+    if (typeof _ffTranscriptCleanup === 'function') {
+        _ffTranscriptCleanup();
+        _ffTranscriptCleanup = null;
+    }
+};
 
 // ══════════════════════════════════════════════════════════════════════════
 // 6. TUTORIAL ENGINE

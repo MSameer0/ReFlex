@@ -399,6 +399,7 @@ function tearDown() {
     });
     // Clean up overlays and event listeners
     window.ffTearDownMarks && window.ffTearDownMarks();
+    window.ffTearDownTranscript && window.ffTearDownTranscript();
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
