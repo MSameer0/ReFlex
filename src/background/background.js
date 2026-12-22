@@ -722,6 +722,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 found: Boolean(rec),
                 semId: sId,
                 semName: rec ? (rec.n || sId) : sId,
+                updatedAt: rec ? (rec.t || 0) : 0,
                 marksData: rec ? unpackMarksSemester(rec) : [],
                 archivedSemesters: summarizeArchiveBucket(bucket)
             });
@@ -1463,15 +1464,25 @@ function scheduleOffscreenClose() {
 async function sendToOffscreen(message) {
     offscreenLockCount++;
     try {
-        await ensureOffscreenDocument();
-        return await new Promise((resolve) => {
-            chrome.runtime.sendMessage(message, (response) => {
-                if (chrome.runtime.lastError) {
-                    console.warn("ReFlex Background: offscreen error", chrome.runtime.lastError.message);
-                }
-                resolve(response || null);
+        const retryDelays = [150, 350];
+        for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+            await ensureOffscreenDocument();
+            const res = await new Promise((resolve) => {
+                chrome.runtime.sendMessage(message, (response) => {
+                    if (chrome.runtime.lastError) {
+                        console.warn("ReFlex Background: offscreen error", chrome.runtime.lastError.message);
+                        resolve({ __retry: true });
+                    } else {
+                        resolve({ __retry: false, data: response || null });
+                    }
+                });
             });
-        });
+            if (!res.__retry) return res.data;
+            if (attempt < retryDelays.length) {
+                await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+            }
+        }
+        return null;
     } finally {
         offscreenLockCount = Math.max(0, offscreenLockCount - 1);
         if (offscreenLockCount === 0) {

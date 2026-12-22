@@ -2078,6 +2078,7 @@ function computeTranscriptSemesterMetrics(semesters) {
     const latestGpaCourses = new Map();
     const earnedCourses = new Set();
     const attemptCounts = new Map();
+    const lastAttemptByCode = new Map();
     let runningCalcAttempted = 0;
 
     (semesters || []).forEach(sem => {
@@ -2099,6 +2100,17 @@ function computeTranscriptSemesterMetrics(semesters) {
             const code = normalizeCourseCode(c.code || c.name || c.courseName);
             const pts = !isNaN(parsedPts) ? parsedPts : (gradeToPoints(grade) ?? 0);
 
+            c._prevGrade = null;
+            c._prevSemName = null;
+            c._supersededBySem = null;
+
+            if (code && !isWithdrawn && lastAttemptByCode.has(code)) {
+                const prev = lastAttemptByCode.get(code);
+                c._prevGrade = prev.grade;
+                c._prevSemName = prev.semName;
+                if (prev.courseRef) prev.courseRef._supersededBySem = sem.name;
+            }
+
             const prevAttempts = code ? (attemptCounts.get(code) || 0) : 0;
             const remarkNumMatch = remarks.match(/\bR(?:EPEAT)?[-\s]?(\d+)\b/);
             const remarkRepeat = remarkNumMatch ? parseInt(remarkNumMatch[1], 10) : (/\bREPEAT\b/.test(remarks) ? 1 : 0);
@@ -2107,6 +2119,7 @@ function computeTranscriptSemesterMetrics(semesters) {
             c._repeatCount = repeatCount;
             if (code && !isWithdrawn) {
                 attemptCounts.set(code, prevAttempts + 1);
+                lastAttemptByCode.set(code, { grade: c.grade, pts, semName: sem.name, courseRef: c });
             }
 
             if (cr > 0 && !isNC && !isWithdrawn) {
@@ -2153,6 +2166,116 @@ function computeTranscriptSemesterMetrics(semesters) {
     });
 
     return semesters;
+}
+
+const UNGRADED_SIMULATABLE_GRADES = new Set(['', '-', '—', '–', 'I', 'IP']);
+
+function isSimulatableTranscriptCourse(c) {
+    if (!c) return false;
+    const cr = parseFloat(c.crhrs) || 0;
+    if (cr <= 0) return false;
+    if (isNonCreditCourse(c)) return false;
+    const g = String(c.grade || '').trim().toUpperCase();
+    if (g === 'W' || g === 'S' || g === 'U' || g === 'NC') return false;
+    return isGpaGrade(g, c.remarks, c.type, c) || UNGRADED_SIMULATABLE_GRADES.has(g);
+}
+
+function isUngradedTranscriptCourse(c) {
+    if (!isSimulatableTranscriptCourse(c)) return false;
+    const g = String(c.grade || '').trim().toUpperCase();
+    return UNGRADED_SIMULATABLE_GRADES.has(g);
+}
+
+function computeSimulatedTranscriptMetrics(baseSemesters, overrides) {
+    const hasOverrides = Boolean(overrides && Object.keys(overrides).length > 0);
+    const cloned = (baseSemesters || []).map((sem, sIdx) => ({
+        ...sem,
+        courses: (sem.courses || []).map((c, cIdx) => {
+            const copy = { ...c };
+            const key = `${sIdx}:${cIdx}`;
+            copy._origGrade = c.grade;
+            copy._origPts = !isNaN(parseFloat(c.points)) ? parseFloat(c.points) : (gradeToPoints(c.grade) ?? 0);
+            copy._origWasUngraded = isUngradedTranscriptCourse(c);
+            copy._isSimulated = false;
+            if (hasOverrides && Object.prototype.hasOwnProperty.call(overrides, key)) {
+                const nextGrade = String(overrides[key] || '').trim().toUpperCase();
+                const nextPts = gradeToPoints(nextGrade);
+                if (nextPts !== null && isSimulatableTranscriptCourse(c)) {
+                    copy.grade = nextGrade;
+                    copy.points = nextPts.toFixed(2);
+                    copy._isSimulated = nextGrade !== String(c.grade || '').trim().toUpperCase();
+                }
+            }
+            return copy;
+        })
+    }));
+    return computeTranscriptSemesterMetrics(cloned);
+}
+
+function mapMarksDataToTranscriptOverrides(sem, semIdx, marksData, opts = {}) {
+    const overridesMap = {};
+    const marksMetaMap = {};
+    let matchedCount = 0;
+    let skippedUngradedCount = 0;
+    let totalUngradedCourses = 0;
+
+    const clonedMarks = (Array.isArray(marksData) ? marksData : []).map(mc => ({
+        ...mc,
+        categories: (mc && Array.isArray(mc.categories) ? mc.categories : []).map(cat => ({
+            ...cat,
+            items: (cat && Array.isArray(cat.items) ? cat.items : []).map(item => ({ ...item }))
+        }))
+    }));
+
+    const preprocess = opts.applyBestOfN || (typeof applyBestOfNPreprocessing === 'function' ? applyBestOfNPreprocessing : null);
+    const reconcile = opts.reconcileWeights || (typeof reconcileCategoryWeights === 'function' ? reconcileCategoryWeights : null);
+    const statsFn = opts.computeCourseStats || (typeof computeCourseStats === 'function' ? computeCourseStats : null);
+
+    if (clonedMarks.length > 0) {
+        if (preprocess) preprocess(clonedMarks);
+        if (reconcile) reconcile(clonedMarks);
+    }
+
+    const normTitle = (s) => String(s || '')
+        .toLowerCase()
+        .replace(/^[a-z]{2,4}\d{3,4}\s*[-–—:]\s*/i, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const byCode = new Map();
+    const byName = new Map();
+    clonedMarks.forEach(mc => {
+        const stats = statsFn ? statsFn(mc) : null;
+        const rawLabel = mc.name || mc.courseName || '';
+        const code = normalizeCourseCode(mc.code || rawLabel);
+        const title = normTitle(rawLabel);
+        const entry = { stats, mc };
+        if (code && !byCode.has(code)) byCode.set(code, entry);
+        if (title && !byName.has(title)) byName.set(title, entry);
+    });
+
+    ((sem && Array.isArray(sem.courses)) ? sem.courses : []).forEach((c, cIdx) => {
+        if (!isUngradedTranscriptCourse(c)) return;
+        totalUngradedCourses++;
+        const code = normalizeCourseCode(c.code || c.name);
+        const title = normTitle(c.name);
+        const entry = (code && byCode.get(code)) || (title && byName.get(title)) || null;
+        if (!entry || !entry.stats || !(entry.stats.gradedWeight > 0)) {
+            skippedUngradedCount++;
+            return;
+        }
+        const tier = pctToGrade(entry.stats.overallPct);
+        const key = `${semIdx}:${cIdx}`;
+        overridesMap[key] = tier.label;
+        marksMetaMap[key] = {
+            pct: entry.stats.overallPct,
+            gradedWeight: entry.stats.gradedWeight,
+            predictedGrade: tier.label
+        };
+        matchedCount++;
+    });
+
+    return { overridesMap, marksMetaMap, matchedCount, skippedUngradedCount, totalUngradedCourses };
 }
 
 function persistCgpaBaseline(baseline) {
@@ -4857,7 +4980,303 @@ async function triggerTranscriptPrint(sems, triggerBtn = null) {
 }
 
 
+const _ffTranscriptMarksCache = new Map();
+const FF_TRANSCRIPT_MARKS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+async function _ffParseMarksHtmlViaBg(html) {
+    const sendOnce = () => new Promise((resolve) => {
+        try {
+            chrome.runtime.sendMessage({ action: 'PARSE_SEMESTER_HTML', html }, (res) => {
+                if (chrome.runtime.lastError) resolve({ __retry: true });
+                else resolve({ __retry: false, data: res || null });
+            });
+        } catch (e) {
+            resolve({ __retry: false, data: null });
+        }
+    });
+    const first = await sendOnce();
+    if (!first.__retry) return first.data;
+    await new Promise((r) => setTimeout(r, 150));
+    const second = await sendOnce();
+    return second.__retry ? null : second.data;
+}
+
+async function _ffFetchMarksText(url, options) {
+    let lastErr = { ok: false, auth: false, timedOut: false, networkErr: true, status: 0, html: '' };
+    for (let attempt = 0; attempt <= 1; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+            const res = await fetch(url, { ...options, credentials: 'include', signal: controller.signal });
+            const status = res ? res.status : 0;
+            if (res && res.redirected && res.url && res.url.toLowerCase().includes('/login')) {
+                return { ok: false, auth: true, timedOut: false, networkErr: false, status, html: '' };
+            }
+            if (!res || !res.ok) {
+                lastErr = { ok: false, auth: false, timedOut: false, networkErr: status === 0 || status >= 500, status, html: '' };
+                if (status >= 500 && attempt === 0) {
+                    await new Promise((r) => setTimeout(r, 350));
+                    continue;
+                }
+                return lastErr;
+            }
+            const html = await res.text();
+            const isAuth = /m-login|cf-turnstile|just a moment|action=["'][^"']*login/i.test(html) && !/select[^>]+id=["']?SemId/i.test(html);
+            return { ok: !isAuth, auth: isAuth, timedOut: false, networkErr: false, status, html };
+        } catch (e) {
+            const isAbort = Boolean(e && e.name === 'AbortError');
+            lastErr = { ok: false, auth: false, timedOut: isAbort, networkErr: !isAbort, status: 0, html: '' };
+            if (attempt === 0) {
+                await new Promise((r) => setTimeout(r, 350));
+                continue;
+            }
+            return lastErr;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+    return lastErr;
+}
+
+function _ffDeriveSemIdFromName(semName) {
+    const s = String(semName || '').trim();
+    if (!s) return '';
+    const termMatch = s.match(/\b(spring|summer|fall)\b/i);
+    const yearMatch = s.match(/\b(20\d{2})\b/);
+    if (!termMatch || !yearMatch) return '';
+    const term = termMatch[1].toLowerCase();
+    const code = term === 'spring' ? '1' : term === 'summer' ? '2' : '3';
+    return `${yearMatch[1]}${code}`;
+}
+
+function _ffExtractSemFormDetails(html, fallbackAction) {
+    let action = fallbackAction;
+    let token = '';
+    if (typeof html === 'string' && html) {
+        try {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const sel = doc.querySelector('select#SemId');
+            const form = sel ? sel.closest('form') : null;
+            if (form) {
+                const rawAction = form.getAttribute('action');
+                if (rawAction && rawAction.trim()) {
+                    const resolved = new URL(rawAction.trim(), 'https://flexstudent.nu.edu.pk/');
+                    if (resolved.origin === 'https://flexstudent.nu.edu.pk') action = resolved.href;
+                }
+                const tokEl = form.querySelector('input[name="__RequestVerificationToken"]');
+                if (tokEl && tokEl.value) token = tokEl.value;
+            }
+        } catch (e) {}
+        if (!token) {
+            const tokMatch = html.match(/<input[^>]+name=["']__RequestVerificationToken["'][^>]+value=["']([^"']+)["']/i)
+                || html.match(/<input[^>]+value=["']([^"']+)["'][^>]+name=["']__RequestVerificationToken["']/i);
+            if (tokMatch && tokMatch[1]) token = tokMatch[1];
+        }
+    }
+    return { action, token };
+}
+
+async function _ffReadArchivedMarksForTranscript(semId) {
+    const sendOnce = () => new Promise((resolve) => {
+        try {
+            chrome.runtime.sendMessage({
+                action: 'GET_ARCHIVED_SEMESTER',
+                semId,
+                studentId: typeof getCurrentStudentId === 'function' ? getCurrentStudentId() : null
+            }, (res) => {
+                if (chrome.runtime.lastError) resolve({ __retry: true });
+                else resolve({ __retry: false, data: res || null });
+            });
+        } catch (e) {
+            resolve({ __retry: false, data: null });
+        }
+    });
+    const first = await sendOnce();
+    if (!first.__retry) return first.data;
+    await new Promise((r) => setTimeout(r, 150));
+    const second = await sendOnce();
+    return second.__retry ? null : second.data;
+}
+
+function _ffIsSemMismatch(parsed, targetKey, expectedSemId) {
+    const semInfo = parsed && parsed.semesterInfo;
+    if (!semInfo) return false;
+    const postSelName = semInfo.selectedName || '';
+    const postSelKey = normalizeSemesterKey(postSelName);
+    if (postSelKey && targetKey && postSelKey !== targetKey) return true;
+    const postSelId = semInfo.selectedId ? String(semInfo.selectedId) : '';
+    if (!postSelKey && postSelId && expectedSemId && postSelId !== String(expectedSemId)) return true;
+    return false;
+}
+
+async function fetchMarksForTranscriptSemester(semName, opts = {}) {
+    const forceLive = Boolean(opts && opts.forceLive);
+    const targetKey = normalizeSemesterKey(semName);
+    const studentId = typeof getCurrentStudentId === 'function' ? getCurrentStudentId() : null;
+    const cacheKey = `${studentId || 'default'}::${targetKey}`;
+    const saveCache = (marksData) => {
+        if (targetKey && Array.isArray(marksData) && marksData.length > 0) {
+            _ffTranscriptMarksCache.set(cacheKey, { ts: Date.now(), marksData });
+        }
+    };
+
+    // 1. Instant session memory cache (Predict from Marks)
+    if (!forceLive && targetKey) {
+        const cached = _ffTranscriptMarksCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) <= FF_TRANSCRIPT_MARKS_CACHE_TTL_MS && Array.isArray(cached.marksData) && cached.marksData.length > 0) {
+            return { ok: true, marksData: cached.marksData, source: 'cache' };
+        }
+    }
+
+    // 2. Read saved archive once upfront (~5ms)
+    const derivedSemId = _ffDeriveSemIdFromName(semName);
+    let archivedFallback = null;
+    if (derivedSemId) {
+        const archRes = await _ffReadArchivedMarksForTranscript(derivedSemId);
+        if (archRes && archRes.found && Array.isArray(archRes.marksData) && archRes.marksData.length > 0) {
+            archivedFallback = archRes.marksData;
+            if (!forceLive && archRes.updatedAt > 0 && (Date.now() - archRes.updatedAt * 1000) <= FF_TRANSCRIPT_MARKS_CACHE_TTL_MS) {
+                saveCache(archivedFallback);
+                return { ok: true, marksData: archivedFallback, source: 'archive-fresh' };
+            }
+        }
+    }
+
+    let authBlocked = false;
+    let timedOut = false;
+    let networkErr = false;
+    let shouldTryGet = true;
+    const postUrl = 'https://flexstudent.nu.edu.pk/Student/StudentMarks';
+    const marksLink = typeof findSidebarMarksLink === 'function' ? findSidebarMarksLink() : null;
+    const getUrl = (marksLink && marksLink.href) || _cachedMarksUrl || 'https://flexstudent.nu.edu.pk/Student/Marks';
+
+    try {
+        // 3. Fast 1-call direct POST when semester ID is known
+        if (derivedSemId) {
+            const directBody = new URLSearchParams();
+            directBody.append('SemId', derivedSemId);
+            const postRes = await _ffFetchMarksText(postUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: directBody.toString()
+            });
+            if (postRes.auth) {
+                authBlocked = true;
+                shouldTryGet = false;
+            } else if (postRes.timedOut || postRes.networkErr) {
+                timedOut = postRes.timedOut;
+                networkErr = postRes.networkErr;
+                shouldTryGet = false; // Avoid double-timeout stacking
+            } else if (postRes.ok && postRes.html) {
+                const parsed = await _ffParseMarksHtmlViaBg(postRes.html);
+                if (parsed) {
+                    const semInfo = parsed.semesterInfo;
+                    const mismatch = _ffIsSemMismatch(parsed, targetKey, derivedSemId);
+                    if (!mismatch) {
+                        if (Array.isArray(parsed.marksData) && parsed.marksData.length > 0) {
+                            saveCache(parsed.marksData);
+                            return { ok: true, marksData: parsed.marksData, source: 'live' };
+                        }
+                        if (semInfo) shouldTryGet = false; // Term matched and is genuinely empty
+                    } else if (semInfo && Array.isArray(semInfo.options)) {
+                        const matchOpt = semInfo.options.find(o => normalizeSemesterKey(o.name) === targetKey);
+                        const formDetails = _ffExtractSemFormDetails(postRes.html, postUrl);
+                        if (matchOpt && matchOpt.id && (String(matchOpt.id) !== derivedSemId || formDetails.token)) {
+                            const retryBody = new URLSearchParams();
+                            retryBody.append('SemId', String(matchOpt.id));
+                            if (formDetails.token) retryBody.append('__RequestVerificationToken', formDetails.token);
+                            const retryRes = await _ffFetchMarksText(formDetails.action, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                                body: retryBody.toString()
+                            });
+                            if (retryRes.auth) authBlocked = true;
+                            else if (retryRes.timedOut) timedOut = true;
+                            else if (retryRes.networkErr) networkErr = true;
+                            else if (retryRes.ok && retryRes.html) {
+                                const retryParsed = await _ffParseMarksHtmlViaBg(retryRes.html);
+                                const postSelName = retryParsed && retryParsed.semesterInfo ? retryParsed.semesterInfo.selectedName : '';
+                                const postSelKey = normalizeSemesterKey(postSelName);
+                                if (retryParsed && !(postSelKey && targetKey && postSelKey !== targetKey) && Array.isArray(retryParsed.marksData) && retryParsed.marksData.length > 0) {
+                                    saveCache(retryParsed.marksData);
+                                    return { ok: true, marksData: retryParsed.marksData, source: 'live' };
+                                }
+                            }
+                            shouldTryGet = false;
+                        } else if (semInfo.options.length > 0 && !matchOpt) {
+                            shouldTryGet = false; // Term not listed on live Marks page
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Fallback GET path (only when direct POST errored with HTTP 4xx or no derivedSemId)
+        if (shouldTryGet) {
+            const initial = await _ffFetchMarksText(getUrl, { method: 'GET' });
+            if (initial.auth) authBlocked = true;
+            else if (initial.timedOut) timedOut = true;
+            else if (initial.networkErr) networkErr = true;
+            if (initial.ok && initial.html) {
+                let parsed = await _ffParseMarksHtmlViaBg(initial.html);
+                const semInfo = parsed && parsed.semesterInfo;
+                const selectedKey = semInfo ? normalizeSemesterKey(semInfo.selectedName) : '';
+                if (semInfo && targetKey && selectedKey !== targetKey && Array.isArray(semInfo.options)) {
+                    const matchOpt = semInfo.options.find(o => normalizeSemesterKey(o.name) === targetKey);
+                    if (matchOpt && matchOpt.id) {
+                        const formDetails = _ffExtractSemFormDetails(initial.html, postUrl);
+                        const body = new URLSearchParams();
+                        body.append('SemId', String(matchOpt.id));
+                        if (formDetails.token) body.append('__RequestVerificationToken', formDetails.token);
+                        const postRes = await _ffFetchMarksText(formDetails.action, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body: body.toString()
+                        });
+                        if (postRes.auth) authBlocked = true;
+                        else if (postRes.timedOut) timedOut = true;
+                        else if (postRes.networkErr) networkErr = true;
+                        if (postRes.ok && postRes.html) {
+                            parsed = await _ffParseMarksHtmlViaBg(postRes.html);
+                            const postSelName = parsed && parsed.semesterInfo ? parsed.semesterInfo.selectedName : '';
+                            const postSelKey = normalizeSemesterKey(postSelName);
+                            if (postSelKey && targetKey && postSelKey !== targetKey) {
+                                parsed = null;
+                            }
+                        } else {
+                            parsed = null;
+                        }
+                    } else {
+                        parsed = null;
+                    }
+                }
+                if (parsed && Array.isArray(parsed.marksData) && parsed.marksData.length > 0) {
+                    saveCache(parsed.marksData);
+                    return { ok: true, marksData: parsed.marksData, source: 'live' };
+                }
+            }
+        }
+    } catch (e) {}
+
+    // 5. Fallback to saved archive when live fetch failed or returned nothing
+    if (archivedFallback) {
+        return { ok: true, marksData: archivedFallback, source: 'archive-fallback' };
+    }
+
+    // 6. Honest failure reason
+    return {
+        ok: false,
+        reason: authBlocked ? 'auth' : (timedOut ? 'timeout' : (networkErr ? 'network' : 'empty'))
+    };
+}
+
+let _ffTranscriptCleanup = null;
+
 function renderTranscriptDashboard(semesters) {
+    if (typeof _ffTranscriptCleanup === 'function') {
+        _ffTranscriptCleanup();
+        _ffTranscriptCleanup = null;
+    }
     if (!ffUIEnabled) return;
     clearGlobalTabArrowNav();
     hideNative();
@@ -4927,12 +5346,94 @@ function renderTranscriptDashboard(semesters) {
     persistStudentCaches();
     dispatchCreditCacheUpdated();
 
-    // Create Semester Tabs
+    // ── Transcript Redesign State ──────────────────────────────────────────
+    let trendOpen = false;
+    let gradeFilter = 'ALL';
+    let openPopoverKey = null;
+    let lastLetterSemIdx = -1;
+    let isFetchingMarks = false;
+    let fetchStatusMsg = '';
+    let fetchSeq = 0;
+    const overrides = {};
+    const marksMeta = {};
+
+    const GRADE_GROUP_ORDER = ['A+/A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'Non-GPA'];
+
+    function trGradeGroup(grade) {
+        const g = String(grade || '').trim().toUpperCase();
+        if (!g || g === '-' || g === '—' || g === 'W' || g === 'I' || g === 'NC' || g === 'S' || g === 'U') {
+            return 'Non-GPA';
+        }
+        if (g === 'A+' || g === 'A') return 'A+/A';
+        return g;
+    }
+
+    function trGroupColor(label) {
+        if (label === 'A+/A') return 'var(--ff-tr-tier-a)';
+        if (label === 'A-') return 'var(--ff-tr-tier-am)';
+        if (label.startsWith('B')) return 'var(--ff-tr-tier-b)';
+        if (label.startsWith('C')) return 'var(--ff-tr-tier-c)';
+        if (label.startsWith('D') || label === 'F') return 'var(--ff-tr-tier-d)';
+        return 'var(--ff-tr-tier-i)';
+    }
+
+    function trShortSemLabel(name, totalCount) {
+        const raw = String(name || '').trim();
+        const m = raw.match(/\b(Spring|Summer|Fall)\s+(\d{4})\b/i);
+        if (!m) return raw.length > 9 ? raw.slice(0, 8) + '…' : raw;
+        const term = m[1].toLowerCase();
+        const yr = m[2].slice(-2);
+        if (totalCount >= 6) {
+            const abbr = term === 'spring' ? 'S' : term === 'summer' ? 'Su' : 'F';
+            return abbr + yr;
+        }
+        return m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() + ' ' + yr;
+    }
+
+    function isLabCourse(c) {
+        return /\blab\b/i.test(c.name || '') || /\blab\b/i.test(c.type || '');
+    }
+
+    function parseNumGpa(val) {
+        const n = parseFloat(val);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    function getGradedSems(simMets) {
+        return simMets
+            .map((m, idx) => ({
+                m,
+                idx,
+                sgpa: parseNumGpa(m.sgpa),
+                cgpa: parseNumGpa(m.cgpa)
+            }))
+            .filter(item => item.sgpa !== null);
+    }
+
+    function countActiveOverrides() {
+        let count = 0;
+        Object.keys(overrides).forEach(key => {
+            const parts = key.split(':');
+            const sIdx = parseInt(parts[0], 10);
+            const cIdx = parseInt(parts[1], 10);
+            const baseCourse = semesters[sIdx] && semesters[sIdx].courses && semesters[sIdx].courses[cIdx];
+            if (!baseCourse) return;
+            if (!isSimulatableTranscriptCourse(baseCourse)) return;
+            const origG = String(baseCourse.grade || '').trim().toUpperCase();
+            const simG = String(overrides[key] || '').trim().toUpperCase();
+            if (simG && simG !== origG && gradeToPoints(simG) !== null) count++;
+        });
+        return count;
+    }
+
+    // ── Root Layout Containers ─────────────────────────────────────────────
+    const tabsBar = document.createElement('div');
+    tabsBar.className = 'ff-tr-tabs-bar';
+
     const tabsRow = document.createElement('div');
     tabsRow.className = 'ff-course-tabs';
     tabsRow.setAttribute('role', 'tablist');
     tabsRow.setAttribute('aria-label', 'Semesters');
-    tabsRow.style.marginBottom = '24px';
     tabsRow.addEventListener('keydown', (e) => {
         if (document.getElementById('ff-tutorial-overlay')) {
             if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(e.key)) {
@@ -4955,115 +5456,1490 @@ function renderTranscriptDashboard(semesters) {
         }
     });
     attachGlobalTabArrowNav(tabsRow);
-    
-    // Create the main card that will hold the courses
+
+    const trendToggleBtn = document.createElement('button');
+    trendToggleBtn.type = 'button';
+    trendToggleBtn.className = 'ff-tr-spark-btn';
+    trendToggleBtn.title = 'Toggle GPA Trend';
+    trendToggleBtn.addEventListener('click', () => {
+        trendOpen = !trendOpen;
+        updateView();
+    });
+
+    tabsBar.appendChild(tabsRow);
+    tabsBar.appendChild(trendToggleBtn);
+
+    const drawerShell = document.createElement('section');
+    drawerShell.className = 'ff-tr-drawer-shell';
+    drawerShell.setAttribute('aria-label', 'GPA Trend');
+
+    const drawerInner = document.createElement('div');
+    drawerInner.className = 'ff-tr-drawer-inner';
+
+    const trendPanel = document.createElement('div');
+    trendPanel.className = 'ff-tr-trend-drawer';
+
+    drawerInner.appendChild(trendPanel);
+    drawerShell.appendChild(drawerInner);
+
+    // Create the main card (persistent header preserves ff-letter-dock-btn & envelope across simulations)
     const mainCard = document.createElement('div');
     mainCard.className = 'ff-semester-card ff-transcript-card';
-    
-    // Function to render a specific semester
-    function renderSemester(index) {
-        currentSemesterIndex = index;
-        // Update tabs
-        Array.from(tabsRow.children).forEach((tab, i) => {
-            tab.classList.toggle('active', i === index);
-            tab.setAttribute('aria-selected', i === index ? 'true' : 'false');
-        });
-        
-        const sem = semesters[index];
-        mainCard.innerHTML = `
-            <div class="ff-sem-header" style="align-items: center; margin-bottom: 30px; background: transparent !important; width: 100%;">
-                <div class="ff-sem-title-group">
-                    <span class="ff-sem-title" style="font-size: 1.4rem;">${esc(sem.name)}</span>
+
+    const semHeader = document.createElement('div');
+    semHeader.className = 'ff-sem-header';
+    semHeader.style.alignItems = 'center';
+    semHeader.style.background = 'transparent';
+    semHeader.style.width = '100%';
+    semHeader.innerHTML = `
+        <div class="ff-sem-title-group">
+            <span class="ff-sem-title" style="font-size: 1.4rem;"></span>
+            <span class="ff-tr-sem-delta-slot"></span>
+        </div>
+        <div class="ff-sem-header-right">
+            <div class="ff-sem-cr-stats"></div>
+            <div class="ff-sem-rings">
+                <div class="ff-tr-ring-wrap">
+                    <div class="ff-ring ff-tr-sgpa-ring" title="Semester GPA">
+                        <span class="ff-tr-sgpa-val"></span><small>SGPA</small>
+                    </div>
+                    <span class="ff-tr-sgpa-delta"></span>
                 </div>
-                <div class="ff-sem-header-right">
-                    <div class="ff-sem-cr-stats">
-                        <span class="ff-sem-cr-item" title="Semester Credit Hours: ${sem.semCrHrs}">Semester Cr: <strong>${sem.semCrHrs}</strong></span>
-                        <span class="ff-sem-cr-item" title="Total Credit Hours: ${sem.cumCrHrs} Attempted | ${sem.cumEarnedCrHrs} Earned">Total Cr: <strong>${sem.cumCrHrs}</strong></span>
+                <div class="ff-tr-ring-wrap">
+                    <div class="ff-ring ff-tr-cgpa-ring" title="Cumulative GPA so far">
+                        <span class="ff-tr-cgpa-val"></span><small>CGPA</small>
                     </div>
-                    <div class="ff-sem-rings">
-                        <div class="ff-ring" title="Semester GPA">
-                            <span>${sem.sgpa}</span><small>SGPA</small>
-                        </div>
-                        <div class="ff-ring" title="Cumulative GPA so far">
-                            <span>${sem.cgpa}</span><small>CGPA</small>
-                        </div>
-                    </div>
+                    <span class="ff-tr-cgpa-delta"></span>
                 </div>
             </div>
-            <div class="ff-course-list ff-clean-list"></div>
-        `;
-        
-        const courseList = mainCard.querySelector('.ff-course-list');
-        
-        sem.courses.forEach(c => {
-            const gs = gradeStyle(c.grade);
-            const cr = parseFloat(c.crhrs) || 0;
-            const pts = parseFloat(c.points) || 0;
-            
-            let weightPct = '';
-            let contribPts = '';
-            if (cr > 0 && sem.gpaCrHrs > 0 && isGpaGrade(c.grade, c.remarks, c.type, c)) {
-                weightPct = ((cr / sem.gpaCrHrs) * 100).toFixed(1) + '% of SGPA';
-                if (pts > 0) {
-                    contribPts = ((pts * cr) / sem.gpaCrHrs).toFixed(3) + ' pts to SGPA';
-                }
-            }
+        </div>
+    `;
 
-            let gpaText = '<span class="ff-subject-gpa-na">N/A</span>';
-            const gradeUpper = (c.grade || '').trim().toUpperCase();
-            if (isGpaGrade(c.grade, c.remarks, c.type, c)) {
-                gpaText = pts.toFixed(2) + ' <span class="ff-subject-gpa-unit">GPA</span>';
-            }
+    const toolbarEl = document.createElement('div');
+    toolbarEl.className = 'ff-tr-toolbar';
 
-            const repeatBadgeHtml = c._isRepeat
-                ? '<span class="ff-repeat-pill" title="Repeated course — latest grade replaces earlier attempt in CGPA">Repeat</span>'
-                : '';
+    const bentoGrid = document.createElement('div');
+    bentoGrid.className = 'ff-tr-bento-grid';
 
-            const item = document.createElement('div');
-            item.className = 'ff-transcript-row';
-            item.innerHTML =
-                '<div class="ff-tr-left">' +
-                    '<div class="ff-tr-name">' + esc(c.name) + repeatBadgeHtml + '</div>' +
-                    '<div class="ff-tr-meta">' +
-                        '<span class="ff-tr-code">' + esc(c.code) + ' • ' + cr + ' Cr</span>' +
-                        (weightPct ? '<span class="ff-tr-sep">|</span><span class="ff-tr-weight">Weight: ' + weightPct + '</span>' : '') +
-                        (contribPts ? '<span class="ff-tr-sep">|</span><span class="ff-tr-contrib">Contributes ' + contribPts + '</span>' : '') +
-                    '</div>' +
-                '</div>' +
-                '<div class="ff-tr-right" style="display: flex; align-items: center; gap: 15px;">' +
-                    '<span class="ff-subject-gpa">' + gpaText + '</span>' +
-                    '<div class="ff-grade-badge" data-grade-tier="' + getGradeTierKey(c.grade) + '" style="background:' + gs.bg + ';border-color:' + gs.border + ';color:' + gs.text + '">' +
-                        esc(c.grade || '—') +
-                    '</div>' +
-                '</div>';
-            courseList.appendChild(item);
-        });
+    mainCard.appendChild(semHeader);
+    mainCard.appendChild(toolbarEl);
+    mainCard.appendChild(bentoGrid);
 
-        if (window.ffAttachTranscriptLetter) {
-            window.ffAttachTranscriptLetter(mainCard, sem);
-        }
-    }
+    const semTitleEl = semHeader.querySelector('.ff-sem-title');
+    const semDeltaSlot = semHeader.querySelector('.ff-tr-sem-delta-slot');
+    const crStatsEl = semHeader.querySelector('.ff-sem-cr-stats');
+    const sgpaRingEl = semHeader.querySelector('.ff-tr-sgpa-ring');
+    const sgpaValEl = semHeader.querySelector('.ff-tr-sgpa-val');
+    const sgpaDeltaEl = semHeader.querySelector('.ff-tr-sgpa-delta');
+    const cgpaRingEl = semHeader.querySelector('.ff-tr-cgpa-ring');
+    const cgpaValEl = semHeader.querySelector('.ff-tr-cgpa-val');
+    const cgpaDeltaEl = semHeader.querySelector('.ff-tr-cgpa-delta');
 
-    // Build tabs
+    // Build semester tabs once (update active & SGPA readout dynamically; hide dash on ungraded terms)
     semesters.forEach((sem, i) => {
         const tab = document.createElement('button');
         tab.type = 'button';
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', 'false');
-        tab.className = 'ff-tab';
+        tab.className = 'ff-tab ff-tr-sem-tab';
         tab.style.flexDirection = 'row';
+        tab.style.alignItems = 'center';
+        tab.style.gap = '8px';
         tab.style.minWidth = 'auto';
-        tab.innerHTML = `<span class="ff-tab-code">${esc(sem.name)}</span>`;
-        tab.onclick = () => renderSemester(i);
+        const hasGpa = parseNumGpa(sem.sgpa) !== null;
+        tab.innerHTML = `<span class="ff-tab-code">${esc(sem.name)}</span><span class="ff-tr-tab-gpa"${hasGpa ? '' : ' style="display:none;"'}>${hasGpa ? esc(sem.sgpa) : ''}</span>`;
+        tab.onclick = () => {
+            if (currentSemesterIndex !== i) {
+                currentSemesterIndex = i;
+                gradeFilter = 'ALL';
+                openPopoverKey = null;
+                fetchStatusMsg = '';
+                fetchSeq++;
+                isFetchingMarks = false;
+                updateView();
+            }
+        };
         tabsRow.appendChild(tab);
     });
 
-    root.appendChild(tabsRow);
+    // ── Optimized Sequential Cascade Motion Controller (zero querySelector in rAF) ──
+    const trAnim = {
+        drawRafId: null,
+        morphRafId: null,
+        glowTimers: [],
+        wasOpen: false,
+        lastGradedKey: null,
+        lastGradedList: [],
+        lastSparkKey: null,
+        curSgpa: [],
+        curCgpa: [],
+        targetSgpa: [],
+        targetCgpa: [],
+        xPcts: [],
+        curXPcts: [],
+        targetXPcts: [],
+        trailP: 1,
+        trailingFade: 1,
+        phase: 'idle', // 'idle' | 'adding' | 'removing'
+        pendingRemoveKey: null,
+        pendingRemoveApply: null,
+        curMinY: 3.5,
+        curMaxY: 4.0,
+        targetMinY: 3.5,
+        targetMaxY: 4.0,
+        dom: null,
+        sparkDom: null
+    };
+
+    const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+    const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+    const easeOutBack = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2));
+    const segProgress = (t, s, e) => (e <= s ? (t >= e ? 1 : 0) : Math.max(0, Math.min(1, (t - s) / (e - s))));
+    const lerp = (a, b, t) => a + (b - a) * t;
+
+    function cancelDrawAnim() {
+        if (trAnim.drawRafId !== null) {
+            cancelAnimationFrame(trAnim.drawRafId);
+            trAnim.drawRafId = null;
+        }
+        trAnim.phase = 'idle';
+        trAnim.pendingRemoveKey = null;
+        trAnim.pendingRemoveApply = null;
+    }
+    function cancelMorphAnim() {
+        if (trAnim.morphRafId !== null) {
+            cancelAnimationFrame(trAnim.morphRafId);
+            trAnim.morphRafId = null;
+        }
+    }
+    function clearGlowTimers() {
+        while (trAnim.glowTimers.length > 0) {
+            clearTimeout(trAnim.glowTimers.pop());
+        }
+    }
+    function cancelAllTrendAnims() {
+        cancelDrawAnim();
+        cancelMorphAnim();
+        clearGlowTimers();
+    }
+
+    function computeChartBounds(graded) {
+        if (graded.length === 0) return { minY: 3.5, maxY: 4.0 };
+        const allVals = graded.flatMap(g => g.cgpa !== null ? [g.sgpa, g.cgpa] : [g.sgpa]);
+        const rawMin = Math.min(...allVals);
+        const rawMax = Math.max(...allVals);
+        let minY = Math.max(0, Math.floor((rawMin - 0.12) * 4) / 4);
+        let maxY = Math.min(4.0, Math.ceil((rawMax + 0.08) * 4) / 4);
+        if (maxY - minY < 0.5) minY = Math.max(0, maxY - 0.5);
+        return { minY, maxY };
+    }
+
+    function computeXPcts(count) {
+        if (count <= 0) return [];
+        if (count === 1) return [50];
+        const usable = count === 2 ? 72 : 88;
+        const offset = (100 - usable) / 2;
+        const out = [];
+        for (let i = 0; i < count; i++) {
+            out.push(offset + (i / (count - 1)) * usable);
+        }
+        return out;
+    }
+
+    function setNodeVisibleAt(idx, visible) {
+        const dom = trAnim.dom;
+        if (!dom) return;
+        const hide = !visible;
+        if (dom.nodeEls && dom.nodeEls[idx]) dom.nodeEls[idx].classList.toggle('is-hidden', hide);
+        if (dom.cdotEls && dom.cdotEls[idx]) dom.cdotEls[idx].classList.toggle('is-hidden', hide);
+        if (dom.xlblEls && dom.xlblEls[idx]) dom.xlblEls[idx].classList.toggle('is-hidden', hide);
+    }
+
+    function setPlotClipRight(xPct) {
+        const dom = trAnim.dom;
+        if (!dom || !dom.svgEl) return;
+        const clamped = Math.max(0, Math.min(100, xPct));
+        dom.svgEl.style.clipPath = clamped >= 99.9
+            ? ''
+            : `inset(-24px ${(100 - clamped).toFixed(2)}% -24px 0)`;
+    }
+
+    function clearTrailingInlineStyles() {
+        const dom = trAnim.dom;
+        if (!dom) return;
+        const lists = [dom.nodeEls, dom.cdotEls, dom.xlblEls];
+        for (let l = 0; l < lists.length; l++) {
+            const arr = lists[l];
+            if (!arr) continue;
+            for (let i = 0; i < arr.length; i++) {
+                const el = arr[i];
+                if (!el) continue;
+                el.style.opacity = '';
+                el.style.transform = '';
+                el.style.transition = '';
+                el.style.pointerEvents = '';
+            }
+        }
+    }
+
+    function revealAllNodes() {
+        const dom = trAnim.dom;
+        if (!dom) return;
+        for (let i = 0; i < dom.count; i++) {
+            setNodeVisibleAt(i, true);
+        }
+        clearTrailingInlineStyles();
+        setPlotClipRight(100);
+    }
+
+    function ensureSparkDom(graded) {
+        const sparkKey = graded.length >= 2 ? 'multi' : String(graded.length);
+        if (trAnim.lastSparkKey === sparkKey && trAnim.sparkDom) return;
+        trAnim.lastSparkKey = sparkKey;
+
+        let sparkSvg = '';
+        if (graded.length >= 2) {
+            sparkSvg =
+                `<svg class="ff-tr-spark-svg" width="64" height="18" viewBox="0 0 64 18" aria-hidden="true">` +
+                    `<polyline class="ff-tr-spark-line" points="" fill="none" stroke="var(--ff-tr-chart-sgpa)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />` +
+                    `<circle class="ff-tr-spark-dot" cx="60" cy="9" r="2.6" fill="var(--ff-tr-chart-sgpa)" stroke="var(--ff-tr-panel-bg)" stroke-width="1.2" />` +
+                `</svg>`;
+        } else if (graded.length === 1) {
+            sparkSvg =
+                `<svg class="ff-tr-spark-svg" width="20" height="18" viewBox="0 0 20 18" aria-hidden="true">` +
+                    `<circle class="ff-tr-spark-dot" cx="10" cy="9" r="3" fill="var(--ff-tr-chart-sgpa)" />` +
+                `</svg>`;
+        }
+
+        trendToggleBtn.innerHTML =
+            sparkSvg +
+            `<span class="ff-tr-spark-val">Trend</span>` +
+            `<svg class="ff-tr-spark-caret" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+
+        trAnim.sparkDom = {
+            lineEl: trendToggleBtn.querySelector('.ff-tr-spark-line'),
+            dotEl: trendToggleBtn.querySelector('.ff-tr-spark-dot'),
+            valEl: trendToggleBtn.querySelector('.ff-tr-spark-val')
+        };
+    }
+
+    function buildDrawerDom(graded, xPcts) {
+        const count = graded.length;
+        if (count === 0) {
+            trendPanel.innerHTML =
+                `<div class="ff-tr-drawer-grid">` +
+                    `<div class="ff-tr-drawer-chart"><div class="ff-tr-chart-empty">No graded semesters yet.</div></div>` +
+                    `<div class="ff-tr-drawer-meta">` +
+                        `<div class="ff-tr-drawer-val-row">` +
+                            `<span class="ff-tr-drawer-lbl">CGPA</span>` +
+                            `<span class="ff-tr-drawer-val">—</span>` +
+                            `<span class="ff-tr-drawer-delta-slot"></span>` +
+                        `</div>` +
+                        `<div class="ff-tr-drawer-sub">No graded credits yet</div>` +
+                    `</div>` +
+                `</div>`;
+            trAnim.dom = {
+                count: 0,
+                metaCgpaEl: trendPanel.querySelector('.ff-tr-drawer-val'),
+                metaDeltaEl: trendPanel.querySelector('.ff-tr-drawer-delta-slot'),
+                metaSubEl: trendPanel.querySelector('.ff-tr-drawer-sub')
+            };
+            return;
+        }
+
+        const totalSemCount = semesters.length;
+        const nodesHtml = graded.map((g, pos) => {
+            const xPct = xPcts[pos].toFixed(2);
+            const title = `${esc(g.m.name)}: SGPA ${g.sgpa.toFixed(2)}${g.cgpa !== null ? ' · CGPA ' + g.cgpa.toFixed(2) : ''}`;
+            const cgpaDot = (count >= 2 && g.cgpa !== null)
+                ? `<span class="ff-tr-cgpa-dot" data-pos="${pos}" style="left:${xPct}%;top:50%;" aria-hidden="true"></span>`
+                : '';
+            return cgpaDot +
+                `<button type="button" class="ff-tr-plot-node" data-pos="${pos}" data-sem-idx="${g.idx}" style="left:${xPct}%;top:50%;" title="${title}" aria-label="Switch to ${esc(g.m.name)}">` +
+                    `<span class="ff-tr-node-val">${g.sgpa.toFixed(2)}</span>` +
+                    `<span class="ff-tr-node-dot"></span>` +
+                `</button>`;
+        }).join('');
+
+        const xLabelsHtml = graded.map((g, pos) => {
+            const xPct = xPcts[pos].toFixed(2);
+            return `<button type="button" class="ff-tr-x-lbl" data-pos="${pos}" data-sem-idx="${g.idx}" style="left:${xPct}%;">${esc(trShortSemLabel(g.m.name, totalSemCount))}</button>`;
+        }).join('');
+
+        const svgHtml = count >= 2
+            ? `<svg class="ff-tr-plot-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
+                  `<polyline class="ff-tr-line-cgpa" points="" fill="none" stroke="var(--ff-tr-chart-cgpa)" stroke-width="1.8" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />` +
+                  `<polyline class="ff-tr-line-sgpa" points="" fill="none" stroke="var(--ff-tr-chart-sgpa)" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />` +
+              `</svg>`
+            : '';
+
+        const singleCaption = count === 1
+            ? `<div class="ff-tr-chart-caption">Trend appears after 2+ graded terms</div>`
+            : '';
+
+        trendPanel.innerHTML =
+            `<div class="ff-tr-drawer-grid">` +
+                `<div class="ff-tr-drawer-chart">` +
+                    `<div class="ff-tr-trend-legend">` +
+                        `<span class="ff-tr-legend-item"><span class="ff-tr-legend-line is-sgpa"></span>SGPA</span>` +
+                        `<span class="ff-tr-legend-item"><span class="ff-tr-legend-line is-cgpa"></span>CGPA</span>` +
+                    `</div>` +
+                    `<div class="ff-tr-plot-wrap">` +
+                        `<div class="ff-tr-y-axis">` +
+                            `<span class="ff-tr-y-max">4.00</span>` +
+                            `<span class="ff-tr-y-mid">3.75</span>` +
+                            `<span class="ff-tr-y-min">3.50</span>` +
+                        `</div>` +
+                        `<div class="ff-tr-plot-main">` +
+                            `<div class="ff-tr-plot-canvas">` +
+                                `<div class="ff-tr-plot-gridline" style="top:0%;"></div>` +
+                                `<div class="ff-tr-plot-gridline" style="top:50%;"></div>` +
+                                `<div class="ff-tr-plot-gridline" style="top:100%;"></div>` +
+                                svgHtml +
+                                nodesHtml +
+                            `</div>` +
+                            `<div class="ff-tr-x-axis">${xLabelsHtml}</div>` +
+                            singleCaption +
+                        `</div>` +
+                    `</div>` +
+                `</div>` +
+                `<div class="ff-tr-drawer-meta">` +
+                    `<div class="ff-tr-drawer-val-row">` +
+                        `<span class="ff-tr-drawer-lbl">CGPA</span>` +
+                        `<span class="ff-tr-drawer-val">—</span>` +
+                        `<span class="ff-tr-drawer-delta-slot"></span>` +
+                    `</div>` +
+                    `<div class="ff-tr-drawer-sub"></div>` +
+                `</div>` +
+            `</div>`;
+
+        trendPanel.querySelectorAll('[data-sem-idx]').forEach(el => {
+            el.addEventListener('click', () => {
+                const idx = parseInt(el.getAttribute('data-sem-idx'), 10);
+                if (!isNaN(idx) && idx !== currentSemesterIndex) {
+                    currentSemesterIndex = idx;
+                    gradeFilter = 'ALL';
+                    openPopoverKey = null;
+                    fetchStatusMsg = '';
+                    fetchSeq++;
+                    isFetchingMarks = false;
+                    updateView();
+                }
+            });
+        });
+
+        const nodeEls = Array.from(trendPanel.querySelectorAll('.ff-tr-plot-node'));
+        const nvalEls = nodeEls.map(n => n.querySelector('.ff-tr-node-val'));
+        const xlblEls = Array.from(trendPanel.querySelectorAll('.ff-tr-x-lbl'));
+        const cdotEls = new Array(count).fill(null);
+        trendPanel.querySelectorAll('.ff-tr-cgpa-dot').forEach(dot => {
+            const p = parseInt(dot.getAttribute('data-pos'), 10);
+            if (!isNaN(p) && p >= 0 && p < count) cdotEls[p] = dot;
+        });
+
+        trAnim.dom = {
+            count,
+            yMaxEl: trendPanel.querySelector('.ff-tr-y-max'),
+            yMidEl: trendPanel.querySelector('.ff-tr-y-mid'),
+            yMinEl: trendPanel.querySelector('.ff-tr-y-min'),
+            svgEl: trendPanel.querySelector('.ff-tr-plot-svg'),
+            lineSgpaEl: trendPanel.querySelector('.ff-tr-line-sgpa'),
+            lineCgpaEl: trendPanel.querySelector('.ff-tr-line-cgpa'),
+            nodeEls,
+            nvalEls,
+            cdotEls,
+            xlblEls,
+            metaCgpaEl: trendPanel.querySelector('.ff-tr-drawer-val'),
+            metaDeltaEl: trendPanel.querySelector('.ff-tr-drawer-delta-slot'),
+            metaSubEl: trendPanel.querySelector('.ff-tr-drawer-sub')
+        };
+    }
+
+    function paintGeometry(graded) {
+        const count = trAnim.curSgpa.length;
+        const xs = trAnim.curXPcts.length === count ? trAnim.curXPcts : trAnim.xPcts;
+        const trailP = trAnim.trailP;
+        const isTrailAnim = trAnim.phase === 'adding' || trAnim.phase === 'removing';
+        const dom = trAnim.dom;
+        if (dom && dom.count === count && count >= 1) {
+            const minY = trAnim.curMinY;
+            const maxY = trAnim.curMaxY;
+            const range = Math.max(0.25, maxY - minY);
+            const yPctOf = (v) => ((maxY - v) / range) * 100;
+
+            dom.yMaxEl.textContent = maxY.toFixed(2);
+            dom.yMidEl.textContent = ((minY + maxY) / 2).toFixed(2);
+            dom.yMinEl.textContent = minY.toFixed(2);
+
+            if (count >= 2 && dom.lineSgpaEl) {
+                const sPts = [];
+                const cPts = [];
+                const lastIdx = count - 1;
+                for (let i = 0; i < lastIdx; i++) {
+                    const xStr = xs[i].toFixed(2);
+                    sPts.push(`${xStr},${yPctOf(trAnim.curSgpa[i]).toFixed(2)}`);
+                    if (trAnim.curCgpa[i] !== null) {
+                        cPts.push(`${xStr},${yPctOf(trAnim.curCgpa[i]).toFixed(2)}`);
+                    }
+                }
+                if (trailP >= 0.999) {
+                    const xStr = xs[lastIdx].toFixed(2);
+                    sPts.push(`${xStr},${yPctOf(trAnim.curSgpa[lastIdx]).toFixed(2)}`);
+                    if (trAnim.curCgpa[lastIdx] !== null) {
+                        cPts.push(`${xStr},${yPctOf(trAnim.curCgpa[lastIdx]).toFixed(2)}`);
+                    }
+                } else if (trailP > 0.002) {
+                    const prevIdx = lastIdx - 1;
+                    const tx = lerp(xs[prevIdx], xs[lastIdx], trailP);
+                    const ts = lerp(trAnim.curSgpa[prevIdx], trAnim.curSgpa[lastIdx], trailP);
+                    sPts.push(`${tx.toFixed(2)},${yPctOf(ts).toFixed(2)}`);
+                    if (trAnim.curCgpa[prevIdx] !== null && trAnim.curCgpa[lastIdx] !== null) {
+                        const tc = lerp(trAnim.curCgpa[prevIdx], trAnim.curCgpa[lastIdx], trailP);
+                        cPts.push(`${tx.toFixed(2)},${yPctOf(tc).toFixed(2)}`);
+                    }
+                }
+                dom.lineSgpaEl.setAttribute('points', sPts.join(' '));
+                if (dom.lineCgpaEl) dom.lineCgpaEl.setAttribute('points', cPts.join(' '));
+            }
+
+            const vis = Math.max(0, Math.min(1, trAnim.trailingFade));
+            const sc = 0.55 + Math.max(0, trAnim.trailingFade) * 0.45;
+
+            for (let i = 0; i < count; i++) {
+                const xCss = xs[i].toFixed(2) + '%';
+                const ys = yPctOf(trAnim.curSgpa[i]);
+                if (dom.nodeEls[i]) {
+                    dom.nodeEls[i].style.left = xCss;
+                    dom.nodeEls[i].style.top = ys.toFixed(2) + '%';
+                }
+                if (dom.nvalEls[i]) {
+                    dom.nvalEls[i].textContent = trAnim.curSgpa[i].toFixed(2);
+                    const below = ys < 24 || (trAnim.curCgpa[i] !== null && trAnim.curSgpa[i] < trAnim.curCgpa[i] && ys < 76);
+                    dom.nvalEls[i].classList.toggle('is-below', below);
+                }
+                if (dom.cdotEls[i] && trAnim.curCgpa[i] !== null) {
+                    dom.cdotEls[i].style.left = xCss;
+                    dom.cdotEls[i].style.top = yPctOf(trAnim.curCgpa[i]).toFixed(2) + '%';
+                }
+                if (dom.xlblEls[i]) {
+                    dom.xlblEls[i].style.left = xCss;
+                }
+                if (isTrailAnim && i === count - 1) {
+                    if (dom.nodeEls[i]) {
+                        dom.nodeEls[i].style.transition = 'none';
+                        dom.nodeEls[i].style.opacity = vis.toFixed(3);
+                        dom.nodeEls[i].style.transform = `translate(-50%, -50%) scale(${sc.toFixed(3)})`;
+                        dom.nodeEls[i].style.pointerEvents = vis < 0.2 ? 'none' : '';
+                    }
+                    if (dom.cdotEls[i]) {
+                        dom.cdotEls[i].style.transition = 'none';
+                        dom.cdotEls[i].style.opacity = vis.toFixed(3);
+                        dom.cdotEls[i].style.transform = `translate(-50%, -50%) scale(${Math.min(1.15, sc).toFixed(3)})`;
+                    }
+                    if (dom.xlblEls[i]) {
+                        dom.xlblEls[i].style.transition = 'none';
+                        dom.xlblEls[i].style.opacity = vis.toFixed(3);
+                        dom.xlblEls[i].style.pointerEvents = vis < 0.2 ? 'none' : '';
+                    }
+                }
+            }
+
+            const lastCgpa = (count >= 2 && trailP < 0.999 && trAnim.curCgpa[count - 2] !== null && trAnim.curCgpa[count - 1] !== null)
+                ? lerp(trAnim.curCgpa[count - 2], trAnim.curCgpa[count - 1], trailP)
+                : trAnim.curCgpa[count - 1];
+            if (dom.metaCgpaEl) {
+                dom.metaCgpaEl.textContent = lastCgpa !== null ? lastCgpa.toFixed(2) : '—';
+            }
+        }
+
+        // Paint inline sparkline pill in exact lockstep
+        const sDom = trAnim.sparkDom;
+        if (sDom) {
+            if (count >= 2 && sDom.lineEl) {
+                const lastIdx = count - 1;
+                const includeLast = trailP > 0.002;
+                const visCount = includeLast ? count : lastIdx;
+                let minV = Infinity;
+                let maxV = -Infinity;
+                for (let i = 0; i < visCount; i++) {
+                    const v = trAnim.curSgpa[i];
+                    if (v < minV) minV = v;
+                    if (v > maxV) maxV = v;
+                }
+                const span = Math.max(0.18, maxV - minV);
+                const padMin = minV - span * 0.22;
+                const padMax = maxV + span * 0.22;
+                const W = 64;
+                const H = 18;
+                const sxOf = (pct) => 4 + (pct / 100) * (W - 8);
+                const syOf = (v) => H - 3 - ((v - padMin) / (padMax - padMin)) * (H - 6);
+                const pts = [];
+                let activeX = W - 4;
+                let activeY = H / 2;
+                let foundActive = false;
+                for (let i = 0; i < lastIdx; i++) {
+                    const sx = sxOf(xs[i]);
+                    const sy = syOf(trAnim.curSgpa[i]);
+                    pts.push(`${sx.toFixed(1)},${sy.toFixed(1)}`);
+                    if (graded[i] && graded[i].idx === currentSemesterIndex) {
+                        activeX = sx;
+                        activeY = sy;
+                        foundActive = true;
+                    }
+                    if (!foundActive && i === lastIdx - 1) {
+                        activeX = sx;
+                        activeY = sy;
+                    }
+                }
+                if (includeLast) {
+                    const tx = trailP >= 0.999 ? xs[lastIdx] : lerp(xs[lastIdx - 1], xs[lastIdx], trailP);
+                    const tv = trailP >= 0.999 ? trAnim.curSgpa[lastIdx] : lerp(trAnim.curSgpa[lastIdx - 1], trAnim.curSgpa[lastIdx], trailP);
+                    const sx = sxOf(tx);
+                    const sy = syOf(tv);
+                    pts.push(`${sx.toFixed(1)},${sy.toFixed(1)}`);
+                    if ((graded[lastIdx] && graded[lastIdx].idx === currentSemesterIndex) || !foundActive) {
+                        activeX = sx;
+                        activeY = sy;
+                    }
+                }
+                sDom.lineEl.setAttribute('points', pts.join(' '));
+                if (sDom.dotEl) {
+                    sDom.dotEl.setAttribute('cx', activeX.toFixed(1));
+                    sDom.dotEl.setAttribute('cy', activeY.toFixed(1));
+                }
+            }
+            const lastVal = count === 0
+                ? null
+                : (count >= 2 && trailP < 0.999 && trAnim.curCgpa[count - 2] !== null && trAnim.curCgpa[count - 1] !== null)
+                    ? lerp(trAnim.curCgpa[count - 2], trAnim.curCgpa[count - 1], trailP)
+                    : trAnim.curCgpa[count - 1];
+            if (sDom.valEl) {
+                sDom.valEl.textContent = lastVal !== null ? lastVal.toFixed(2) : 'Trend';
+            }
+        }
+    }
+
+    function playCascadeOpen(graded) {
+        cancelDrawAnim();
+        cancelMorphAnim();
+        const dom = trAnim.dom;
+        const count = graded.length;
+        if (!dom || dom.count !== count || count === 0) return;
+
+        // Single graded term: gentle milestone pop
+        if (count === 1) {
+            setNodeVisibleAt(0, false);
+            const start = performance.now();
+            function tickSingle(now) {
+                if (!drawerShell.isConnected) { cancelAllTrendAnims(); return; }
+                if (now - start >= 110) {
+                    setNodeVisibleAt(0, true);
+                    trAnim.drawRafId = null;
+                    return;
+                }
+                trAnim.drawRafId = requestAnimationFrame(tickSingle);
+            }
+            trAnim.drawRafId = requestAnimationFrame(tickSingle);
+            return;
+        }
+
+        // 2+ graded terms: Sequential Cascade (Node 1 -> line 1->2 -> beat + Node 2 -> line 2->3 -> ...)
+        const xPcts = trAnim.xPcts;
+        const segCount = count - 1;
+        const segDur = Math.max(130, Math.min(300, Math.round(720 / segCount)));
+        const beatDur = Math.max(30, Math.min(80, Math.round(180 / segCount)));
+        const initialDelay = 100;
+        const segStartDelay = 170;
+        const totalDur = segStartDelay + segCount * segDur + (segCount - 1) * beatDur + 40;
+
+        for (let i = 0; i < count; i++) setNodeVisibleAt(i, false);
+        setPlotClipRight(xPcts[0]);
+
+        const shown = new Array(count).fill(false);
+        const start = performance.now();
+
+        function tick(now) {
+            if (!drawerShell.isConnected) { cancelAllTrendAnims(); return; }
+            const elapsed = now - start;
+
+            if (!shown[0] && elapsed >= initialDelay) {
+                shown[0] = true;
+                setNodeVisibleAt(0, true);
+            }
+
+            let xEnd = xPcts[0];
+            for (let s = 0; s < segCount; s++) {
+                const sStart = segStartDelay + s * (segDur + beatDur);
+                const sEnd = sStart + segDur;
+                if (elapsed >= sEnd) {
+                    xEnd = xPcts[s + 1];
+                    if (!shown[s + 1]) {
+                        shown[s + 1] = true;
+                        setNodeVisibleAt(s + 1, true);
+                    }
+                } else if (elapsed > sStart) {
+                    const p = easeOutCubic((elapsed - sStart) / segDur);
+                    xEnd = xPcts[s] + p * (xPcts[s + 1] - xPcts[s]);
+                    break;
+                } else {
+                    break;
+                }
+            }
+
+            setPlotClipRight(elapsed >= totalDur ? 100 : xEnd);
+
+            if (elapsed < totalDur) {
+                trAnim.drawRafId = requestAnimationFrame(tick);
+            } else {
+                revealAllNodes();
+                trAnim.drawRafId = null;
+            }
+        }
+        trAnim.drawRafId = requestAnimationFrame(tick);
+    }
+
+    // Option 3 — Overlapped Stagger (0-480ms X compress, 230-760ms draw line, 560-760ms node pop)
+    function playSmoothAddSegment(graded, fromXPcts, fromMinY, fromMaxY, fromTrailP = 0, fromTrailingFade = 0, fromSgpa = null, fromCgpa = null) {
+        cancelDrawAnim();
+        cancelMorphAnim();
+        const dom = trAnim.dom;
+        const count = graded.length;
+        if (!dom || dom.count !== count || count < 2) {
+            trAnim.curXPcts = trAnim.targetXPcts.slice();
+            trAnim.curSgpa = trAnim.targetSgpa.slice();
+            trAnim.curCgpa = trAnim.targetCgpa.slice();
+            trAnim.trailP = 1;
+            trAnim.trailingFade = 1;
+            trAnim.phase = 'idle';
+            paintGeometry(graded);
+            revealAllNodes();
+            return;
+        }
+
+        const startX = new Array(count);
+        const startSgpa = new Array(count);
+        const startCgpa = new Array(count);
+        const targetX = trAnim.targetXPcts;
+        const targetSgpa = trAnim.targetSgpa;
+        const targetCgpa = trAnim.targetCgpa;
+        const lastIdx = count - 1;
+        for (let i = 0; i < count; i++) {
+            startX[i] = (fromXPcts && fromXPcts[i] !== undefined) ? fromXPcts[i] : targetX[i];
+            if (i < lastIdx) {
+                startSgpa[i] = (fromSgpa && fromSgpa[i] !== undefined) ? fromSgpa[i] : targetSgpa[i];
+                startCgpa[i] = (fromCgpa && fromCgpa[i] !== undefined) ? fromCgpa[i] : targetCgpa[i];
+            } else {
+                startSgpa[i] = targetSgpa[i];
+                startCgpa[i] = targetCgpa[i];
+            }
+        }
+        const targetMinY = trAnim.targetMinY;
+        const targetMaxY = trAnim.targetMaxY;
+
+        trAnim.phase = 'adding';
+        trAnim.curXPcts = startX.slice();
+        trAnim.curSgpa = startSgpa.slice();
+        trAnim.curCgpa = startCgpa.slice();
+        trAnim.curMinY = fromMinY;
+        trAnim.curMaxY = fromMaxY;
+        trAnim.trailP = fromTrailP;
+        trAnim.trailingFade = fromTrailingFade;
+
+        setPlotClipRight(100);
+        for (let i = 0; i < count; i++) setNodeVisibleAt(i, true);
+        paintGeometry(graded);
+
+        const dur = 760;
+        const start = performance.now();
+
+        function tick(now) {
+            if (!drawerShell.isConnected) { cancelAllTrendAnims(); return; }
+            const t = Math.min(1, (now - start) / dur);
+            const pX = easeInOutCubic(segProgress(t, 0, 480 / 760));
+            const pLine = easeOutCubic(segProgress(t, 230 / 760, 1));
+            const pNode = easeOutBack(segProgress(t, 560 / 760, 1));
+
+            for (let i = 0; i < count; i++) {
+                trAnim.curXPcts[i] = lerp(startX[i], targetX[i], pX);
+                if (i < lastIdx) {
+                    trAnim.curSgpa[i] = lerp(startSgpa[i], targetSgpa[i], pX);
+                    trAnim.curCgpa[i] = (startCgpa[i] !== null && startCgpa[i] !== undefined && targetCgpa[i] !== null && targetCgpa[i] !== undefined)
+                        ? lerp(startCgpa[i], targetCgpa[i], pX)
+                        : (targetCgpa[i] !== undefined ? targetCgpa[i] : null);
+                } else {
+                    trAnim.curSgpa[i] = targetSgpa[i];
+                    trAnim.curCgpa[i] = targetCgpa[i];
+                }
+            }
+            trAnim.curMinY = lerp(fromMinY, targetMinY, pX);
+            trAnim.curMaxY = lerp(fromMaxY, targetMaxY, pX);
+            trAnim.trailP = lerp(fromTrailP, 1, pLine);
+            trAnim.trailingFade = fromTrailingFade > 0.001 ? Math.max(fromTrailingFade, pNode) : pNode;
+            paintGeometry(graded);
+
+            if (t < 1) {
+                trAnim.drawRafId = requestAnimationFrame(tick);
+            } else {
+                trAnim.phase = 'idle';
+                trAnim.curXPcts = targetX.slice();
+                trAnim.curSgpa = targetSgpa.slice();
+                trAnim.curCgpa = targetCgpa.slice();
+                trAnim.curMinY = targetMinY;
+                trAnim.curMaxY = targetMaxY;
+                trAnim.trailP = 1;
+                trAnim.trailingFade = 1;
+                trAnim.drawRafId = null;
+                paintGeometry(graded);
+                revealAllNodes();
+            }
+        }
+        trAnim.drawRafId = requestAnimationFrame(tick);
+    }
+
+    // Option 3 — Overlapped Stagger Reset (0-220ms node fade, 0-400ms retract line, 200-680ms X/Y/GPA morph)
+    function playSmoothRemoveSegment(oldGraded, nextXPcts, nextBounds, nextSgpa, nextCgpa, nextKey, onDone) {
+        const fromXPcts = trAnim.curXPcts.slice();
+        const fromSgpa = trAnim.curSgpa.slice();
+        const fromCgpa = trAnim.curCgpa.slice();
+        const fromMinY = trAnim.curMinY;
+        const fromMaxY = trAnim.curMaxY;
+        const fromTrailP = trAnim.trailP;
+        const fromTrailingFade = Math.min(1, trAnim.trailingFade);
+
+        cancelDrawAnim();
+        cancelMorphAnim();
+
+        const dom = trAnim.dom;
+        if (!dom || dom.count < 2 || fromXPcts.length !== dom.count || nextXPcts.length !== dom.count - 1 || fromSgpa.length !== dom.count) {
+            trAnim.phase = 'idle';
+            trAnim.pendingRemoveKey = null;
+            trAnim.pendingRemoveApply = null;
+            onDone();
+            return;
+        }
+
+        const oldCount = dom.count;
+        const keepCount = oldCount - 1;
+        const targetSgpaArr = (Array.isArray(nextSgpa) && nextSgpa.length === keepCount)
+            ? nextSgpa
+            : fromSgpa.slice(0, keepCount);
+        const targetCgpaArr = (Array.isArray(nextCgpa) && nextCgpa.length === keepCount)
+            ? nextCgpa
+            : fromCgpa.slice(0, keepCount);
+        trAnim.phase = 'removing';
+        trAnim.pendingRemoveKey = nextKey;
+        trAnim.pendingRemoveApply = onDone;
+
+        setPlotClipRight(100);
+        for (let i = 0; i < oldCount; i++) setNodeVisibleAt(i, true);
+
+        const dur = 680;
+        const start = performance.now();
+
+        function tick(now) {
+            if (!drawerShell.isConnected) { cancelAllTrendAnims(); return; }
+            const t = Math.min(1, (now - start) / dur);
+            const kNode = 1 - easeOutCubic(segProgress(t, 0, 220 / 680));
+            const kLine = 1 - easeInOutCubic(segProgress(t, 0, 400 / 680));
+            const kX = 1 - easeInOutCubic(segProgress(t, 200 / 680, 1));
+            const pExpand = 1 - kX;
+
+            trAnim.trailingFade = fromTrailingFade * kNode;
+            trAnim.trailP = fromTrailP * kLine;
+            for (let i = 0; i < keepCount; i++) {
+                trAnim.curXPcts[i] = lerp(fromXPcts[i], nextXPcts[i], pExpand);
+                trAnim.curSgpa[i] = lerp(fromSgpa[i], targetSgpaArr[i], pExpand);
+                trAnim.curCgpa[i] = (fromCgpa[i] !== null && fromCgpa[i] !== undefined && targetCgpaArr[i] !== null && targetCgpaArr[i] !== undefined)
+                    ? lerp(fromCgpa[i], targetCgpaArr[i], pExpand)
+                    : (targetCgpaArr[i] !== undefined ? targetCgpaArr[i] : null);
+            }
+            trAnim.curXPcts[oldCount - 1] = fromXPcts[oldCount - 1];
+            trAnim.curMinY = lerp(fromMinY, nextBounds.minY, pExpand);
+            trAnim.curMaxY = lerp(fromMaxY, nextBounds.maxY, pExpand);
+            paintGeometry(oldGraded);
+
+            if (t < 1) {
+                trAnim.drawRafId = requestAnimationFrame(tick);
+            } else {
+                const cb = trAnim.pendingRemoveApply;
+                trAnim.phase = 'idle';
+                trAnim.pendingRemoveKey = null;
+                trAnim.pendingRemoveApply = null;
+                trAnim.drawRafId = null;
+                trAnim.trailP = 1;
+                trAnim.trailingFade = 1;
+                if (cb) cb();
+            }
+        }
+        trAnim.drawRafId = requestAnimationFrame(tick);
+    }
+
+    function morphTrendTo(graded, prevTargetSgpa) {
+        // If draw-in was still running mid-open/mid-add, snapshot live X before finishing reveal
+        let fromXPcts = trAnim.curXPcts.slice();
+        if (trAnim.drawRafId !== null) {
+            cancelDrawAnim();
+            trAnim.trailP = 1;
+            trAnim.trailingFade = 1;
+            revealAllNodes();
+        }
+        cancelMorphAnim();
+
+        const count = graded.length;
+        if (fromXPcts.length !== count && trAnim.targetXPcts.length === count) {
+            fromXPcts = trAnim.targetXPcts.slice();
+        }
+        // Flash directional green/red halo on moved nodes
+        clearGlowTimers();
+        if (trAnim.dom && trAnim.dom.nodeEls) {
+            trAnim.dom.nodeEls.forEach(n => n.classList.remove('ff-tr-node-glow-up', 'ff-tr-node-glow-down'));
+            let anyGlow = false;
+            for (let i = 0; i < count; i++) {
+                const diff = trAnim.targetSgpa[i] - (prevTargetSgpa[i] !== undefined ? prevTargetSgpa[i] : trAnim.targetSgpa[i]);
+                if (Math.abs(diff) >= 0.005 && trAnim.dom.nodeEls[i]) {
+                    trAnim.dom.nodeEls[i].classList.add(diff > 0 ? 'ff-tr-node-glow-up' : 'ff-tr-node-glow-down');
+                    anyGlow = true;
+                }
+            }
+            if (anyGlow) {
+                trAnim.glowTimers.push(setTimeout(() => {
+                    if (trAnim.dom && trAnim.dom.nodeEls) {
+                        trAnim.dom.nodeEls.forEach(n => n.classList.remove('ff-tr-node-glow-up', 'ff-tr-node-glow-down'));
+                    }
+                }, 620));
+            }
+        }
+
+        if (!trendOpen && count < 2) {
+            trAnim.curSgpa = trAnim.targetSgpa.slice();
+            trAnim.curCgpa = trAnim.targetCgpa.slice();
+            trAnim.curXPcts = trAnim.targetXPcts.slice();
+            trAnim.curMinY = trAnim.targetMinY;
+            trAnim.curMaxY = trAnim.targetMaxY;
+            paintGeometry(graded);
+            return;
+        }
+
+        const fromSgpa = trAnim.curSgpa.slice();
+        const fromCgpa = trAnim.curCgpa.slice();
+        const fromMinY = trAnim.curMinY;
+        const fromMaxY = trAnim.curMaxY;
+        const dur = 440;
+        const start = performance.now();
+
+        function tick(now) {
+            if (!drawerShell.isConnected) { cancelAllTrendAnims(); return; }
+            const t = Math.min(1, (now - start) / dur);
+            const e = easeOutCubic(t);
+            for (let i = 0; i < count; i++) {
+                trAnim.curSgpa[i] = fromSgpa[i] + (trAnim.targetSgpa[i] - fromSgpa[i]) * e;
+                trAnim.curCgpa[i] = (fromCgpa[i] !== null && trAnim.targetCgpa[i] !== null)
+                    ? fromCgpa[i] + (trAnim.targetCgpa[i] - fromCgpa[i]) * e
+                    : trAnim.targetCgpa[i];
+                if (fromXPcts.length === count && trAnim.targetXPcts.length === count) {
+                    trAnim.curXPcts[i] = lerp(fromXPcts[i], trAnim.targetXPcts[i], e);
+                }
+            }
+            trAnim.curMinY = fromMinY + (trAnim.targetMinY - fromMinY) * e;
+            trAnim.curMaxY = fromMaxY + (trAnim.targetMaxY - fromMaxY) * e;
+            paintGeometry(graded);
+            if (t < 1) {
+                trAnim.morphRafId = requestAnimationFrame(tick);
+            } else {
+                trAnim.morphRafId = null;
+            }
+        }
+        trAnim.morphRafId = requestAnimationFrame(tick);
+    }
+
+    function buildFilterPillsHtml(sem) {
+        const counts = new Map();
+        (sem.courses || []).forEach(c => {
+            const grp = trGradeGroup(c.grade);
+            counts.set(grp, (counts.get(grp) || 0) + 1);
+        });
+        const total = (sem.courses || []).length;
+        const entries = GRADE_GROUP_ORDER.filter(k => counts.has(k)).map(k => ({
+            label: k,
+            count: counts.get(k),
+            color: trGroupColor(k)
+        }));
+        if (entries.length < 2) return '';
+
+        return `<div class="ff-tr-filter-group">` +
+            `<button type="button" class="ff-tr-filter-pill${gradeFilter === 'ALL' ? ' is-active' : ''}" data-filter="ALL">All <span class="ff-tr-chip-count">${total}</span></button>` +
+            entries.map(e =>
+                `<button type="button" class="ff-tr-filter-pill${gradeFilter === e.label ? ' is-active' : ''}" data-filter="${esc(e.label)}">` +
+                    `<span class="ff-tr-chip-dot" style="background:${e.color};"></span>` +
+                    `<span>${esc(e.label)}</span>` +
+                    `<span class="ff-tr-chip-count">${e.count}</span>` +
+                `</button>`
+            ).join('') +
+        `</div>`;
+    }
+
+    function updateView() {
+        const simMets = computeSimulatedTranscriptMetrics(semesters, overrides);
+        const gradedMets = getGradedSems(simMets);
+        const sem = simMets[currentSemesterIndex];
+        const baseSem = semesters[currentSemesterIndex];
+        const simCount = countActiveOverrides();
+
+        const lastGraded = gradedMets.length > 0 ? gradedMets[gradedMets.length - 1] : null;
+        const prevGradedCumulative = gradedMets.length > 1 ? gradedMets[gradedMets.length - 2] : null;
+        const lastBase = lastGraded ? semesters[lastGraded.idx] : null;
+
+        // Update tab active states & live SGPA readouts (hide dash on ungraded terms)
+        Array.from(tabsRow.children).forEach((tab, i) => {
+            tab.classList.toggle('active', i === currentSemesterIndex);
+            tab.setAttribute('aria-selected', i === currentSemesterIndex ? 'true' : 'false');
+            const gpaSpan = tab.querySelector('.ff-tr-tab-gpa');
+            if (gpaSpan && simMets[i]) {
+                const hasGpa = parseNumGpa(simMets[i].sgpa) !== null;
+                gpaSpan.style.display = hasGpa ? '' : 'none';
+                gpaSpan.textContent = hasGpa ? simMets[i].sgpa : '';
+            }
+        });
+
+        // Update compact inline sparkline pill & CSS Grid dropdown shell
+        trendToggleBtn.classList.toggle('is-open', trendOpen);
+        trendToggleBtn.setAttribute('aria-expanded', trendOpen ? 'true' : 'false');
+        drawerShell.classList.toggle('is-open', trendOpen);
+
+        const gradedKey = gradedMets.map(g => g.idx).join(',');
+        const prevKey = trAnim.lastGradedKey;
+        const prevCount = prevKey === null ? gradedMets.length : trAnim.targetSgpa.length;
+        const prevTargetSgpa = trAnim.targetSgpa.slice();
+        const prevCurXPcts = trAnim.curXPcts.slice();
+        const prevCurSgpa = trAnim.curSgpa.slice();
+        const prevCurCgpa = trAnim.curCgpa.slice();
+        const prevCurMinY = trAnim.curMinY;
+        const prevCurMaxY = trAnim.curMaxY;
+        const prevTrailP = trAnim.trailP;
+        const prevTrailingFade = trAnim.trailingFade;
+        const prevPhase = trAnim.phase;
+        const prevGradedSnapshot = trAnim.lastGradedList || [];
+        const topologyChanged = gradedKey !== prevKey;
+
+        const nextTargetSgpa = gradedMets.map(g => g.sgpa);
+        const nextTargetCgpa = gradedMets.map(g => g.cgpa);
+        const nextBounds = computeChartBounds(gradedMets);
+        const valuesChanged = !topologyChanged && nextTargetSgpa.some((v, i) =>
+            Math.abs(v - (trAnim.targetSgpa[i] ?? v)) >= 0.0005 ||
+            Math.abs((nextTargetCgpa[i] ?? 0) - (trAnim.targetCgpa[i] ?? 0)) >= 0.0005
+        );
+
+        const applyFreshTopology = () => {
+            const freshX = computeXPcts(gradedMets.length);
+            trAnim.lastGradedKey = gradedKey;
+            trAnim.lastGradedList = gradedMets;
+            trAnim.xPcts = freshX;
+            trAnim.targetXPcts = freshX;
+            trAnim.curXPcts = freshX.slice();
+            trAnim.trailP = 1;
+            trAnim.trailingFade = 1;
+            trAnim.phase = 'idle';
+            trAnim.pendingRemoveKey = null;
+            trAnim.pendingRemoveApply = null;
+            trAnim.targetSgpa = nextTargetSgpa;
+            trAnim.targetCgpa = nextTargetCgpa;
+            trAnim.targetMinY = nextBounds.minY;
+            trAnim.targetMaxY = nextBounds.maxY;
+            trAnim.curSgpa = nextTargetSgpa.slice();
+            trAnim.curCgpa = nextTargetCgpa.slice();
+            trAnim.curMinY = nextBounds.minY;
+            trAnim.curMaxY = nextBounds.maxY;
+            ensureSparkDom(gradedMets);
+            buildDrawerDom(gradedMets, freshX);
+            paintGeometry(gradedMets);
+            revealAllNodes();
+        };
+
+        const syncMetaAndActive = () => {
+            if (trAnim.dom && trAnim.dom.count > 0) {
+                for (let pos = 0; pos < trAnim.dom.count; pos++) {
+                    const g = gradedMets[pos];
+                    if (!g) continue;
+                    const isAct = g.idx === currentSemesterIndex;
+                    if (trAnim.dom.nodeEls[pos]) {
+                        trAnim.dom.nodeEls[pos].classList.toggle('is-active', isAct);
+                        trAnim.dom.nodeEls[pos].title = `${g.m.name}: SGPA ${g.sgpa.toFixed(2)}${g.cgpa !== null ? ' · CGPA ' + g.cgpa.toFixed(2) : ''}`;
+                    }
+                    if (trAnim.dom.xlblEls[pos]) {
+                        trAnim.dom.xlblEls[pos].classList.toggle('is-active', isAct);
+                    }
+                }
+                if (trAnim.dom.metaDeltaEl) {
+                    let cumDeltaHtml = '';
+                    if (lastGraded && prevGradedCumulative && lastGraded.cgpa !== null && prevGradedCumulative.cgpa !== null) {
+                        const cd = lastGraded.cgpa - prevGradedCumulative.cgpa;
+                        if (Number.isFinite(cd) && Math.abs(cd) >= 0.005) {
+                            const up = cd > 0;
+                            cumDeltaHtml = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '&#9650; +' : '&#9660; '}${cd.toFixed(2)}</span>`;
+                        }
+                    }
+                    trAnim.dom.metaDeltaEl.innerHTML = cumDeltaHtml;
+                }
+                if (trAnim.dom.metaSubEl) {
+                    const lastBaseCgpa = lastBase ? parseNumGpa(lastBase.cgpa) : null;
+                    const isLastCgpaSim = lastGraded && lastGraded.cgpa !== null && lastBaseCgpa !== null && Math.abs(lastGraded.cgpa - lastBaseCgpa) >= 0.005;
+                    trAnim.dom.metaSubEl.innerHTML = lastGraded
+                        ? `<strong>${esc(lastGraded.m.cumEarnedCrHrs)}</strong> Cr Earned &middot; ${gradedMets.length} Graded` +
+                          (isLastCgpaSim ? `<div class="ff-tr-drawer-actual">Actual ${esc(lastBase.cgpa)}</div>` : '')
+                        : 'No graded credits yet';
+                }
+            }
+        };
+
+        if (topologyChanged) {
+            const isTrailingAdd = Boolean(
+                trendOpen &&
+                prevKey !== null &&
+                prevCount >= 1 &&
+                gradedMets.length === prevCount + 1 &&
+                gradedKey.startsWith(prevKey + ',')
+            );
+            const isTrailingRemove = Boolean(
+                trendOpen &&
+                prevKey !== null &&
+                gradedMets.length >= 1 &&
+                prevCount === gradedMets.length + 1 &&
+                prevKey.startsWith(gradedKey + ',')
+            );
+
+            if (isTrailingRemove) {
+                if (prevPhase === 'removing' && trAnim.pendingRemoveKey === gradedKey) {
+                    trAnim.pendingRemoveApply = () => {
+                        applyFreshTopology();
+                        syncMetaAndActive();
+                    };
+                } else {
+                    playSmoothRemoveSegment(prevGradedSnapshot, computeXPcts(gradedMets.length), nextBounds, nextTargetSgpa, nextTargetCgpa, gradedKey, () => {
+                        applyFreshTopology();
+                        syncMetaAndActive();
+                    });
+                }
+            } else {
+                cancelAllTrendAnims();
+                applyFreshTopology();
+                if (trendOpen && isTrailingAdd) {
+                    playSmoothAddSegment(gradedMets, prevCurXPcts, prevCurMinY, prevCurMaxY, 0, 0, prevCurSgpa, prevCurCgpa);
+                } else if (trendOpen && gradedMets.length > prevCount) {
+                    playCascadeOpen(gradedMets);
+                }
+            }
+        } else {
+            trAnim.lastGradedList = gradedMets;
+            trAnim.targetSgpa = nextTargetSgpa;
+            trAnim.targetCgpa = nextTargetCgpa;
+            trAnim.targetMinY = nextBounds.minY;
+            trAnim.targetMaxY = nextBounds.maxY;
+            ensureSparkDom(gradedMets);
+
+            if (prevPhase === 'removing' && trendOpen && gradedMets.length >= 2) {
+                trAnim.xPcts = trAnim.targetXPcts.slice();
+                playSmoothAddSegment(gradedMets, prevCurXPcts, prevCurMinY, prevCurMaxY, prevTrailP, prevTrailingFade, prevCurSgpa, prevCurCgpa);
+            } else if (trendOpen && !trAnim.wasOpen) {
+                cancelMorphAnim();
+                trAnim.curSgpa = nextTargetSgpa.slice();
+                trAnim.curCgpa = nextTargetCgpa.slice();
+                trAnim.curMinY = nextBounds.minY;
+                trAnim.curMaxY = nextBounds.maxY;
+                paintGeometry(gradedMets);
+                playCascadeOpen(gradedMets);
+            } else if (!trendOpen && trAnim.wasOpen) {
+                cancelDrawAnim();
+                if (valuesChanged) morphTrendTo(gradedMets, prevTargetSgpa);
+                else paintGeometry(gradedMets);
+            } else if (valuesChanged) {
+                morphTrendTo(gradedMets, prevTargetSgpa);
+            } else {
+                paintGeometry(gradedMets);
+            }
+        }
+
+        // Update active node/label states & right-side cumulative delta/subtitle
+        if (!(topologyChanged && trendOpen && prevKey !== null && prevCount === gradedMets.length + 1 && prevKey.startsWith(gradedKey + ','))) {
+            syncMetaAndActive();
+        }
+
+        trAnim.wasOpen = trendOpen;
+
+        // Update semester header surgically so .ff-letter-dock-btn stays mounted
+        semTitleEl.textContent = sem.name;
+
+        const numSimSgpa = parseNumGpa(sem.sgpa);
+        const numBaseSgpa = parseNumGpa(baseSem.sgpa);
+        const numSimCgpa = parseNumGpa(sem.cgpa);
+        const numBaseCgpa = parseNumGpa(baseSem.cgpa);
+        const priorGraded = gradedMets.filter(g => g.idx < currentSemesterIndex);
+        const prevGraded = priorGraded.length > 0 ? priorGraded[priorGraded.length - 1] : null;
+
+        if (numSimSgpa !== null && prevGraded) {
+            const sd = numSimSgpa - prevGraded.sgpa;
+            if (Math.abs(sd) >= 0.005) {
+                const up = sd > 0;
+                semDeltaSlot.innerHTML = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '&#9650; +' : '&#9660; '}${sd.toFixed(2)} vs ${esc(prevGraded.m.name)}</span>`;
+            } else {
+                semDeltaSlot.innerHTML = '';
+            }
+        } else {
+            semDeltaSlot.innerHTML = '';
+        }
+
+        crStatsEl.innerHTML =
+            `<span class="ff-sem-cr-item" title="Semester Credit Hours: ${sem.semCrHrs}">Semester Cr: <strong>${sem.semCrHrs}</strong></span>` +
+            `<span class="ff-sem-cr-item" title="Total Credit Hours: ${sem.cumCrHrs} Attempted | ${sem.cumEarnedCrHrs} Earned">Total Cr: <strong>${sem.cumCrHrs}</strong></span>`;
+
+        sgpaValEl.textContent = sem.sgpa;
+        cgpaValEl.textContent = sem.cgpa;
+
+        const isSgpaProjected = numBaseSgpa === null && numSimSgpa !== null;
+        const isCgpaProjected = numBaseCgpa === null && numSimCgpa !== null;
+        const sgpaDiff = (numSimSgpa !== null && numBaseSgpa !== null) ? (numSimSgpa - numBaseSgpa) : 0;
+        const cgpaDiff = (numSimCgpa !== null && numBaseCgpa !== null) ? (numSimCgpa - numBaseCgpa) : 0;
+
+        sgpaRingEl.classList.toggle('ff-ring-sim-proj', isSgpaProjected);
+        sgpaRingEl.classList.toggle('ff-ring-sim-up', !isSgpaProjected && sgpaDiff >= 0.005);
+        sgpaRingEl.classList.toggle('ff-ring-sim-down', !isSgpaProjected && sgpaDiff <= -0.005);
+        if (isSgpaProjected) {
+            sgpaDeltaEl.innerHTML = `<span class="ff-tr-delta-pill is-proj">Est.</span>`;
+        } else if (Math.abs(sgpaDiff) >= 0.005) {
+            const up = sgpaDiff > 0;
+            sgpaDeltaEl.innerHTML = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '+' : ''}${sgpaDiff.toFixed(2)}</span>`;
+        } else {
+            sgpaDeltaEl.innerHTML = '';
+        }
+
+        cgpaRingEl.classList.toggle('ff-ring-sim-proj', isCgpaProjected);
+        cgpaRingEl.classList.toggle('ff-ring-sim-up', !isCgpaProjected && cgpaDiff >= 0.005);
+        cgpaRingEl.classList.toggle('ff-ring-sim-down', !isCgpaProjected && cgpaDiff <= -0.005);
+        if (isCgpaProjected) {
+            cgpaDeltaEl.innerHTML = `<span class="ff-tr-delta-pill is-proj">Est.</span>`;
+        } else if (Math.abs(cgpaDiff) >= 0.005) {
+            const up = cgpaDiff > 0;
+            cgpaDeltaEl.innerHTML = `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '+' : ''}${cgpaDiff.toFixed(2)}</span>`;
+        } else {
+            cgpaDeltaEl.innerHTML = '';
+        }
+
+        // Update whisper-quiet inline toolbar (contextual Predict from Marks on in-progress terms)
+        const filterPillsHtml = buildFilterPillsHtml(sem);
+        const hasUngradedCourses = (baseSem.courses || []).some(isUngradedTranscriptCourse);
+        const hasMarksForSem = Object.keys(marksMeta).some(k => k.startsWith(`${currentSemesterIndex}:`));
+        const marksBtnLabel = isFetchingMarks ? 'Fetching…' : (hasMarksForSem ? 'Sync Marks' : 'Predict from Marks');
+        const marksBtnHtml = hasUngradedCourses
+            ? `<button type="button" class="ff-tr-marks-btn${isFetchingMarks ? ' is-loading' : ''}" data-fetch-marks="1"${isFetchingMarks ? ' disabled' : ''} title="Pull live predicted grades from your Marks tab">` +
+                  `<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>` +
+                  `<span>${marksBtnLabel}</span>` +
+              `</button>`
+            : '';
+
+        const actionsHtml =
+            (fetchStatusMsg ? `<span class="ff-tr-fetch-note">${esc(fetchStatusMsg)}</span>` : '') +
+            marksBtnHtml +
+            (gradeFilter !== 'ALL' ? `<button type="button" class="ff-tr-reset-btn" data-clear-filter="1">Clear</button>` : '') +
+            (simCount > 0 ? `<span class="ff-tr-sim-tag">What-If &middot; ${simCount} changed</span><button type="button" class="ff-tr-reset-btn" data-reset-sim="1">Reset</button>` : '');
+
+        const isToolbarEmpty = !filterPillsHtml && !actionsHtml;
+        toolbarEl.classList.toggle('is-empty', isToolbarEmpty);
+        toolbarEl.innerHTML = isToolbarEmpty ? '' : `${filterPillsHtml || '<span></span>'}<div class="ff-tr-sim-actions">${actionsHtml}</div>`;
+
+        toolbarEl.querySelectorAll('[data-filter]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const f = btn.getAttribute('data-filter');
+                gradeFilter = (gradeFilter === f && f !== 'ALL') ? 'ALL' : f;
+                openPopoverKey = null;
+                updateView();
+            });
+        });
+        const fetchMarksBtn = toolbarEl.querySelector('[data-fetch-marks]');
+        if (fetchMarksBtn) {
+            fetchMarksBtn.addEventListener('click', async () => {
+                if (isFetchingMarks) return;
+                isFetchingMarks = true;
+                fetchStatusMsg = '';
+                openPopoverKey = null;
+                const reqSeq = ++fetchSeq;
+                const targetIdx = currentSemesterIndex;
+                updateView();
+
+                const res = await fetchMarksForTranscriptSemester(semesters[targetIdx].name, { forceLive: hasMarksForSem });
+                if (reqSeq !== fetchSeq) return;
+                isFetchingMarks = false;
+
+                if (!res || !res.ok) {
+                    const r = res && res.reason;
+                    fetchStatusMsg = r === 'auth'
+                        ? 'Session expired — reload Flex'
+                        : r === 'timeout'
+                            ? 'Flex timed out — try again'
+                            : r === 'network'
+                                ? 'Could not reach Flex — try again'
+                                : 'No marks found for this term';
+                    updateView();
+                    return;
+                }
+
+                const mapped = mapMarksDataToTranscriptOverrides(semesters[targetIdx], targetIdx, res.marksData);
+                const semPrefix = `${targetIdx}:`;
+                Object.keys(marksMeta).forEach(k => {
+                    if (k.startsWith(semPrefix)) delete marksMeta[k];
+                });
+                Object.keys(overrides).forEach(k => {
+                    if (k.startsWith(semPrefix)) {
+                        const cIdx = parseInt(k.split(':')[1], 10);
+                        const bc = semesters[targetIdx].courses[cIdx];
+                        if (bc && isUngradedTranscriptCourse(bc)) delete overrides[k];
+                    }
+                });
+                Object.assign(overrides, mapped.overridesMap);
+                Object.assign(marksMeta, mapped.marksMetaMap);
+
+                const fallbackNote = res.source === 'archive-fallback' ? ' · saved Marks' : '';
+                if (mapped.matchedCount === 0) {
+                    fetchStatusMsg = 'No graded assessments on Marks yet';
+                } else if (mapped.skippedUngradedCount > 0) {
+                    fetchStatusMsg = `${mapped.matchedCount} of ${mapped.totalUngradedCourses} from Marks · ${mapped.skippedUngradedCount} ungraded${fallbackNote}`;
+                } else {
+                    fetchStatusMsg = `${mapped.matchedCount} predicted from Marks${fallbackNote}`;
+                }
+                updateView();
+            });
+        }
+        const clearFilterBtn = toolbarEl.querySelector('[data-clear-filter]');
+        if (clearFilterBtn) {
+            clearFilterBtn.addEventListener('click', () => {
+                gradeFilter = 'ALL';
+                openPopoverKey = null;
+                updateView();
+            });
+        }
+        const resetSimBtn = toolbarEl.querySelector('[data-reset-sim]');
+        if (resetSimBtn) {
+            resetSimBtn.addEventListener('click', () => {
+                Object.keys(overrides).forEach(k => delete overrides[k]);
+                Object.keys(marksMeta).forEach(k => delete marksMeta[k]);
+                fetchStatusMsg = '';
+                openPopoverKey = null;
+                updateView();
+            });
+        }
+
+        // Render 2-Column Bento Course Grid
+        bentoGrid.innerHTML = '';
+        sem.courses.forEach((c, cIdx) => {
+            const baseCourse = baseSem.courses[cIdx] || c;
+            const key = `${currentSemesterIndex}:${cIdx}`;
+            const cr = parseFloat(c.crhrs) || 0;
+            const pts = parseFloat(c.points) || 0;
+            const gs = gradeStyle(c.grade);
+            const tier = getGradeTierKey(c.grade);
+            const simulatable = isSimulatableTranscriptCourse(baseCourse);
+            const isPopOpen = simulatable && openPopoverKey === key;
+            const grp = trGradeGroup(c.grade);
+            const isDimmed = gradeFilter !== 'ALL' && grp !== gradeFilter;
+
+            const weightPct = (cr > 0 && sem.gpaCrHrs > 0 && isGpaGrade(c.grade, c.remarks, c.type, c))
+                ? ((cr / sem.gpaCrHrs) * 100).toFixed(1) + '% weight'
+                : '';
+            const contribPts = (cr > 0 && sem.gpaCrHrs > 0 && isGpaGrade(c.grade, c.remarks, c.type, c) && pts >= 0)
+                ? '+' + ((pts * cr) / sem.gpaCrHrs).toFixed(3) + ' pts'
+                : '';
+
+            const gpaText = isGpaGrade(c.grade, c.remarks, c.type, c)
+                ? pts.toFixed(2) + ' <span class="ff-subject-gpa-unit">GPA</span>'
+                : '<span class="ff-subject-gpa-na">N/A</span>';
+
+            const labBadgeHtml = isLabCourse(baseCourse)
+                ? '<span class="ff-tr-lab-pill">Lab</span>'
+                : '';
+
+            let repeatBadgeHtml = '';
+            if (baseCourse._isRepeat) {
+                const repLabel = baseCourse._repeatCount > 1 ? `Repeat &times;${baseCourse._repeatCount}` : 'Repeat';
+                const repTitle = (baseCourse._prevGrade && baseCourse._prevSemName)
+                    ? `Repeated course — replaces ${baseCourse._prevGrade} in ${baseCourse._prevSemName} in CGPA`
+                    : 'Repeated course — latest grade replaces earlier attempt in CGPA';
+                repeatBadgeHtml = `<span class="ff-repeat-pill ff-tr-repeat-inline" title="${esc(repTitle)}">${repLabel}</span>`;
+            }
+
+            const badgeHtml = simulatable
+                ? `<button type="button" class="ff-tr-grade-btn ff-grade-badge" data-grade-tier="${tier}" data-open-pop="${key}" aria-expanded="${isPopOpen ? 'true' : 'false'}" aria-label="Grade ${esc(c.grade)} for ${esc(c.name)}. Click to simulate." title="Click to simulate a different grade" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">` +
+                      `<span>${esc(c.grade || '—')}</span>` +
+                      `<svg class="ff-tr-caret" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>` +
+                  `</button>`
+                : `<div class="ff-tr-grade-static ff-grade-badge" data-grade-tier="${tier}" title="Non-GPA grade — excluded from SGPA/CGPA simulation" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">${esc(c.grade || '—')}</div>`;
+
+            let footerLeftHtml = '';
+            if (c._isSimulated && c._origWasUngraded) {
+                const meta = marksMeta[key];
+                const curUpper = String(c.grade || '').trim().toUpperCase();
+                const origDisp = esc(c._origGrade || 'I');
+                const isFromMarksUnchanged = Boolean(meta && meta.predictedGrade === curUpper);
+                if (isFromMarksUnchanged) {
+                    footerLeftHtml =
+                        `<div class="ff-tr-sim-diff">` +
+                            `<span class="ff-tr-marks-pill" title="${meta.gradedWeight.toFixed(1)}% weight graded on Marks tab">Marks ${meta.pct.toFixed(1)}%</span>` +
+                            `<span class="ff-tr-orig-to-sim">${origDisp} &rarr; ${esc(c.grade)}</span>` +
+                        `</div>`;
+                } else {
+                    const marksTip = meta ? ` title="Marks tab currently at ${meta.pct.toFixed(1)}% (${esc(meta.predictedGrade)})"` : '';
+                    footerLeftHtml =
+                        `<div class="ff-tr-sim-diff">` +
+                            `<span class="ff-tr-orig-to-sim"${marksTip}>${origDisp} &rarr; ${esc(c.grade)}</span>` +
+                            (contribPts ? `<span class="ff-tr-dot">&bull;</span><span class="ff-tr-contrib">${contribPts}</span>` : '') +
+                        `</div>`;
+                }
+            } else if (c._isSimulated) {
+                const courseSgpaDiff = sem.gpaCrHrs > 0 ? ((pts - (c._origPts || 0)) * cr) / sem.gpaCrHrs : 0;
+                const up = courseSgpaDiff >= 0;
+                const supersededHtml = baseCourse._supersededBySem
+                    ? `<span class="ff-tr-superseded" title="This attempt was later repeated in ${esc(baseCourse._supersededBySem)}; later attempt governs final CGPA">Replaced in ${esc(baseCourse._supersededBySem)}</span>`
+                    : '';
+                footerLeftHtml =
+                    `<div class="ff-tr-sim-diff">` +
+                        `<span class="ff-tr-orig-to-sim">${esc(c._origGrade)} &rarr; ${esc(c.grade)}</span>` +
+                        `<span class="ff-tr-delta-pill ${up ? 'is-up' : 'is-down'}">${up ? '+' : ''}${courseSgpaDiff.toFixed(3)} SGPA</span>` +
+                        supersededHtml +
+                    `</div>`;
+            } else if (weightPct) {
+                footerLeftHtml =
+                    `<div class="ff-tr-card-stats">` +
+                        `<span class="ff-tr-weight">${weightPct}</span>` +
+                        (contribPts ? `<span class="ff-tr-dot">&bull;</span><span class="ff-tr-contrib">${contribPts}</span>` : '') +
+                    `</div>`;
+            } else {
+                footerLeftHtml = `<span class="ff-tr-nongpa-note">${isUngradedTranscriptCourse(baseCourse) ? 'In progress' : (isNonCreditCourse(baseCourse) ? 'Non-credit course' : 'Excluded from GPA')}</span>`;
+            }
+
+            let popoverHtml = '';
+            if (isPopOpen) {
+                const origUpper = String(baseCourse.grade || '').trim().toUpperCase();
+                const origLabel = baseCourse.grade || 'I';
+                const curUpper = String(c.grade || '').trim().toUpperCase();
+                const optsHtml = GPA_TIERS.map(t => {
+                    const isSel = t.label === curUpper;
+                    const isOrig = t.label === origUpper;
+                    const cls = `ff-tr-pop-opt${isSel ? ' is-selected' : ''}${isOrig ? ' is-original' : ''}`;
+                    return `<button type="button" class="${cls}" data-pick-key="${key}" data-pick-grade="${esc(t.label)}" title="${isOrig ? 'Original grade' : 'Simulate ' + esc(t.label)}">` +
+                        `<span>${esc(t.label)}</span>` +
+                        `<span class="ff-tr-pop-pts">${t.gpa.toFixed(2)}</span>` +
+                        `</button>`;
+                }).join('');
+
+                popoverHtml =
+                    `<div class="ff-tr-grade-popover" role="dialog" aria-label="Simulate grade for ${esc(c.name)}">` +
+                        `<div class="ff-tr-pop-head">` +
+                            `<strong>What-If Grade</strong>` +
+                            `<span>Actual: <strong>${esc(origLabel)}</strong></span>` +
+                        `</div>` +
+                        `<div class="ff-tr-pop-grid">${optsHtml}</div>` +
+                        (c._isSimulated ? `<button type="button" class="ff-tr-reset-btn ff-tr-pop-restore" data-restore-key="${key}">Restore ${esc(origLabel)}</button>` : '') +
+                    `</div>`;
+            }
+
+            const card = document.createElement('article');
+            card.className = 'ff-tr-card' +
+                (c._isSimulated ? ' is-simulated' : '') +
+                (isDimmed ? ' is-dimmed' : '') +
+                (isPopOpen ? ' is-popover-open' : '');
+            card.setAttribute('data-grade-tier', tier);
+            card.innerHTML =
+                `<div class="ff-tr-card-top">` +
+                    `<div class="ff-tr-card-main">` +
+                        `<div class="ff-tr-card-title">${esc(c.name)}</div>` +
+                        `<div class="ff-tr-card-meta">` +
+                            `<span>${esc(c.code)} &middot; ${cr} Cr</span>` +
+                            labBadgeHtml +
+                            repeatBadgeHtml +
+                        `</div>` +
+                    `</div>` +
+                    badgeHtml +
+                `</div>` +
+                `<div class="ff-tr-card-footer">` +
+                    footerLeftHtml +
+                    `<span class="ff-subject-gpa">${gpaText}</span>` +
+                `</div>` +
+                popoverHtml;
+
+            bentoGrid.appendChild(card);
+        });
+
+        // Wire What-If badge & popover interactions
+        bentoGrid.querySelectorAll('[data-open-pop]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const key = btn.getAttribute('data-open-pop');
+                openPopoverKey = openPopoverKey === key ? null : key;
+                updateView();
+            });
+        });
+        bentoGrid.querySelectorAll('.ff-tr-grade-popover').forEach(pop => {
+            pop.addEventListener('click', (e) => e.stopPropagation());
+        });
+        bentoGrid.querySelectorAll('[data-pick-key]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-pick-key');
+                const grade = btn.getAttribute('data-pick-grade');
+                const parts = key.split(':');
+                const sIdx = parseInt(parts[0], 10);
+                const cIdx = parseInt(parts[1], 10);
+                const baseCourse = semesters[sIdx] && semesters[sIdx].courses && semesters[sIdx].courses[cIdx];
+                if (baseCourse && String(baseCourse.grade || '').trim().toUpperCase() === grade) {
+                    delete overrides[key];
+                    delete marksMeta[key];
+                } else {
+                    overrides[key] = grade;
+                }
+                openPopoverKey = null;
+                updateView();
+            });
+        });
+        bentoGrid.querySelectorAll('[data-restore-key]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-restore-key');
+                delete overrides[key];
+                delete marksMeta[key];
+                openPopoverKey = null;
+                updateView();
+            });
+        });
+
+        // Attach celebratory transcript letter only when semester changes (avoids flickering on simulation)
+        if (window.ffAttachTranscriptLetter && lastLetterSemIdx !== currentSemesterIndex) {
+            lastLetterSemIdx = currentSemesterIndex;
+            window.ffAttachTranscriptLetter(mainCard, semesters[currentSemesterIndex]);
+        }
+    }
+
+    function onDocClick() {
+        if (openPopoverKey) {
+            openPopoverKey = null;
+            updateView();
+        }
+    }
+    function onDocKeydown(e) {
+        if (e.key === 'Escape' && openPopoverKey) {
+            openPopoverKey = null;
+            updateView();
+        }
+    }
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKeydown);
+    _ffTranscriptCleanup = () => {
+        cancelAllTrendAnims();
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onDocKeydown);
+    };
+
+    root.appendChild(tabsBar);
+    root.appendChild(drawerShell);
     root.appendChild(mainCard);
-    
+
     // Select the last semester by default (most recent)
     if (semesters.length > 0) {
-        renderSemester(semesters.length - 1);
+        updateView();
     }
 }
 window.renderMarksDashboard = renderMarksDashboard;
@@ -5579,6 +7455,8 @@ let _gpaPlannerKey = 'default::unknown';
 
 function debounceSaveSelections() {
     const saveKey = _gpaPlannerKey;
+    const snapSelections = { ..._gpaSelections };
+    const snapUnlocked = { ..._gpaUnlocked };
     clearTimeout(_gpaSaveTimer);
     _gpaSaveTimer = setTimeout(() => {
         try {
@@ -5587,8 +7465,8 @@ function debounceSaveSelections() {
                     ? res.ff_gpa_planner_state
                     : {};
                 stateMap[saveKey] = {
-                    selections: _gpaSelections,
-                    unlocked: _gpaUnlocked
+                    selections: snapSelections,
+                    unlocked: snapUnlocked
                 };
                 chrome.storage.local.set({ ff_gpa_planner_state: stateMap });
             });
@@ -5735,13 +7613,20 @@ window.ffToggleGpaPlanner = function(marksData) {
 
         const cleanSelections = () => {
             const activeCodes = getPlannerActiveCodes();
+            let dirty = false;
             Object.keys(_gpaSelections).forEach(k => {
-                if (!activeCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) delete _gpaSelections[k];
+                if (!activeCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) {
+                    delete _gpaSelections[k];
+                    dirty = true;
+                }
             });
             Object.keys(_gpaUnlocked).forEach(k => {
-                if (!activeCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) delete _gpaUnlocked[k];
+                if (!activeCodes.has(k) || (_gpaNcCache && _gpaNcCache[k])) {
+                    delete _gpaUnlocked[k];
+                    dirty = true;
+                }
             });
-            debounceSaveSelections();
+            if (dirty) debounceSaveSelections();
         };
         cleanSelections();
 
@@ -5895,14 +7780,23 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             ungradedWeight,
             overallPct: currentPct
         } = computeCourseStats(course);
+        const isUngradedMarks = gradedWeight <= 0.001;
         const currentTier = pctToGrade(currentPct);
 
-        let selectedGpa = _gpaSelections[code];
-        if (selectedGpa === undefined || selectedGpa === 'I' || typeof selectedGpa !== 'number' || Number.isNaN(selectedGpa)) {
-            selectedGpa = currentTier.gpa;
+        let selectedGpa;
+        if (isUngradedMarks) {
+            const savedSel = _gpaSelections[code];
+            if (savedSel === 'I') selectedGpa = null;
+            else if (typeof savedSel === 'number' && !Number.isNaN(savedSel)) selectedGpa = savedSel;
+            else selectedGpa = null;
+        } else {
+            selectedGpa = _gpaSelections[code];
+            if (selectedGpa === undefined || selectedGpa === 'I' || typeof selectedGpa !== 'number' || Number.isNaN(selectedGpa)) {
+                selectedGpa = currentTier.gpa;
+            }
         }
         coursesData.push({ code, cr, currentPct, ungradedWeight, selectedGpa, currentTier, totalObtained });
-        const isLocked = (ungradedWeight <= 0.01) && !_gpaUnlocked[code];
+        const isLocked = !isUngradedMarks && (ungradedWeight <= 0.01) && !_gpaUnlocked[code];
         if (isLocked) {
             // Force selected GPA to exactly what was achieved since no weight remains
             selectedGpa = currentTier.gpa;
@@ -5914,7 +7808,7 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
         const maxRoundedPct = Math.round(maxPossibleAbsolutePct);
         const uniqueTiers = GPA_PLANNER_UNIQUE_TIERS;
 
-        const hasRestrictions = (ungradedWeight <= 0.01) || uniqueTiers.some(t => !(maxRoundedPct >= t.pct || t.gpa <= currentTier.gpa));
+        const hasRestrictions = !isUngradedMarks && ((ungradedWeight <= 0.01) || uniqueTiers.some(t => !(maxRoundedPct >= t.pct || t.gpa <= currentTier.gpa)));
         let unlockIconHtml = '';
         if (hasRestrictions) {
             const svgLock = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
@@ -5926,6 +7820,10 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
             }
         }
 
+        const selectClass = selectedGpa === null
+            ? ' ff-gpa-select-i'
+            : (selectedGpa === 0 ? ' ff-gpa-select-f' : '');
+
         html += `
             <div class="ff-planner-row">
                 <div class="ff-planner-row-info">
@@ -5934,15 +7832,17 @@ function renderGpaPlannerUI(marksData, sidebar, opts = {}) {
                 </div>
                 <div class="ff-planner-row-action" style="display:flex; align-items:center; gap:8px;">
                     ${unlockIconHtml}
-                    <select class="ff-gpa-select${selectedGpa === 0 ? ' ff-gpa-select-f' : ''}" data-code="${esc(code)}" ${isLocked ? 'disabled' : ''}>
+                    <select class="ff-gpa-select${selectClass}" data-code="${esc(code)}" ${isLocked ? 'disabled' : ''}>
         `;
 
-        if (currentTier.gpa === 0) {
+        if (isUngradedMarks || selectedGpa === null) {
+            html += `<option value="I" ${selectedGpa === null ? 'selected' : ''}>I (Ungraded)</option>`;
+        } else if (currentTier.gpa === 0) {
             html += `<option value="0" hidden disabled ${selectedGpa === 0 ? 'selected' : ''}>F (0.00)</option>`;
         }
 
         uniqueTiers.forEach(t => {
-            const isPossible = maxRoundedPct >= t.pct || t.gpa <= currentTier.gpa || _gpaUnlocked[code];
+            const isPossible = isUngradedMarks || maxRoundedPct >= t.pct || t.gpa <= currentTier.gpa || _gpaUnlocked[code];
             const labelText = `${t.label} (${t.gpa.toFixed(2)})`;
             if (isPossible || t.gpa === currentTier.gpa) {
                 html += `<option value="${t.gpa}" ${selectedGpa === t.gpa ? 'selected' : ''}>${labelText}</option>`;

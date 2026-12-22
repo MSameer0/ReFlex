@@ -3399,6 +3399,236 @@ suite('Email', '4. worker.js hashes email rate-limit keys via sha256Prefix and i
     assert.ok(!workerSrc.includes('BREVO_API_KEY_3'), 'worker.js must not reference deleted BREVO_API_KEY_3');
 });
 
+suite('CGPA', '14. Transcript repeat provenance & What-If simulation preserve immutability and repeat deduplication', () => {
+    const semesters = [
+        {
+            name: 'Fall 2024',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'F', points: '0.00', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'MT1001', name: 'Calculus', grade: 'A', points: '4.00', crhrs: '3', type: 'Core', remarks: '' }
+            ]
+        },
+        {
+            name: 'Spring 2025',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'B+', points: '3.33', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'CS1002', name: 'OOP', grade: 'A-', points: '3.67', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'SS1001', name: 'Seminar', grade: 'S', points: '0.00', crhrs: '0', type: 'Non-Credit', remarks: 'NC' },
+                { code: 'HS1001', name: 'Withdrawn Course', grade: 'W', points: '0.00', crhrs: '3', type: 'Core', remarks: '' }
+            ]
+        }
+    ];
+
+    cgpa.computeTranscriptSemesterMetrics(semesters);
+
+    // Repeat provenance on base metrics
+    assert.strictEqual(semesters[1].courses[0]._isRepeat, true);
+    assert.strictEqual(semesters[1].courses[0]._prevGrade, 'F');
+    assert.strictEqual(semesters[1].courses[0]._prevSemName, 'Fall 2024');
+    assert.strictEqual(semesters[0].courses[0]._supersededBySem, 'Spring 2025');
+    assert.strictEqual(semesters[1].courses[1]._prevGrade, null);
+
+    const baseSem1Sgpa = semesters[1].sgpa;
+    const baseSem1Cgpa = semesters[1].cgpa;
+
+    // 1. Upgrading a repeated course replaces earlier attempt in CGPA without double-counting credits
+    const simRepeatUp = cgpa.computeSimulatedTranscriptMetrics(semesters, { '1:0': 'A' });
+    const expectedRepeatUpSgpa = ((4.00 * 3 + 3.67 * 3) / 6).toFixed(2);
+    const expectedRepeatUpCgpa = ((4.00 * 3 + 4.00 * 3 + 3.67 * 3) / 9).toFixed(2);
+    assert.strictEqual(simRepeatUp[1].sgpa, expectedRepeatUpSgpa);
+    assert.strictEqual(simRepeatUp[1].cgpa, expectedRepeatUpCgpa);
+    assert.strictEqual(simRepeatUp[1].courses[0]._isSimulated, true);
+    assert.strictEqual(simRepeatUp[1].courses[0]._origGrade, 'B+');
+
+    // 2. Downgrading a course lowers SGPA and CGPA accurately
+    const simDown = cgpa.computeSimulatedTranscriptMetrics(semesters, { '1:1': 'C' });
+    const expectedDownSgpa = ((3.33 * 3 + 2.00 * 3) / 6).toFixed(2);
+    const expectedDownCgpa = ((4.00 * 3 + 3.33 * 3 + 2.00 * 3) / 9).toFixed(2);
+    assert.strictEqual(simDown[1].sgpa, expectedDownSgpa);
+    assert.strictEqual(simDown[1].cgpa, expectedDownCgpa);
+
+    // 3. Simulating an earlier superseded attempt updates its own SGPA without changing final CGPA
+    const simSuperseded = cgpa.computeSimulatedTranscriptMetrics(semesters, { '0:0': 'A' });
+    assert.strictEqual(simSuperseded[0].sgpa, '4.00');
+    assert.strictEqual(simSuperseded[1].cgpa, baseSem1Cgpa);
+
+    // 4. Non-GPA / withdrawn / non-credit courses ignore overrides
+    const simNonGpa = cgpa.computeSimulatedTranscriptMetrics(semesters, { '1:2': 'A', '1:3': 'A' });
+    assert.strictEqual(simNonGpa[1].courses[2].grade, 'S');
+    assert.strictEqual(simNonGpa[1].courses[2]._isSimulated, false);
+    assert.strictEqual(simNonGpa[1].courses[3].grade, 'W');
+    assert.strictEqual(simNonGpa[1].courses[3]._isSimulated, false);
+    assert.strictEqual(simNonGpa[1].sgpa, baseSem1Sgpa);
+
+    // 5. Base semesters remain completely un-mutated
+    assert.strictEqual(semesters[1].courses[0].grade, 'B+');
+    assert.strictEqual(semesters[1].courses[1].grade, 'A-');
+    assert.strictEqual(semesters[0].courses[0].grade, 'F');
+    assert.strictEqual(semesters[1].sgpa, baseSem1Sgpa);
+    assert.strictEqual(semesters[1].cgpa, baseSem1Cgpa);
+
+    // 6. Trailing ungraded semester reports sgpa='—' and inherits prior CGPA without distorting graded metrics
+    const withUngraded = semesters.concat([
+        {
+            name: 'Fall 2025',
+            courses: [
+                { code: 'CS2001', name: 'Data Structures', grade: '-', points: '', crhrs: '3', type: 'Core', remarks: '' }
+            ]
+        }
+    ]);
+    cgpa.computeTranscriptSemesterMetrics(withUngraded);
+    assert.strictEqual(withUngraded[2].sgpa, '—');
+    assert.strictEqual(withUngraded[2].cgpa, baseSem1Cgpa);
+});
+
+suite('CGPA', '15. In-progress (I) transcript prediction, Marks mapping & repeat retake projection', () => {
+    // Simulatable classification rules
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'CS1001', crhrs: '3', grade: 'A', type: 'Core', remarks: '' }), true);
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'CS2001', crhrs: '3', grade: 'I', type: 'Core', remarks: '' }), true);
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'CL2001', crhrs: '1', grade: '-', type: 'Core', remarks: '' }), true);
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'MT2001', crhrs: '3', grade: '—', type: 'Core', remarks: '' }), true);
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'HS1001', crhrs: '3', grade: 'W', type: 'Core', remarks: '' }), false);
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'SS1001', crhrs: '0', grade: 'I', type: 'Core', remarks: '' }), false);
+    assert.strictEqual(cgpa.isSimulatableTranscriptCourse({ code: 'SS1002', crhrs: '1', grade: 'S', type: 'Non-Credit', remarks: 'NC' }), false);
+    assert.strictEqual(cgpa.isUngradedTranscriptCourse({ code: 'CS2001', crhrs: '3', grade: 'I', type: 'Core', remarks: '' }), true);
+    assert.strictEqual(cgpa.isUngradedTranscriptCourse({ code: 'CS1001', crhrs: '3', grade: 'A', type: 'Core', remarks: '' }), false);
+
+    // 2-semester transcript: Fall 2025 finalized + Spring 2026 in-progress (with repeat of CS1005)
+    const semesters = [
+        {
+            name: 'Fall 2025',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'A', points: '4.00', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'CS1005', name: 'DLD', grade: 'D', points: '1.00', crhrs: '3', type: 'Core', remarks: '' }
+            ]
+        },
+        {
+            name: 'Spring 2026',
+            courses: [
+                { code: 'CS2001', name: 'Data Structures', grade: 'I', points: '', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'CS1005', name: 'DLD', grade: 'I', points: '', crhrs: '3', type: 'Core', remarks: '' },
+                { code: 'MT2003', name: 'Linear Algebra', grade: 'I', points: '', crhrs: '3', type: 'Core', remarks: '' }
+            ]
+        }
+    ];
+    cgpa.computeTranscriptSemesterMetrics(semesters);
+    assert.strictEqual(semesters[1].sgpa, '—');
+    assert.strictEqual(semesters[1].cgpa, '2.50');
+
+    // Overriding 2 of 3 I courses (including the repeat CS1005) ignores untouched MT2003 & replaces prior D
+    const sim = cgpa.computeSimulatedTranscriptMetrics(semesters, { '1:0': 'A-', '1:1': 'B+' });
+    assert.strictEqual(sim[1].sgpa, ((3.67 * 3 + 3.33 * 3) / 6).toFixed(2));
+    assert.strictEqual(sim[1].cgpa, ((4.00 * 3 + 3.67 * 3 + 3.33 * 3) / 9).toFixed(2));
+    assert.strictEqual(sim[1].courses[0]._origWasUngraded, true);
+    assert.strictEqual(sim[1].courses[0]._isSimulated, true);
+    assert.strictEqual(sim[1].courses[2].grade, 'I');
+    assert.strictEqual(sim[1].courses[2]._isSimulated, false);
+
+    // Clearing overrides snaps Spring 2026 cleanly back to I / '—' / 2.50
+    const cleared = cgpa.computeSimulatedTranscriptMetrics(semesters, {});
+    assert.strictEqual(cleared[1].sgpa, '—');
+    assert.strictEqual(cleared[1].cgpa, '2.50');
+
+    // mapMarksDataToTranscriptOverrides maps graded Marks courses via pctToGrade and skips 0%-graded courses
+    const sampleMarks = [
+        {
+            name: 'CS2001 - Data Structures',
+            categories: [
+                {
+                    name: 'Sessional-I',
+                    givenWeightage: 15,
+                    givenObtained: null,
+                    items: [{ label: '1', obtained: 12.63, total: 15, weight: 15, avg: 10 }]
+                }
+            ]
+        },
+        {
+            name: 'MT2003 - Linear Algebra',
+            categories: [
+                {
+                    name: 'Quiz',
+                    givenWeightage: 10,
+                    givenObtained: null,
+                    items: [{ label: '1', obtained: null, total: 10, weight: 10, avg: null }]
+                }
+            ]
+        }
+    ];
+    const mapped = cgpa.mapMarksDataToTranscriptOverrides(semesters[1], 1, sampleMarks, {
+        applyBestOfN: wHelpers.applyBestOfNPreprocessing,
+        reconcileWeights: wHelpers.reconcileCategoryWeights,
+        computeCourseStats: wHelpers.computeCourseStats
+    });
+    assert.strictEqual(mapped.totalUngradedCourses, 3);
+    assert.strictEqual(mapped.matchedCount, 1);
+    assert.strictEqual(mapped.skippedUngradedCount, 2); // MT2003 (0% graded) + CS1005 (not in sampleMarks)
+    assert.strictEqual(mapped.overridesMap['1:0'], 'A-'); // 12.63/15 = 84.2% -> A-
+    approxEqual(mapped.marksMetaMap['1:0'].pct, 84.2, 1e-6);
+    assert.strictEqual(mapped.overridesMap['1:2'], undefined);
+});
+
+suite('UI', 'Transcript minimalist bento grid, inline sparkline drawer, Marks prediction & GPA Planner class preservation', () => {
+    const contentSrc = readRootFile('src/content/content.js');
+    const cssSrc = readRootFile('src/content/styles.css');
+
+    // JS checks
+    assert.ok(contentSrc.includes('function computeSimulatedTranscriptMetrics('), 'content.js must define computeSimulatedTranscriptMetrics');
+    assert.ok(contentSrc.includes('function isSimulatableTranscriptCourse('), 'content.js must define isSimulatableTranscriptCourse');
+    assert.ok(contentSrc.includes('function mapMarksDataToTranscriptOverrides('), 'content.js must define mapMarksDataToTranscriptOverrides');
+    assert.ok(contentSrc.includes('PARSE_SEMESTER_HTML'), 'Transcript Marks fetch must reuse PARSE_SEMESTER_HTML');
+    assert.ok(contentSrc.includes('let trendOpen = false;'), 'Transcript trend drawer must default to collapsed so courses stay above the fold');
+    assert.ok(contentSrc.includes('ff-tr-spark-btn'), 'Transcript must render compact inline sparkline pill');
+    assert.ok(contentSrc.includes('ff-tr-trend-drawer'), 'Transcript must render slim expandable trend drawer');
+    assert.ok(contentSrc.includes('ff-tr-toolbar'), 'Transcript must render quiet single-line toolbar');
+    assert.ok(contentSrc.includes('ff-tr-marks-btn'), 'Transcript must render contextual Predict from Marks button');
+    assert.ok(contentSrc.includes('ff-ring-sim-proj'), 'Transcript must highlight projected SGPA ring on in-progress terms');
+    assert.ok(contentSrc.includes('vector-effect="non-scaling-stroke"'), 'Trend drawer polyline must use non-scaling-stroke with pure HTML labels');
+    assert.ok(contentSrc.includes('ff-tr-bento-grid'), 'Transcript must render 2-column bento grid');
+    assert.ok(contentSrc.includes('ff-ring-sim-up') && contentSrc.includes('ff-ring-sim-down'), 'Transcript rings must toggle green/red classes during simulation');
+    assert.ok(contentSrc.includes('ff-tr-grade-popover'), 'Transcript must render anchored What-If grade popover');
+    assert.ok(contentSrc.includes('ffAttachTranscriptLetter(mainCard, semesters[currentSemesterIndex])'), 'Transcript letter integration must remain wired');
+
+    // CSS checks
+    assert.ok(cssSrc.includes('.ff-tr-bento-grid'), 'styles.css must define .ff-tr-bento-grid');
+    assert.ok(cssSrc.includes('.ff-tr-card::before'), 'styles.css must keep the 3px left accent strip on bento cards');
+    assert.ok(cssSrc.includes('.ff-tr-spark-btn') && cssSrc.includes('.ff-tr-trend-drawer'), 'styles.css must define sparkline pill and slim drawer styles');
+    assert.ok(cssSrc.includes('.ff-tr-toolbar') && cssSrc.includes('.ff-tr-card:hover .ff-tr-caret'), 'styles.css must define quiet toolbar and hover-only badge chevron');
+    assert.ok(cssSrc.includes('.ff-tr-marks-btn') && cssSrc.includes('.ff-ring.ff-ring-sim-proj'), 'styles.css must define Marks button and projected ring styles');
+    assert.ok(cssSrc.includes('.ff-ring.ff-ring-sim-up') && cssSrc.includes('.ff-ring.ff-ring-sim-down'), 'styles.css must define green/red simulated ring styles');
+    assert.ok(cssSrc.includes('html.ff-dark #ff-root') && cssSrc.includes('--ff-tr-card-bg: #111D33'), 'styles.css must define dark-mode transcript bento tokens');
+    assert.ok(cssSrc.includes('.ff-tr-code') && cssSrc.includes('.ff-tr-weight') && cssSrc.includes('.ff-tr-contrib'), 'Legacy .ff-tr-* classes used by GPA Planner must be preserved');
+
+    // Tier 1 + Tier 2 safety & polish checks
+    assert.ok(contentSrc.includes('postSelKey && targetKey && postSelKey !== targetKey'), 'fetchMarksForTranscriptSemester must re-verify selected semester after POST');
+    assert.ok(contentSrc.includes("isUngradedTranscriptCourse(baseCourse) ? 'In progress'"), 'Ungraded I transcript cards must display In progress instead of Excluded from GPA');
+    assert.ok(contentSrc.includes('const isCgpaProjected = numBaseCgpa === null && numSimCgpa !== null;'), 'Freshman CGPA ring must show Est. projected highlight');
+    assert.ok(contentSrc.includes('const snapSelections = { ..._gpaSelections };') && contentSrc.includes('const snapUnlocked = { ..._gpaUnlocked };'), 'debounceSaveSelections must snapshot selections/unlocked before timeout');
+    assert.ok(contentSrc.includes('if (dirty) debounceSaveSelections();'), 'cleanSelections must skip storage writes when nothing changed');
+    assert.ok(contentSrc.includes('const isUngradedMarks = gradedWeight <= 0.001;'), 'GPA Planner must default 0%-graded Marks courses to I (Ungraded) instead of F (0.00)');
+
+    // Sequential Cascade trend drawer animation checks
+    assert.ok(contentSrc.includes('ff-tr-drawer-shell') && contentSrc.includes('ff-tr-drawer-inner'), 'content.js must wrap trend drawer in persistent CSS Grid dropdown shell');
+    assert.ok(contentSrc.includes('function setPlotClipRight(') && contentSrc.includes('inset(-24px') && contentSrc.includes('function playCascadeOpen(') && contentSrc.includes('function morphTrendTo('), 'content.js must include Sequential Cascade CSS clip-path reveal and morph controller');
+    assert.ok(contentSrc.includes('cancelAllTrendAnims();'), 'content.js must cancel animation frames on cleanup');
+    assert.ok(cssSrc.includes('.ff-tr-drawer-shell') && cssSrc.includes('grid-template-rows: 0fr;') && cssSrc.includes('grid-template-rows: 1fr;') && cssSrc.includes('min-height: 0;'), 'styles.css must animate trend drawer via CSS Grid 0fr <-> 1fr with min-height: 0');
+    assert.ok(cssSrc.includes('.ff-tr-plot-node.is-hidden'), 'styles.css must define cascade reveal states');
+
+    // Zero-teleport Overlapped Stagger add/reset animation checks
+    assert.ok(contentSrc.includes('function playSmoothAddSegment(') && contentSrc.includes('function playSmoothRemoveSegment('), 'content.js must define playSmoothAddSegment and playSmoothRemoveSegment');
+    assert.ok(contentSrc.includes('curXPcts:') && contentSrc.includes('trAnim.trailP'), 'content.js must interpolate curXPcts and trailP for zero-teleport add/reset');
+    assert.ok(contentSrc.includes('const pExpand = 1 - kX;') && contentSrc.includes('trAnim.curSgpa[i] = lerp(fromSgpa[i], targetSgpaArr[i], pExpand);'), 'playSmoothRemoveSegment must morph surviving curSgpa/curCgpa using shared pExpand = 1 - kX');
+    assert.ok(!contentSrc.includes('playExtendLastSegment') && !contentSrc.includes('playRetractLastSegment'), 'content.js must not leave legacy playExtendLastSegment/playRetractLastSegment code behind');
+
+    // Fast & reliable Transcript marks fetching checks
+    const bgSrc = readRootFile('src/background/background.js');
+    assert.ok(bgSrc.includes('const retryDelays = [150, 350];'), 'sendToOffscreen must retry transient chrome.runtime.lastError failures');
+    assert.ok(bgSrc.includes('updatedAt: rec ? (rec.t || 0) : 0'), 'GET_ARCHIVED_SEMESTER must expose updatedAt for freshness checks');
+    assert.ok(contentSrc.includes('_ffTranscriptMarksCache') && contentSrc.includes('forceLive'), 'content.js must cache Transcript Marks fetches and support forceLive on Sync Marks');
+    assert.ok(contentSrc.includes("'https://flexstudent.nu.edu.pk/Student/Marks'"), 'GET fallback URL must use /Student/Marks');
+    assert.ok(contentSrc.includes("res.redirected && res.url && res.url.toLowerCase().includes('/login')"), '_ffFetchMarksText must detect /login redirects');
+    assert.ok(contentSrc.includes('archive-fallback') && contentSrc.includes('Flex timed out'), 'Transcript marks fetch must distinguish timeouts and archive fallback');
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
