@@ -8223,10 +8223,10 @@ function recalculateSemesterGpa(coursesData, sidebar, opts = {}) {
         const metaDiv = sidebar.querySelector(`#ff-planner-meta-${esc(c.code)}`);
         if (!metaDiv) return;
         if (c.selectedGpa === null || c.selectedGpa === undefined || Number.isNaN(Number(c.selectedGpa))) {
-            metaDiv.innerHTML = `<span class="ff-tr-code">${c.cr} Cr</span> <span class="ff-tr-sep">|</span> <span class="ff-tr-contrib">Ungraded — pick a grade to include</span>`;
+            metaDiv.innerHTML = `<span class="ff-tr-code">${c.cr} Cr</span> <span class="ff-tr-sep">|</span> <span class="ff-tr-contrib">Ungraded · pick grade</span>`;
         } else if (semCr > 0) {
             const contrib = ((c.selectedGpa * c.cr) / semCr).toFixed(3);
-            metaDiv.innerHTML = `<span class="ff-tr-code">${c.cr} Cr</span> <span class="ff-tr-sep">|</span> <span class="ff-tr-contrib">Contributes ${contrib} pts to SGPA</span>`;
+            metaDiv.innerHTML = `<span class="ff-tr-code">${c.cr} Cr</span> <span class="ff-tr-sep">|</span> <span class="ff-tr-contrib">+${contrib} to SGPA</span>`;
         }
     });
 

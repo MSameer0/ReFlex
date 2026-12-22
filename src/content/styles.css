@@ -5048,7 +5048,7 @@ html.ff-dark .ff-gt-header {
     position: fixed;
     top: 0;
     right: 0;
-    width: min(420px, 100vw);
+    width: min(450px, 100vw);
     height: 100vh;
     background: var(--card-bg, #ffffff);
     box-shadow: -4px 0 24px rgba(0,0,0,0.12);
@@ -5328,9 +5328,9 @@ html.ff-dark .ff-gpa-reset.is-confirming {
     color: var(--text-muted, #64748b);
     margin-top: 4px;
     font-weight: 400;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.35;
 }
 .ff-gpa-excluded {
     opacity: 0.6;
