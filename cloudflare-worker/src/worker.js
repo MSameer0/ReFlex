@@ -207,7 +207,7 @@ export default {
       /^(chrome-extension|extension)$/.test(requestOrigin.split("://")[0])
     );
     const isAllowedFirefoxExt = Boolean(
-      requestOrigin && /^moz-extension:\/\/[a-f0-9-]+$/i.test(requestOrigin)
+      requestOrigin && /^moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestOrigin)
     );
     const isAllowedExtension = isAllowedChromiumExt || isAllowedFirefoxExt;
     const corsOrigin = isAllowedExtension ? requestOrigin : "chrome-extension://" + extensionId;
@@ -244,7 +244,12 @@ export default {
         }
       }
 
-      const data = await request.json();
+      let data;
+      try {
+        data = await request.json();
+      } catch (e) {
+        return jsonResponse({ error: "Invalid JSON body" }, 400, corsHeaders);
+      }
 
       const now = Date.now();
       const dateStr = new Date(now).toISOString().split("T")[0];
