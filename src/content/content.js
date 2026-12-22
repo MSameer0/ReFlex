@@ -3277,6 +3277,12 @@ function computeCourseStats(course) {
 
 function renderMarksDashboard(marksData, changedKeys, options = {}) {
     if (!ffUIEnabled) return;
+    try {
+        const reqTokEl = document.querySelector('input[name="__RequestVerificationToken"]');
+        if (reqTokEl && reqTokEl.value && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            chrome.storage.local.set({ ff_request_token: reqTokEl.value });
+        }
+    } catch (e) {}
     applyBestOfNPreprocessing(marksData);
     reconcileCategoryWeights(marksData);
     
