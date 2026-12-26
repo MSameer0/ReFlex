@@ -4552,6 +4552,84 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('SecondaryAlerts', 'Parses attendance/challan HTML, applies hysteresis & daily/overdue buckets, and throttles per student', async () => {
+    const bgJs = readRootFile('src/background/background.js');
+    const start = bgJs.indexOf('const SECONDARY_ALERTS_INTERVAL_MS');
+    const end = bgJs.indexOf('self.checkSecondaryAlertsInBackground = checkSecondaryAlertsInBackground;') + 'self.checkSecondaryAlertsInBackground = checkSecondaryAlertsInBackground;'.length;
+    assert.ok(start !== -1 && end > start, 'Could not locate secondary alerts block in background.js');
+
+    const notifications = [];
+    const store = { ff_alert_attendance: true, ff_alert_fees: true };
+    const attHtml = `
+      <ul class="nav-tabs"><li><a href="#CS2001">CS2001 Data Structures</a></li><li><a href="#EE1001">EE1001 Circuits</a></li></ul>
+      <div class="tab-pane" id="CS2001"><h5>Data Structures</h5><div class="progress"><div class="progress-bar" aria-valuenow="76.5">76.5%</div></div></div>
+      <div class="tab-pane" id="EE1001"><h5>Circuits</h5><div class="progress"><div class="progress-bar" aria-valuenow="88">88%</div></div></div>
+    `;
+    const challanHtml = `
+      <table><tr><th>No</th><th>Amount</th><th>Generated</th><th>Due Date</th><th>Status</th></tr>
+      <tr><td>1</td><td>194500 Rs.</td><td>01-Dec-2026</td><td>28-Dec-2026</td><td>Unpaid</td></tr>
+      <tr><td>1</td><td>194500 Rs.</td><td>01-Dec-2026</td><td>28-Dec-2026</td><td>Unpaid</td></tr>
+      <tr><td>2</td><td>120000 Rs.</td><td>01-Aug-2026</td><td>10-Aug-2026</td><td>Paid</td></tr></table>
+    `;
+    const sandbox = {
+        self: {},
+        chrome: { notifications: { create: (opts) => notifications.push(opts) } },
+        storageLocalGet: async () => ({ ...store }),
+        storageLocalSet: async (patch) => { Object.assign(store, patch); },
+        fetchWithTimeout: async (url) => ({
+            ok: true,
+            url,
+            text: async () => (url.includes('StudentAttendance') ? attHtml : challanHtml)
+        }),
+        isAuthOrChallengeHtml: () => false,
+        Date, Math, Map, Set, Array, RegExp, Object, String, Number, parseFloat, console
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(bgJs.slice(start, end), sandbox);
+
+    const parsedAtt = sandbox.parseAttendancePercentagesFromHtml(attHtml);
+    assert.strictEqual(parsedAtt.length, 2);
+    assert.strictEqual(parsedAtt[0].pct, 76.5);
+
+    const a1 = sandbox.evaluateAttendanceAlerts(parsedAtt, {}, 80);
+    assert.strictEqual(a1.fresh.length, 1);
+    const a2 = sandbox.evaluateAttendanceAlerts([{ course: 'CS2001 Data Structures', pct: 76.3 }], a1.alerted, 80);
+    assert.strictEqual(a2.fresh.length, 0, 'hysteresis suppresses tiny <0.5% jitter');
+    const a3 = sandbox.evaluateAttendanceAlerts([{ course: 'CS2001 Data Structures', pct: 75.8 }], a1.alerted, 80);
+    assert.strictEqual(a3.fresh.length, 1, 'alerts again on >=0.5% drop');
+    const a4 = sandbox.evaluateAttendanceAlerts([{ course: 'CS2001 Data Structures', pct: 82 }], a3.alerted, 80);
+    assert.strictEqual(Object.keys(a4.alerted).length, 0, 'clears once recovered >=80%');
+
+    const rows = sandbox.parseChallanRowsFromHtml(challanHtml);
+    assert.strictEqual(rows.length, 2, 'duplicate challan rows should deduplicate');
+    const now = new Date(2026, 11, 26).getTime(); // 2 days before 28-Dec-2026
+    const f1 = sandbox.evaluateFeeChallans(rows, now, {}, 3);
+    assert.strictEqual(f1.fresh.length, 1);
+    assert.strictEqual(f1.fresh[0].daysLeft, 2);
+    assert.strictEqual(sandbox.evaluateFeeChallans(rows, now, f1.alerted, 3).fresh.length, 0, 'same day bucket suppressed');
+
+    const challanNow = new Date();
+    challanNow.setDate(challanNow.getDate() + 2);
+    const monNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const dueStr = `${String(challanNow.getDate()).padStart(2, '0')}-${monNames[challanNow.getMonth()]}-${challanNow.getFullYear()}`;
+    const dynamicChallanHtml = challanHtml.replace(/28-Dec-2026/g, dueStr);
+    sandbox.fetchWithTimeout = async (url) => ({
+        ok: true,
+        url,
+        text: async () => (url.includes('StudentAttendance') ? attHtml : dynamicChallanHtml)
+    });
+    const r1 = await sandbox.checkSecondaryAlertsInBackground('25K-0557');
+    assert.strictEqual(r1.attNotified, 1);
+    assert.strictEqual(r1.feeNotified, 1);
+    assert.strictEqual(notifications.length, 2);
+    const r2 = await sandbox.checkSecondaryAlertsInBackground('25K-0557');
+    assert.strictEqual(r2.throttled, true, 'must throttle within 6h per student');
+
+    const popupHtml = readRootFile('src/popup/popup.html');
+    assert.ok(popupHtml.includes('id="alertAttendanceToggle"') && popupHtml.includes('id="alertFeesToggle"'));
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

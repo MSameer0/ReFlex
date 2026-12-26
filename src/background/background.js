@@ -16,6 +16,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 function setupAlarm() {
     chrome.alarms.create('gradeCheck', { periodInMinutes: 15 });
+    chrome.alarms.create('secondaryAlertCheck', { delayInMinutes: 5, periodInMinutes: 360 });
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -25,6 +26,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
         
         // 2. Attempt to fetch new grades from the background
         checkGradesInBackground();
+    } else if (alarm.name === "secondaryAlertCheck") {
+        storageLocalGet(['ff_active_student_id']).then((st) => {
+            return checkSecondaryAlertsInBackground((st && st.ff_active_student_id) || 'default');
+        }).catch(() => {});
     } else if (alarm.name === "emailQueueCheck") {
         processEmailQueue();
     } else if (alarm.name === "closeOffscreen") {
@@ -1419,6 +1424,239 @@ async function checkGradesInBackground() {
 
 // Expose to global scope for manual debugging in the console
 self.checkGradesInBackground = checkGradesInBackground;
+
+// ── Secondary Background Alerts (Attendance <80% & Unpaid Fee Challans) ────
+const SECONDARY_ALERTS_INTERVAL_MS = 6 * 3600 * 1000;
+const CHALLAN_MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+function _stripHtmlTags(s) {
+    return String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
+}
+
+function parseFlexChallanDate(str) {
+    const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(String(str || '').trim());
+    if (!m) return null;
+    const mo = CHALLAN_MONTHS[m[2].toLowerCase()];
+    if (mo === undefined) return null;
+    return new Date(Number(m[3]), mo, Number(m[1]));
+}
+
+function parseAttendancePercentagesFromHtml(html) {
+    const src = String(html || '');
+    const tabLabels = new Map();
+    const tabRe = /<a[^>]*href=["']#([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let tm;
+    while ((tm = tabRe.exec(src)) !== null) {
+        const label = _stripHtmlTags(tm[2]);
+        if (label && !tabLabels.has(tm[1])) tabLabels.set(tm[1], label);
+    }
+
+    const out = [];
+    const seen = new Set();
+    const paneSplit = src.split(/<div[^>]*class=["'][^"']*\btab-pane\b[^"']*["'][^>]*>/i);
+    for (let i = 1; i < paneSplit.length; i++) {
+        const openTagMatch = src.match(new RegExp(`<div[^>]*class=["'][^"']*\\btab-pane\\b[^"']*["'][^>]*>`, 'gi'));
+        const openTag = openTagMatch && openTagMatch[i - 1] ? openTagMatch[i - 1] : '';
+        const idMatch = openTag.match(/\bid=["']([^"']+)["']/i);
+        const paneId = idMatch ? idMatch[1] : '';
+        const chunk = paneSplit[i];
+        const nextIdx = chunk.search(/<script|<footer/i);
+        const body = nextIdx > 0 ? chunk.slice(0, nextIdx) : chunk;
+
+        const headingMatch = body.match(/<h5[^>]*>([\s\S]*?)<\/h5>/i);
+        const course = (paneId && tabLabels.get(paneId)) || (headingMatch ? _stripHtmlTags(headingMatch[1]) : paneId);
+        if (!course || seen.has(course)) continue;
+
+        let pct = NaN;
+        const ariaMatch = body.match(/class=["'][^"']*progress-bar[^"']*["'][^>]*aria-valuenow=["'](\d+(?:\.\d+)?)["']/i)
+            || body.match(/aria-valuenow=["'](\d+(?:\.\d+)?)["'][^>]*class=["'][^"']*progress-bar/i);
+        if (ariaMatch) {
+            pct = parseFloat(ariaMatch[1]);
+        } else {
+            const pctMatch = body.match(/class=["'][^"']*progress(?:-bar)?[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+            if (pctMatch) {
+                const nm = _stripHtmlTags(pctMatch[1]).match(/(\d+(?:\.\d+)?)\s*%?/);
+                if (nm) pct = parseFloat(nm[1]);
+            }
+        }
+        if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+            seen.add(course);
+            out.push({ course, pct });
+        }
+    }
+    return out;
+}
+
+function evaluateAttendanceAlerts(stats, prevAlerted, threshold = 80) {
+    const next = Object.assign({}, prevAlerted && typeof prevAlerted === 'object' ? prevAlerted : {});
+    const fresh = [];
+    (stats || []).forEach((item) => {
+        if (!item || !item.course || !Number.isFinite(item.pct)) return;
+        if (item.pct >= threshold) {
+            delete next[item.course];
+            return;
+        }
+        const prev = next[item.course];
+        if (prev === undefined || item.pct <= prev - 0.5) {
+            fresh.push({ course: item.course, pct: item.pct });
+            next[item.course] = item.pct;
+        }
+    });
+    return { fresh, alerted: next };
+}
+
+function parseChallanRowsFromHtml(html) {
+    const src = String(html || '');
+    const tableRe = /<table[\s\S]*?<\/table>/gi;
+    const seen = new Set();
+    const out = [];
+    let tableMatch;
+    while ((tableMatch = tableRe.exec(src)) !== null) {
+        const tbl = tableMatch[0];
+        if (!/due\s*date/i.test(tbl)) continue;
+        const trRe = /<tr[\s\S]*?<\/tr>/gi;
+        let trMatch;
+        while ((trMatch = trRe.exec(tbl)) !== null) {
+            const cells = [];
+            const tdRe = /<(?:td|th)[^>]*>([\s\S]*?)<\/(?:td|th)>/gi;
+            let tdMatch;
+            while ((tdMatch = tdRe.exec(trMatch[0])) !== null) {
+                cells.push(_stripHtmlTags(tdMatch[1]));
+            }
+            if (cells.length < 5 || !parseFlexChallanDate(cells[3])) continue;
+            const key = `${cells[1]}|${cells[2]}|${cells[3]}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({ amount: cells[1], generated: cells[2], due: cells[3], status: cells[4] });
+        }
+    }
+    return out;
+}
+
+function evaluateFeeChallans(rows, nowMs, prevAlerted, windowDays = 3) {
+    const now = new Date(Number.isFinite(nowMs) ? nowMs : Date.now());
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const next = Object.assign({}, prevAlerted && typeof prevAlerted === 'object' ? prevAlerted : {});
+    const fresh = [];
+    const activeKeys = new Set();
+
+    (rows || []).forEach((r) => {
+        if (!r || !r.due) return;
+        const st = String(r.status || '');
+        const isUnpaid = /(un|not)\s*-?\s*paid|pending|due/i.test(st);
+        if (!isUnpaid && /paid|cancel|expire|void|reject|clos/i.test(st)) return;
+        const dueDate = parseFlexChallanDate(r.due);
+        if (!dueDate) return;
+        const daysLeft = Math.round((dueDate - today) / 86400000);
+        if (daysLeft > windowDays || daysLeft < -14) return;
+        const key = `${r.amount}|${r.generated}|${r.due}`;
+        const bucket = daysLeft < 0 ? -1 : daysLeft;
+        activeKeys.add(key);
+        if (next[key] !== bucket) {
+            fresh.push({ key, amount: r.amount, due: r.due, daysLeft, bucket });
+            next[key] = bucket;
+        }
+    });
+
+    Object.keys(next).forEach((k) => {
+        if (!activeKeys.has(k)) delete next[k];
+    });
+    return { fresh, alerted: next };
+}
+
+async function checkSecondaryAlertsInBackground(studentId) {
+    const scope = String(studentId || 'default').trim().toLowerCase() || 'default';
+    const stored = await storageLocalGet([
+        'ff_alert_attendance', 'ff_alert_fees',
+        'ff_secondary_alerts_ts', 'ff_alerted_attendance', 'ff_alerted_fees'
+    ]).catch(() => ({}));
+
+    const wantAtt = stored.ff_alert_attendance !== false;
+    const wantFee = stored.ff_alert_fees !== false;
+    if (!wantAtt && !wantFee) return { skipped: true };
+
+    const tsMap = (stored.ff_secondary_alerts_ts && typeof stored.ff_secondary_alerts_ts === 'object')
+        ? { ...stored.ff_secondary_alerts_ts }
+        : {};
+    const now = Date.now();
+    if (tsMap[scope] && (now - tsMap[scope]) < SECONDARY_ALERTS_INTERVAL_MS) {
+        return { throttled: true };
+    }
+
+    const attMap = (stored.ff_alerted_attendance && typeof stored.ff_alerted_attendance === 'object')
+        ? { ...stored.ff_alerted_attendance }
+        : {};
+    const feeMap = (stored.ff_alerted_fees && typeof stored.ff_alerted_fees === 'object')
+        ? { ...stored.ff_alerted_fees }
+        : {};
+    const writes = {};
+    let attNotified = 0;
+    let feeNotified = 0;
+
+    if (wantAtt) {
+        try {
+            const res = await fetchWithTimeout('https://flexstudent.nu.edu.pk/Student/StudentAttendance', { credentials: 'include' });
+            if (res.ok) {
+                const html = await res.text();
+                if (!isAuthOrChallengeHtml(res, html)) {
+                    const stats = parseAttendancePercentagesFromHtml(html);
+                    const evalRes = evaluateAttendanceAlerts(stats, attMap[scope] || {}, 80);
+                    attMap[scope] = evalRes.alerted;
+                    writes.ff_alerted_attendance = attMap;
+                    if (evalRes.fresh.length > 0 && chrome.notifications && typeof chrome.notifications.create === 'function') {
+                        attNotified = evalRes.fresh.length;
+                        chrome.notifications.create({
+                            type: 'basic',
+                            iconUrl: '/assets/icons/reflex-icon-128.png',
+                            title: 'ReFlex: Attendance below 80%',
+                            message: evalRes.fresh.map((c) => `${c.course}: ${c.pct.toFixed(1)}%`).join('\n').slice(0, 280)
+                        });
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    if (wantFee) {
+        try {
+            const res = await fetchWithTimeout('https://flexstudent.nu.edu.pk/Student/Challan', { credentials: 'include' });
+            if (res.ok) {
+                const html = await res.text();
+                if (!isAuthOrChallengeHtml(res, html)) {
+                    const rows = parseChallanRowsFromHtml(html);
+                    const evalRes = evaluateFeeChallans(rows, now, feeMap[scope] || {}, 3);
+                    feeMap[scope] = evalRes.alerted;
+                    writes.ff_alerted_fees = feeMap;
+                    if (evalRes.fresh.length > 0 && chrome.notifications && typeof chrome.notifications.create === 'function') {
+                        feeNotified = evalRes.fresh.length;
+                        const lines = evalRes.fresh.map((d) =>
+                            d.daysLeft < 0 ? `${d.amount} was due on ${d.due} (overdue)`
+                                : d.daysLeft === 0 ? `${d.amount} is due TODAY (${d.due})`
+                                    : `${d.amount} due in ${d.daysLeft} day${d.daysLeft > 1 ? 's' : ''} (${d.due})`
+                        );
+                        chrome.notifications.create({
+                            type: 'basic',
+                            iconUrl: '/assets/icons/reflex-icon-128.png',
+                            title: 'ReFlex: Fee challan reminder',
+                            message: lines.join('\n').slice(0, 280)
+                        });
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    tsMap[scope] = now;
+    writes.ff_secondary_alerts_ts = tsMap;
+    await storageLocalSet(writes).catch(() => {});
+    return { attNotified, feeNotified };
+}
+
+self.parseAttendancePercentagesFromHtml = parseAttendancePercentagesFromHtml;
+self.evaluateAttendanceAlerts = evaluateAttendanceAlerts;
+self.parseChallanRowsFromHtml = parseChallanRowsFromHtml;
+self.evaluateFeeChallans = evaluateFeeChallans;
+self.checkSecondaryAlertsInBackground = checkSecondaryAlertsInBackground;
 
 let offscreenLifecycleChain = Promise.resolve();
 let offscreenLockCount = 0;

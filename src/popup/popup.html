@@ -494,6 +494,17 @@
             </div>
             <button type="button" id="clearAutoSignInBtn" class="popup-btn-danger" style="margin-top: 0; align-self: center; padding: 5px 10px; font-size: 0.76rem; flex-shrink: 0;">Turn Off</button>
         </div>
+
+        <div class="toggle-container" style="flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px;">
+            <label style="display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; font-size: 0.84rem; font-weight: 500;">
+                <span>Attendance (&lt;80%) Alerts</span>
+                <input type="checkbox" id="alertAttendanceToggle" checked style="width: 16px; height: 16px; accent-color: var(--accent-color); cursor: pointer;">
+            </label>
+            <label style="display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; font-size: 0.84rem; font-weight: 500;">
+                <span>Fee Challan Reminders</span>
+                <input type="checkbox" id="alertFeesToggle" checked style="width: 16px; height: 16px; accent-color: var(--accent-color); cursor: pointer;">
+            </label>
+        </div>
         <div class="footer">
             You remain logged in automatically unless your PC sleeps. Keep Flex and Google signed in for email alerts.
         </div>

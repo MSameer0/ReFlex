@@ -47,13 +47,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
 
-    // Check if user is logged in and whether Auto Sign-In is active
-    chrome.storage.local.get(['userEmail', 'ff_remember_meta'], (result) => {
+    // Check if user is logged in and whether Auto Sign-In / secondary alerts are active
+    const alertAttendanceToggle = document.getElementById('alertAttendanceToggle');
+    const alertFeesToggle = document.getElementById('alertFeesToggle');
+
+    chrome.storage.local.get(['userEmail', 'ff_remember_meta', 'ff_alert_attendance', 'ff_alert_fees'], (result) => {
         if (result.userEmail) {
             updateLoginUI(result.userEmail);
         }
         updateAutoSignInUI(result.ff_remember_meta || null);
+        if (alertAttendanceToggle) alertAttendanceToggle.checked = result.ff_alert_attendance !== false;
+        if (alertFeesToggle) alertFeesToggle.checked = result.ff_alert_fees !== false;
     });
+
+    if (alertAttendanceToggle) {
+        alertAttendanceToggle.addEventListener('change', () => {
+            chrome.storage.local.set({ ff_alert_attendance: Boolean(alertAttendanceToggle.checked) });
+        });
+    }
+    if (alertFeesToggle) {
+        alertFeesToggle.addEventListener('change', () => {
+            chrome.storage.local.set({ ff_alert_fees: Boolean(alertFeesToggle.checked) });
+        });
+    }
 
     // Gracefully handle platforms without chrome.identity (e.g., Firefox for Android)
     const hasIdentityApi = typeof chrome !== 'undefined' && chrome.identity && typeof chrome.identity.launchWebAuthFlow === 'function';
