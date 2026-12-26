@@ -8340,6 +8340,54 @@ body.ff-ee-server-down-body #ff-update-note { display: none !important; }
 }
 .ff-ee-retry-btn:hover { opacity: 0.92; }
 
+/* ── Slow-Portal Cached Marks Fallback Pill & Banner ─────────────────────── */
+.ff-slow-cache-pill {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 99998;
+    padding: 10px 16px;
+    border-radius: 999px;
+    border: 1px solid #2563EB;
+    background: rgba(255, 255, 255, 0.94);
+    color: #1d4ed8;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+}
+.ff-slow-cache-pill:hover { background: #eff6ff; }
+html.ff-dark .ff-slow-cache-pill {
+    background: rgba(13, 24, 43, 0.94);
+    border-color: #38BDF8;
+    color: #38BDF8;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+html.ff-dark .ff-slow-cache-pill:hover { background: #162544; }
+.ff-cached-snapshot-banner {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(37, 99, 235, 0.35);
+    background: rgba(37, 99, 235, 0.08);
+    color: #1d4ed8;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+html.ff-dark .ff-cached-snapshot-banner {
+    border-color: rgba(56, 189, 248, 0.35);
+    background: rgba(56, 189, 248, 0.12);
+    color: #7dd3fc;
+}
+@media print {
+    .ff-slow-cache-pill,
+    .ff-cached-snapshot-banner { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle { animation: none !important; }
     .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { animation: none !important; opacity: 0.75; }

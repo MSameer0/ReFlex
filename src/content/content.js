@@ -1668,6 +1668,166 @@ function ffInjectUpdateNote() {
 window.ffInjectUpdateNote = ffInjectUpdateNote;
 
 // ══════════════════════════════════════════════════════════════════════════
+// 2.65. ACTIVE-SESSION /LOGIN BOUNCE GUARD & SLOW-PORTAL CACHED MARKS FALLBACK
+// ══════════════════════════════════════════════════════════════════════════
+
+const FF_SESSION_ALIVE_KEY = 'ff_session_alive_meta';
+const FF_LOGIN_BOUNCE_KEY = 'ff_login_bounce_ts';
+const FF_SESSION_ALIVE_MAX_AGE_MS = 8 * 60 * 1000;
+const FF_LOGIN_BOUNCE_COOLDOWN_MS = 15 * 1000;
+let _ffSessionAliveLogoutBound = false;
+let _ffLoginBounceProbed = false;
+let _ffSlowCacheKeyHandler = null;
+let _ffShowingCachedMarks = false;
+
+function shouldAttemptLoginBounce({ isLoginRoute, hasErrorBanner, search, bounceTs, aliveTs, nowMs }) {
+    if (!isLoginRoute || hasErrorBanner) return false;
+    if (String(search || '').toLowerCase().includes('ff_stay=1')) return false;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    if (Number.isFinite(bounceTs) && bounceTs > 0 && (now - bounceTs) < FF_LOGIN_BOUNCE_COOLDOWN_MS) return false;
+    if (!Number.isFinite(aliveTs) || aliveTs <= 0 || (now - aliveTs) >= FF_SESSION_ALIVE_MAX_AGE_MS) return false;
+    return true;
+}
+
+function ffClearSessionAliveMeta() {
+    try { chrome.storage.local.remove([FF_SESSION_ALIVE_KEY]); } catch (e) {}
+}
+
+function ffRunSessionGuard() {
+    const isLogin = location.pathname.toLowerCase().includes('/login') || location.hash.toLowerCase().includes('/login');
+    if (!isLogin) {
+        const hasShell = Boolean(document.querySelector('#m_aside_left, .m-aside-left, a[href*="/Login/logout" i]'));
+        if (hasShell) {
+            try { chrome.storage.local.set({ [FF_SESSION_ALIVE_KEY]: { ts: Date.now() } }); } catch (e) {}
+            if (!_ffSessionAliveLogoutBound) {
+                _ffSessionAliveLogoutBound = true;
+                document.addEventListener('click', (e) => {
+                    const link = e.target && typeof e.target.closest === 'function'
+                        ? e.target.closest('a[href*="/Login/logout" i]')
+                        : null;
+                    if (link) ffClearSessionAliveMeta();
+                }, true);
+            }
+        }
+        return;
+    }
+
+    if (_ffLoginBounceProbed) return;
+    _ffLoginBounceProbed = true;
+    const hasErrorBanner = Boolean(document.querySelector('.alert-danger, .m-alert--outline.alert-danger, .validation-summary-errors li, .field-validation-error'));
+    let bounceTs = 0;
+    try { bounceTs = parseInt(sessionStorage.getItem(FF_LOGIN_BOUNCE_KEY) || '0', 10) || 0; } catch (e) {}
+    try {
+        chrome.storage.local.get([FF_SESSION_ALIVE_KEY], async (res) => {
+            const aliveTs = res && res[FF_SESSION_ALIVE_KEY] ? Number(res[FF_SESSION_ALIVE_KEY].ts) : 0;
+            const shouldBounce = shouldAttemptLoginBounce({
+                isLoginRoute: true,
+                hasErrorBanner,
+                search: location.search,
+                bounceTs,
+                aliveTs,
+                nowMs: Date.now()
+            });
+            if (!shouldBounce) return;
+            try { sessionStorage.setItem(FF_LOGIN_BOUNCE_KEY, String(Date.now())); } catch (e) {}
+            try {
+                const probe = await fetch('https://flexstudent.nu.edu.pk/Home', { credentials: 'include' });
+                if (!probe || !probe.ok || (probe.url || '').toLowerCase().includes('/login')) {
+                    ffClearSessionAliveMeta();
+                    return;
+                }
+                const html = await probe.text();
+                if (/m_aside_left|\/Login\/logout/i.test(html)) {
+                    location.replace('https://flexstudent.nu.edu.pk/Home');
+                } else {
+                    ffClearSessionAliveMeta();
+                }
+            } catch (e) {
+                ffClearSessionAliveMeta();
+            }
+        });
+    } catch (e) {}
+}
+
+function ffDismissSlowCacheFallback() {
+    document.getElementById('ff-slow-cache-pill')?.remove();
+    document.getElementById('ff-cached-snapshot-banner')?.remove();
+    if (_ffSlowCacheKeyHandler) {
+        document.removeEventListener('keydown', _ffSlowCacheKeyHandler);
+        _ffSlowCacheKeyHandler = null;
+    }
+    _ffShowingCachedMarks = false;
+}
+
+function ffRenderCachedSnapshot(rec) {
+    if (!rec || !Array.isArray(rec.marksData) || rec.marksData.length === 0) return;
+    _ffShowingCachedMarks = true;
+    document.getElementById('ff-slow-cache-pill')?.remove();
+    document.documentElement.classList.remove('ff-veil-native');
+    if (typeof window.renderMarksDashboard === 'function') {
+        window.renderMarksDashboard(rec.marksData, new Set(), {
+            semesterInfo: { options: [], selectedId: rec.semId, selectedName: rec.semName || rec.semId },
+            isArchivedView: true
+        });
+    }
+    const root = document.getElementById('ff-root');
+    if (root && !document.getElementById('ff-cached-snapshot-banner')) {
+        const banner = document.createElement('div');
+        banner.id = 'ff-cached-snapshot-banner';
+        banner.className = 'ff-cached-snapshot-banner';
+        banner.setAttribute('role', 'status');
+        banner.textContent = `Viewing cached snapshot (${rec.semName || rec.semId}) · Live page will replace automatically when FLEX responds.`;
+        root.prepend(banner);
+    }
+}
+
+function ffOfferCachedMarksFallback() {
+    if (document.getElementById('ff-slow-cache-pill') || _ffShowingCachedMarks) return;
+    if (document.getElementById('ff-root')) return;
+    try {
+        const studentId = typeof getCurrentStudentId === 'function' ? getCurrentStudentId() : null;
+        chrome.runtime.sendMessage({ action: 'GET_ARCHIVED_SEMESTER', semId: '', studentId }, (listRes) => {
+            if (chrome.runtime.lastError || !listRes || !Array.isArray(listRes.archivedSemesters) || listRes.archivedSemesters.length === 0) {
+                return;
+            }
+            const latest = listRes.archivedSemesters[0];
+            if (!latest || !latest.id) return;
+            chrome.runtime.sendMessage({ action: 'GET_ARCHIVED_SEMESTER', semId: String(latest.id), studentId }, (semRes) => {
+                if (chrome.runtime.lastError || !semRes || !semRes.found || !Array.isArray(semRes.marksData) || semRes.marksData.length === 0) {
+                    return;
+                }
+                if (document.getElementById('ff-root') || document.getElementById('ff-slow-cache-pill')) return;
+
+                const pill = document.createElement('button');
+                pill.type = 'button';
+                pill.id = 'ff-slow-cache-pill';
+                pill.className = 'ff-slow-cache-pill';
+                pill.textContent = 'FLEX is responding slowly — View cached Marks (V)';
+                const activate = () => ffRenderCachedSnapshot(semRes);
+                pill.addEventListener('click', activate);
+                document.body.appendChild(pill);
+
+                _ffSlowCacheKeyHandler = (e) => {
+                    const tag = String((e.target && e.target.tagName) || '').toUpperCase();
+                    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+                    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') {
+                        e.preventDefault();
+                        activate();
+                    }
+                };
+                document.addEventListener('keydown', _ffSlowCacheKeyHandler);
+            });
+        });
+    } catch (e) {}
+}
+
+window.ffShouldAttemptLoginBounce = shouldAttemptLoginBounce;
+window.ffClearSessionAliveMeta = ffClearSessionAliveMeta;
+window.ffRunSessionGuard = ffRunSessionGuard;
+window.ffOfferCachedMarksFallback = ffOfferCachedMarksFallback;
+window.ffDismissSlowCacheFallback = ffDismissSlowCacheFallback;
+
+// ══════════════════════════════════════════════════════════════════════════
 // 2.7. RETRACTABLE DESKTOP SIDEBAR
 // ══════════════════════════════════════════════════════════════════════════
 

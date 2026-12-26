@@ -28,6 +28,7 @@
     let guardObserver = null;   // watches for #ff-root being removed
     let scanObserver  = null;   // watches for tables to appear (debounced)
     let failSafeTimer = null;   // fallback to remove veil if tables never appear
+    let slowCacheTimer = null;  // offers cached Marks snapshot if FLEX responds slowly
     let overhaulSettleUntil = 0; // prevents MV3 cold-start guardObserver duplicate runs
     let syncSidebarTimers = [];
 
@@ -66,6 +67,17 @@ const DEBOUNCE_MS = 600;
 function startScanWatcher() {
     if (scanObserver) scanObserver.disconnect();
     clearTimeout(failSafeTimer);
+    clearTimeout(slowCacheTimer);
+
+    // If Marks takes >2.2s to render, offer cached snapshot pill (if available)
+    if (isMarksRoute(location.href.toLowerCase())) {
+        slowCacheTimer = setTimeout(() => {
+            slowCacheTimer = null;
+            if (!document.getElementById('ff-root') && isUiEnabled()) {
+                window.ffOfferCachedMarksFallback && window.ffOfferCachedMarksFallback();
+            }
+        }, 2200);
+    }
 
     // Fail-safe: if tables don't appear within 5 seconds, assume there are none and lift the veil.
     failSafeTimer = setTimeout(() => {
@@ -73,10 +85,10 @@ function startScanWatcher() {
         document.documentElement.classList.remove('ff-veil-native');
     }, 5000);
 
-    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint', 'ff-ee-server-down']);
+    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint', 'ff-ee-server-down', 'ff-slow-cache-pill']);
     const isReFlexSelfMutation = (mutations) => {
         for (const m of mutations) {
-            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint, #ff-ee-server-down, .ff-ee-game-shell, .ff-ee-empty-trigger')) {
+            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint, #ff-ee-server-down, #ff-slow-cache-pill, .ff-ee-game-shell, .ff-ee-empty-trigger')) {
                 continue;
             }
             const totalNodes = (m.addedNodes ? m.addedNodes.length : 0) + (m.removedNodes ? m.removedNodes.length : 0);
@@ -187,6 +199,9 @@ function checkTablesReady(url) {
 
 function triggerOverhaul(url) {
     clearTimeout(failSafeTimer);
+    clearTimeout(slowCacheTimer);
+    slowCacheTimer = null;
+    window.ffDismissSlowCacheFallback && window.ffDismissSlowCacheFallback();
     if (!isUiEnabled()) {
         document.documentElement.classList.remove('ff-veil-native');
         return;
@@ -292,6 +307,7 @@ function handleNavChange() {
     }
 
     const isLoginRoute = location.pathname.toLowerCase().includes('/login') || location.hash.toLowerCase().includes('/login');
+    window.ffRunSessionGuard && window.ffRunSessionGuard();
     if (isLoginRoute) {
         try { sessionStorage.removeItem('ff_pending_tutorial_replay'); } catch (e) {}
     } else {
@@ -387,6 +403,9 @@ function setUiEnabled(enabled) {
 function tearDown() {
     clearTimeout(debounceTimer);
     clearTimeout(failSafeTimer);
+    clearTimeout(slowCacheTimer);
+    slowCacheTimer = null;
+    window.ffDismissSlowCacheFallback && window.ffDismissSlowCacheFallback();
     clearSyncSidebarTimers();
     if (window.ffTopbarRetry) { clearInterval(window.ffTopbarRetry); window.ffTopbarRetry = null; }
     if (window.ffStopGtPoller) { window.ffStopGtPoller(); }

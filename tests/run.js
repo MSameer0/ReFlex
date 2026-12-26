@@ -4552,6 +4552,50 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('Resilience', 'Active-session /Login bounce guard enforces 8m window, 15s cooldown, ff_stay bypass & slow-cache wiring', () => {
+    const cStart = contentJs.indexOf('// 2.65. ACTIVE-SESSION /LOGIN BOUNCE GUARD');
+    const cEnd = contentJs.indexOf('// 2.7. RETRACTABLE DESKTOP SIDEBAR');
+    assert.ok(cStart !== -1 && cEnd > cStart, 'Could not locate section 2.65 in content.js');
+
+    const sandbox = {
+        window: {},
+        document: {
+            body: {},
+            documentElement: { classList: { remove: () => {} } },
+            getElementById: () => null,
+            querySelector: () => null,
+            addEventListener: () => {},
+            removeEventListener: () => {}
+        },
+        location: { pathname: '/Login', hash: '', search: '' },
+        Number, String, Date, Math, Array, Set, JSON, console
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(contentJs.slice(cStart, cEnd), sandbox);
+
+    const now = 1_000_000_000;
+    assert.strictEqual(sandbox.ffShouldAttemptLoginBounce({
+        isLoginRoute: true, hasErrorBanner: false, search: '', bounceTs: 0, aliveTs: now - 60_000, nowMs: now
+    }), true, 'fresh alive session should probe bounce');
+    assert.strictEqual(sandbox.ffShouldAttemptLoginBounce({
+        isLoginRoute: true, hasErrorBanner: false, search: '', bounceTs: 0, aliveTs: now - 9 * 60_000, nowMs: now
+    }), false, 'stale >8m alive marker must not bounce');
+    assert.strictEqual(sandbox.ffShouldAttemptLoginBounce({
+        isLoginRoute: true, hasErrorBanner: false, search: '', bounceTs: now - 5_000, aliveTs: now - 60_000, nowMs: now
+    }), false, '15s loop breaker must prevent rapid bounce');
+    assert.strictEqual(sandbox.ffShouldAttemptLoginBounce({
+        isLoginRoute: true, hasErrorBanner: false, search: '?ff_stay=1', bounceTs: 0, aliveTs: now - 60_000, nowMs: now
+    }), false, '?ff_stay=1 must bypass bounce');
+    assert.strictEqual(sandbox.ffShouldAttemptLoginBounce({
+        isLoginRoute: true, hasErrorBanner: true, search: '', bounceTs: 0, aliveTs: now - 60_000, nowMs: now
+    }), false, 'error banner must suppress bounce');
+
+    const obsJs = readRootFile('src/content/ff-observer.js');
+    assert.ok(obsJs.includes('ffOfferCachedMarksFallback') && obsJs.includes('ff-slow-cache-pill'));
+    assert.ok(obsJs.includes('ffRunSessionGuard'));
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
