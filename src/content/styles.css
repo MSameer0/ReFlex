@@ -8340,6 +8340,99 @@ body.ff-ee-server-down-body #ff-update-note { display: none !important; }
 }
 .ff-ee-retry-btn:hover { opacity: 0.92; }
 
+/* ── Relative (MCA) Grading Scale Toggle ─────────────────────────────────── */
+.ff-scale-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 12px;
+}
+.ff-scale-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #64748b;
+}
+html.ff-dark .ff-scale-label { color: #94a3b8; }
+.ff-scale-toggle {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #f1f5f9;
+}
+html.ff-dark .ff-scale-toggle {
+    background: #0D182B;
+    border-color: #1E2F4D;
+}
+.ff-scale-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #475569;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+.ff-scale-btn.active {
+    background: #2563EB;
+    color: #ffffff;
+}
+html.ff-dark .ff-scale-btn { color: #CBD5E1; }
+html.ff-dark .ff-scale-btn.active {
+    background: #38BDF8;
+    color: #0D182B;
+}
+.ff-mca-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-weight: 600;
+    color: #334155;
+}
+html.ff-dark .ff-mca-wrap { color: #CBD5E1; }
+.ff-mca-input {
+    width: 60px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+html.ff-dark .ff-mca-input {
+    background: #0D182B;
+    border-color: #1E2F4D;
+    color: #F4EDE0;
+}
+.ff-mca-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563EB;
+    vertical-align: middle;
+}
+html.ff-dark .ff-mca-pill {
+    background: rgba(56, 189, 248, 0.18);
+    color: #38BDF8;
+}
+@media print {
+    .ff-scale-bar { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle { animation: none !important; }
     .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { animation: none !important; opacity: 0.75; }

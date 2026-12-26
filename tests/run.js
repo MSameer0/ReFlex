@@ -4552,6 +4552,58 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('MCA', 'NUCES Spring 2020 Relative (MCA) grading table & clamps', () => {
+    const start = contentJs.indexOf('const GPA_TIERS = [');
+    const end = contentJs.indexOf('function mountRoot()');
+    assert.ok(start !== -1 && end > start, 'Could not locate GPA_TIERS..mountRoot slice');
+    const sandbox = { Math, Array, Number, Object, console };
+    vm.createContext(sandbox);
+    vm.runInContext(contentJs.slice(start, end), sandbox);
+
+    // MCA < 50 centers at C+ (e.g. 42 -> C+ at 40, B- at 45, B at 50, B+ at 55, A- at 60, A clamped to 65, A+ 70)
+    const low = sandbox.buildRelativeMcaTiers(42);
+    const lowMap = Object.fromEntries(low.map(t => [t.label, t.pct]));
+    assert.strictEqual(lowMap['C+'], 40);
+    assert.strictEqual(lowMap['B-'], 45);
+    assert.strictEqual(lowMap['B'], 50);
+    assert.strictEqual(lowMap['A'], 65, 'A must be clamped >= 65');
+    assert.strictEqual(lowMap['A+'], 70);
+    assert.strictEqual(lowMap['C-'], 30);
+    assert.strictEqual(lowMap['D'], undefined, 'pinched grades below 30 must be removed');
+    assert.strictEqual(sandbox.pctToGrade(65, low).label, 'A');
+    assert.strictEqual(sandbox.pctToGrade(46, low).label, 'B-');
+
+    // MCA 50-64 centers at B- (e.g. 58 -> B- at 56, B at 61, B+ at 66, A- at 71, A at 76, A+ at 81)
+    const mid = sandbox.buildRelativeMcaTiers(58);
+    const midMap = Object.fromEntries(mid.map(t => [t.label, t.pct]));
+    assert.strictEqual(midMap['B-'], 56);
+    assert.strictEqual(midMap['B'], 61);
+    assert.strictEqual(midMap['A'], 76);
+    assert.strictEqual(midMap['D'], 31);
+    assert.strictEqual(sandbox.pctToGrade(76, mid).label, 'A');
+
+    // MCA >= 65 centers at B (e.g. 72 -> B at 70, A at 85, A+ at 90)
+    const high = sandbox.buildRelativeMcaTiers(72);
+    const highMap = Object.fromEntries(high.map(t => [t.label, t.pct]));
+    assert.strictEqual(highMap['B'], 70);
+    assert.strictEqual(highMap['A'], 85);
+    assert.strictEqual(highMap['A+'], 90);
+    assert.strictEqual(highMap['D'], 40);
+
+    // Very high MCA clamps A <= 90 and D <= 50
+    const veryHigh = sandbox.buildRelativeMcaTiers(88);
+    const vhMap = Object.fromEntries(veryHigh.map(t => [t.label, t.pct]));
+    assert.strictEqual(vhMap['A'], 90, 'A must be clamped <= 90');
+    assert.strictEqual(vhMap['D'], 50, 'D must be clamped <= 50');
+
+    // Non-finite falls back to absolute GPA_TIERS
+    const fallback = sandbox.buildRelativeMcaTiers(NaN);
+    assert.strictEqual(fallback.length, 12);
+    assert.strictEqual(fallback[0].label, 'A+');
+    assert.strictEqual(fallback[0].pct, 90);
+    assert.ok(contentJs.includes('ff-stddev-stat'), 'Marks stats row should surface Std Dev when present');
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
