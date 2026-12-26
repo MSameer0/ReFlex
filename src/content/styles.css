@@ -8340,6 +8340,98 @@ body.ff-ee-server-down-body #ff-update-note { display: none !important; }
 }
 .ff-ee-retry-btn:hover { opacity: 0.92; }
 
+/* ── Inline Pending Assessment What-If Inputs ────────────────────────────── */
+.ff-whatif-input {
+    width: 44px;
+    padding: 1px 4px;
+    border-radius: 5px;
+    border: 1px dashed #94a3b8;
+    background: rgba(37, 99, 235, 0.04);
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: center;
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+.ff-whatif-input::-webkit-outer-spin-button,
+.ff-whatif-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.ff-whatif-input:focus {
+    outline: 2px solid #2563EB;
+    outline-offset: 1px;
+    border-style: solid;
+    border-color: #2563EB;
+}
+.ff-whatif-input.has-val {
+    border-style: solid;
+    border-color: #2563EB;
+    background: rgba(37, 99, 235, 0.1);
+    color: #1d4ed8;
+}
+html.ff-dark .ff-whatif-input {
+    border-color: #475569;
+    background: rgba(56, 189, 248, 0.06);
+    color: #F4EDE0;
+}
+html.ff-dark .ff-whatif-input:focus {
+    outline-color: #38BDF8;
+    border-color: #38BDF8;
+}
+html.ff-dark .ff-whatif-input.has-val {
+    border-color: #38BDF8;
+    background: rgba(56, 189, 248, 0.15);
+    color: #7dd3fc;
+}
+.ff-whatif-pill {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563EB;
+    border: 1px solid rgba(37, 99, 235, 0.3);
+    vertical-align: middle;
+}
+html.ff-dark .ff-whatif-pill {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38BDF8;
+    border-color: rgba(56, 189, 248, 0.35);
+}
+.ff-whatif-reset-btn {
+    appearance: none;
+    border: 1px solid #cbd5e1;
+    background: transparent;
+    color: #2563EB;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ff-whatif-reset-btn:hover {
+    border-color: #2563EB;
+    background: rgba(37, 99, 235, 0.06);
+}
+html.ff-dark .ff-whatif-reset-btn {
+    border-color: #1E2F4D;
+    color: #38BDF8;
+}
+html.ff-dark .ff-whatif-reset-btn:hover {
+    border-color: #38BDF8;
+    background: rgba(56, 189, 248, 0.1);
+}
+@media print {
+    .ff-whatif-pill,
+    .ff-whatif-reset-btn { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle { animation: none !important; }
     .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { animation: none !important; opacity: 0.75; }

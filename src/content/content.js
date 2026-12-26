@@ -3305,8 +3305,73 @@ function computeCourseStats(course) {
     };
 }
 
+function buildExpectedItemKey(courseCode, catName, itemLabel) {
+    return `${String(courseCode || '').toUpperCase()}||${String(catName || '')}||${String(itemLabel || '')}`;
+}
+
+function computeHypotheticalCourseStats(course, courseCode, expectedMap) {
+    const map = expectedMap && typeof expectedMap === 'object' ? expectedMap : {};
+    let activeCount = 0;
+    const clonedCategories = (course && Array.isArray(course.categories) ? course.categories : []).map((cat) => {
+        const clonedItems = (Array.isArray(cat.items) ? cat.items : []).map((item) => {
+            const copy = Object.assign({}, item);
+            delete copy._isDropped;
+            delete copy._effectiveWeight;
+            const hasReal = copy.obtained !== null && copy.obtained !== undefined;
+            const isImplicit = isImplicitZeroItem(copy);
+            if (!hasReal && !isImplicit && copy.total > 0) {
+                const key = buildExpectedItemKey(courseCode, cat.name, copy.label);
+                const rawVal = map[key];
+                const numVal = rawVal !== undefined && rawVal !== null && rawVal !== '' ? Number(rawVal) : NaN;
+                if (Number.isFinite(numVal)) {
+                    copy.obtained = Math.max(0, Math.min(copy.total, numVal));
+                    copy._isWhatIf = true;
+                    activeCount++;
+                }
+            }
+            return copy;
+        });
+        return Object.assign({}, cat, { items: clonedItems });
+    });
+    const cloneCourse = Object.assign({}, course, { categories: clonedCategories });
+    applyBestOfNPreprocessing([cloneCourse]);
+    reconcileCategoryWeights([cloneCourse]);
+    return {
+        stats: computeCourseStats(cloneCourse),
+        cloneCourse,
+        activeCount
+    };
+}
+
 function renderMarksDashboard(marksData, changedKeys, options = {}) {
     if (!ffUIEnabled) return;
+    if (!window._ffExpectedMarksCache) window._ffExpectedMarksCache = {};
+    if (!window._ffExpectedMarksLoaded) {
+        try {
+            chrome.storage.local.get(['ff_expected_marks_v1'], (res) => {
+                window._ffExpectedMarksCache = (res && res.ff_expected_marks_v1 && typeof res.ff_expected_marks_v1 === 'object')
+                    ? res.ff_expected_marks_v1
+                    : {};
+                window._ffExpectedMarksLoaded = true;
+            });
+        } catch (e) {
+            window._ffExpectedMarksLoaded = true;
+        }
+    }
+    const _expectedScopeKey = `${(typeof resolveStudentCacheKey === 'function' ? resolveStudentCacheKey() : null) || 'default'}::${window._ffCurrentSemesterId || 'unknown'}`;
+    if (!window._ffExpectedMarksCache[_expectedScopeKey] || typeof window._ffExpectedMarksCache[_expectedScopeKey] !== 'object') {
+        window._ffExpectedMarksCache[_expectedScopeKey] = {};
+    }
+    const _expectedScopeMap = window._ffExpectedMarksCache[_expectedScopeKey];
+    let _expectedCleanupDirty = false;
+    const _ffScheduleSaveExpectedMarks = () => {
+        clearTimeout(window._ffExpectedSaveTimer);
+        window._ffExpectedSaveTimer = setTimeout(() => {
+            try {
+                chrome.storage.local.set({ ff_expected_marks_v1: window._ffExpectedMarksCache });
+            } catch (e) {}
+        }, 200);
+    };
     try {
         const reqTokEl = document.querySelector('input[name="__RequestVerificationToken"]');
         if (reqTokEl && reqTokEl.value && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -4002,7 +4067,24 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             isFullyGraded
         } = stats;
         let { totalAvgObtained, avgGradedWeight, classAvgPct } = stats;
-        const tier = pctToGrade(overallPct);
+        // Auto-clear any saved What-If estimate once the item is graded or becomes an implicit zero
+        (course.categories || []).forEach((cat) => {
+            (cat.items || []).forEach((item) => {
+                const eKey = buildExpectedItemKey(code, cat.name, item.label);
+                if (Object.prototype.hasOwnProperty.call(_expectedScopeMap, eKey)) {
+                    if ((item.obtained !== null && item.obtained !== undefined) || isImplicitZeroItem(item)) {
+                        delete _expectedScopeMap[eKey];
+                        _expectedCleanupDirty = true;
+                    }
+                }
+            });
+        });
+        const initWhatIf = (!options.isArchivedView)
+            ? computeHypotheticalCourseStats(course, code, _expectedScopeMap)
+            : { stats, cloneCourse: course, activeCount: 0 };
+        const hasInitWhatIf = initWhatIf.activeCount > 0;
+        const displayStats = hasInitWhatIf ? initWhatIf.stats : stats;
+        const tier = pctToGrade(displayStats.overallPct);
 
         const tab = document.createElement('button');
         tab.type = 'button';
@@ -4137,10 +4219,11 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             <div class="ff-oa-label">OVERALL PERFORMANCE</div>
             <div class="ff-big-score-row">
                 <div class="ff-big-score">
-                    ${overallPct.toFixed(2)}%
+                    ${displayStats.overallPct.toFixed(2)}%
                     <span class="ff-gpa-badge" data-grade-tier="${getGradeTierKey(tier.label)}" style="background:${gs.bg};border-color:${gs.border};color:${gs.text}">
                         ${tier.label} &nbsp;&middot;&nbsp; ${tierGpa} GPA
                     </span>
+                    <span class="ff-whatif-pill" style="${hasInitWhatIf ? '' : 'display:none;'}">WHAT-IF</span>
                 </div>
                 ${classAvgPct > 0 ? `
                 <div class="ff-right-avg-text">
@@ -4165,8 +4248,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                 </div>
             </div>
             <div class="ff-stats-row">
-                <span>Graded to Date: <strong>${totalObtained.toFixed(2)} / ${gradedWeight.toFixed(2)} wt</strong></span>
+                <span>Graded to Date: <strong>${displayStats.totalObtained.toFixed(2)} / ${displayStats.gradedWeight.toFixed(2)} wt</strong></span>
                 ${classAvgPct > 0 ? `<span>Class Average: <strong>${totalAvgObtained.toFixed(2)} / ${avgGradedWeight.toFixed(2)} wt</strong></span>` : ''}
+                <button type="button" class="ff-whatif-reset-btn" style="${hasInitWhatIf ? '' : 'display:none;'}">Reset What-If</button>
             </div>
 
         `;
@@ -4183,9 +4267,63 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         }
 
         // GPA projection row
-        const gpaRow = buildGpaProjectionRow(overallPct, gradedWeight, ungradedWeight);
+        let gpaRow = buildGpaProjectionRow(displayStats.overallPct, displayStats.gradedWeight, displayStats.ungradedWeight);
         overallCard.appendChild(gpaRow);
         panel.appendChild(overallCard);
+
+        const courseCatScoreBindings = [];
+        const refreshCourseWhatIf = () => {
+            const res = computeHypotheticalCourseStats(course, code, _expectedScopeMap);
+            const effStats = res.activeCount > 0 ? res.stats : computeCourseStats(course);
+            const effTier = pctToGrade(effStats.overallPct);
+            const effGs = gradeStyle(effTier.label);
+            const bigScoreEl = overallCard.querySelector('.ff-big-score');
+            if (bigScoreEl && bigScoreEl.firstChild && bigScoreEl.firstChild.nodeType === 3) {
+                bigScoreEl.firstChild.nodeValue = `${effStats.overallPct.toFixed(2)}% `;
+            }
+            const badgeEl = overallCard.querySelector('.ff-gpa-badge');
+            if (badgeEl) {
+                badgeEl.dataset.gradeTier = getGradeTierKey(effTier.label);
+                badgeEl.style.background = effGs.bg;
+                badgeEl.style.borderColor = effGs.border;
+                badgeEl.style.color = effGs.text;
+                badgeEl.innerHTML = `${effTier.label} &nbsp;&middot;&nbsp; ${effTier.gpa.toFixed(2)} GPA`;
+            }
+            const whatIfPill = overallCard.querySelector('.ff-whatif-pill');
+            if (whatIfPill) whatIfPill.style.display = res.activeCount > 0 ? '' : 'none';
+            const resetBtnEl = overallCard.querySelector('.ff-whatif-reset-btn');
+            if (resetBtnEl) resetBtnEl.style.display = res.activeCount > 0 ? '' : 'none';
+            const clamped = Math.min(Math.max(effStats.overallPct, 0), 100).toFixed(1);
+            const fillEl = overallCard.querySelector('.ff-bar-fill');
+            if (fillEl) { fillEl.dataset.pct = clamped; fillEl.style.width = `${clamped}%`; }
+            const ptrEl = overallCard.querySelector('.ff-ptr-me');
+            if (ptrEl) { ptrEl.dataset.pct = clamped; ptrEl.style.left = `${clamped}%`; }
+            const ptrLbl = overallCard.querySelector('.ff-ptr-label-me');
+            if (ptrLbl) ptrLbl.innerHTML = `&#9660; ${effStats.overallPct.toFixed(2)}%`;
+            const gradedSpan = overallCard.querySelector('.ff-stats-row span');
+            if (gradedSpan) {
+                gradedSpan.innerHTML = `Graded to Date: <strong>${effStats.totalObtained.toFixed(2)} / ${effStats.gradedWeight.toFixed(2)} wt</strong>`;
+            }
+            const nextGpa = buildGpaProjectionRow(effStats.overallPct, effStats.gradedWeight, effStats.ungradedWeight);
+            if (gpaRow && gpaRow.parentNode) {
+                gpaRow.replaceWith(nextGpa);
+                gpaRow = nextGpa;
+            }
+            courseCatScoreBindings.forEach((b) => b.update(res.cloneCourse, effStats));
+        };
+        const whatIfResetBtn = overallCard.querySelector('.ff-whatif-reset-btn');
+        if (whatIfResetBtn) {
+            whatIfResetBtn.addEventListener('click', () => {
+                (course.categories || []).forEach((c) => {
+                    (c.items || []).forEach((it) => {
+                        delete _expectedScopeMap[buildExpectedItemKey(code, c.name, it.label)];
+                    });
+                });
+                _ffScheduleSaveExpectedMarks();
+                panel.querySelectorAll('.ff-whatif-input').forEach((inp) => { inp.value = ''; inp.classList.remove('has-val'); });
+                refreshCourseWhatIf();
+            });
+        }
 
         // Animate the bar fill for the initially visible course
         if (isInitialActive) {
@@ -4271,6 +4409,17 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             const myScoreCol = card.querySelector('.ff-my-score-col');
             const myScoreVal = card.querySelector('.ff-my-score-val');
             if (myScoreCol && myScoreVal) {
+                const origCatName = cat.name;
+                courseCatScoreBindings.push({
+                    update(cloneCourseRef, effStats) {
+                        const matchedCat = (cloneCourseRef.categories || []).find(c => c.name === origCatName);
+                        const cs = matchedCat && effStats.categoryStats ? effStats.categoryStats.get(matchedCat) : null;
+                        if (!cs) return;
+                        myScoreVal.textContent = showMyWeightage
+                            ? `${cs.catWtObtained.toFixed(2)} / ${cs.catWeight.toFixed(1)} wt`
+                            : `${cs.catObtained.toFixed(2)} / ${cs.catTotal.toFixed(2)}`;
+                    }
+                });
                 myScoreCol.addEventListener('click', () => {
                     myScoreVal.style.opacity = '0';
                     setTimeout(() => {
@@ -4352,16 +4501,67 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
                         : ' title="No mark entered, but class average is published — counted as 0 in totals"')
                     : '';
 
+                const expectedKey = buildExpectedItemKey(code, cat.name, item.label);
+                const isEligibleWhatIf = !options.isArchivedView
+                    && (item.obtained === null || item.obtained === undefined)
+                    && !isImplicitZero
+                    && item.total > 0;
+                const savedExpected = isEligibleWhatIf && Object.prototype.hasOwnProperty.call(_expectedScopeMap, expectedKey)
+                    ? _expectedScopeMap[expectedKey]
+                    : '';
+                const valCellHtml = isEligibleWhatIf
+                    ? `<span class="ff-item-val ff-item-val-cell"><input type="number" class="ff-whatif-input${savedExpected !== '' ? ' has-val' : ''}" min="0" max="${esc(String(item.total))}" step="0.5" placeholder="-" value="${esc(String(savedExpected))}" data-expected-key="${esc(expectedKey)}" aria-label="Expected score for ${esc(itemName)} out of ${esc(String(item.total))}"> / ${esc(String(item.total))}</span>`
+                    : `<span class="ff-item-val ff-item-val-cell"${valTitleAttr}>${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>`;
+
                 row.innerHTML = `
                     <span class="ff-item-label ff-item-label-cell">
                         ${isItemBelow ? '<i class="ff-warn-icon">!</i>' : ''}
                         ${badge}<span class="ff-item-label-text" title="${esc(itemName)}">${esc(itemName)}</span>
                     </span>
                     <span class="ff-item-weightage ff-item-weightage-cell" title="${esc(wtTitle)}">${esc(String(item.weight))}%</span>
-                    <span class="ff-item-val ff-item-val-cell"${valTitleAttr}>${esc(String(obtainedStr))} / ${esc(String(item.total))}</span>
+                    ${valCellHtml}
                     <span class="ff-item-avg ff-item-avg-cell">${item.avg !== null && item.avg !== undefined ? `avg ${esc(String(item.avg.toFixed ? item.avg.toFixed(1) : item.avg))}` : ''}</span>
                     <span class="ff-item-minmax-cell">${minMaxHtml}</span>
                 `;
+                if (isEligibleWhatIf) {
+                    const inp = row.querySelector('.ff-whatif-input');
+                    if (inp) {
+                        const applyExpectedValue = (raw) => {
+                            if (raw === '' || raw === null || raw === undefined) {
+                                delete _expectedScopeMap[expectedKey];
+                                inp.classList.remove('has-val');
+                            } else {
+                                const parsed = Number(raw);
+                                if (!Number.isFinite(parsed)) return;
+                                const clamped = Math.max(0, Math.min(item.total, parsed));
+                                if (clamped !== parsed) inp.value = String(clamped);
+                                _expectedScopeMap[expectedKey] = clamped;
+                                inp.classList.add('has-val');
+                            }
+                            _ffScheduleSaveExpectedMarks();
+                            refreshCourseWhatIf();
+                        };
+                        const stepExpected = (delta) => {
+                            const cur = inp.value === '' ? 0 : Number(inp.value);
+                            if (!Number.isFinite(cur)) return;
+                            const next = Math.max(0, Math.min(item.total, Math.round((cur + delta) * 100) / 100));
+                            inp.value = String(next);
+                            applyExpectedValue(inp.value);
+                        };
+                        inp.addEventListener('input', () => applyExpectedValue(inp.value.trim()));
+                        inp.addEventListener('keydown', (e) => {
+                            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                                e.preventDefault();
+                                stepExpected(e.key === 'ArrowUp' ? 0.5 : -0.5);
+                            }
+                        });
+                        inp.addEventListener('wheel', (e) => {
+                            if (document.activeElement !== inp || e.deltaY === 0) return;
+                            e.preventDefault();
+                            stepExpected(e.deltaY < 0 ? 0.5 : -0.5);
+                        }, { passive: false });
+                    }
+                }
                 itemsTable.appendChild(row);
             });
 
@@ -4398,6 +4598,8 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             panel.appendChild(gtCard);
         }
     });
+
+    if (_expectedCleanupDirty) _ffScheduleSaveExpectedMarks();
 
     // Record explicit non-credit courses from Marks and background-sync missing credit hours from Transcript
     const marksCodes = [];

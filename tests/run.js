@@ -4552,6 +4552,59 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('WhatIfMarks', 'Inline What-If scores clamp, re-run Best-of-N, ignore graded/implicit-zero, and preserve 5-col grid', () => {
+    const course = {
+        courseName: 'CS2001 Data Structures',
+        categories: [
+            {
+                name: 'Quiz',
+                givenWeightage: 10,
+                items: [
+                    { label: '1', weight: 5, obtained: 8, total: 10, avg: 6 },
+                    { label: '2', weight: 5, obtained: 4, total: 10, avg: 6 },
+                    { label: '3', weight: 5, obtained: null, total: 10, avg: null } // pending
+                ]
+            },
+            {
+                name: 'Final',
+                givenWeightage: 50,
+                items: [
+                    { label: '1', weight: 50, obtained: null, total: 100, avg: null } // pending
+                ]
+            },
+            {
+                name: 'Assignment',
+                givenWeightage: 10,
+                items: [
+                    { label: '1', weight: 10, obtained: null, total: 10, avg: 7 } // implicit zero!
+                ]
+            }
+        ]
+    };
+    const q3Key = wHelpers.buildExpectedItemKey('CS2001', 'Quiz', '3');
+    const finalKey = wHelpers.buildExpectedItemKey('CS2001', 'Final', '1');
+    const a1Key = wHelpers.buildExpectedItemKey('CS2001', 'Assignment', '1');
+    const q1Key = wHelpers.buildExpectedItemKey('CS2001', 'Quiz', '1');
+
+    // Over-max clamped to 100, implicit-zero Assignment and already-graded Quiz 1 ignored
+    const res = wHelpers.computeHypotheticalCourseStats(course, 'CS2001', {
+        [q3Key]: 10,
+        [finalKey]: 150,
+        [a1Key]: 10,
+        [q1Key]: 0
+    });
+    assert.strictEqual(res.activeCount, 2, 'only eligible pending items should count');
+    // Best-of-2 Quiz drops Quiz 2 (4/10) and keeps Quiz 1 (8/10 -> 4 wt) + Quiz 3 (10/10 -> 5 wt) = 9 wt
+    // Final clamped to 100/100 -> 50 wt; Assignment stays implicit 0/10 -> 0 wt
+    approxEqual(res.stats.totalObtained, 59, 1e-6, 'totalObtained with simulated Best-of-N + Final');
+    approxEqual(res.stats.gradedWeight, 70, 1e-6, 'gradedWeight');
+    // Original course must remain unmutated
+    assert.strictEqual(course.categories[1].items[0].obtained, null);
+    // CSS grid stays untouched
+    assert.ok(readRootFile('src/content/styles.css').includes('.ff-whatif-input'));
+    assert.ok(contentJs.includes('ff_expected_marks_v1') && contentJs.includes('_expectedCleanupDirty'));
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
