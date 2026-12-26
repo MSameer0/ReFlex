@@ -8340,6 +8340,88 @@ body.ff-ee-server-down-body #ff-update-note { display: none !important; }
 }
 .ff-ee-retry-btn:hover { opacity: 0.92; }
 
+/* ── Study Plan Tuition Estimator, Fee Challan & PLO Report Polish ───────── */
+.ff-sp-rate-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 14px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #334155;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+html.ff-dark .ff-sp-rate-bar {
+    background: #111D33;
+    border-color: #1E2F4D;
+    color: #CBD5E1;
+}
+.ff-sp-rate-bar input {
+    width: 88px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #0f172a;
+    font-weight: 600;
+    text-align: right;
+}
+html.ff-dark .ff-sp-rate-bar input {
+    background: #0D182B;
+    border-color: #1E2F4D;
+    color: #F4EDE0;
+}
+.ff-sp-sem-summary {
+    margin: 4px 0 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #2563EB;
+}
+html.ff-dark .ff-sp-sem-summary { color: #38BDF8; }
+.ff-fee-status.is-paid {
+    color: #059669 !important;
+    font-weight: 700 !important;
+}
+.ff-fee-status.is-unpaid {
+    color: #dc2626 !important;
+    font-weight: 700 !important;
+}
+html.ff-dark .ff-fee-status.is-paid { color: #34d399 !important; }
+html.ff-dark .ff-fee-status.is-unpaid { color: #f87171 !important; }
+.ff-fee-zero { opacity: 0.45; }
+.ff-plo-table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+}
+.ff-plo-table th,
+.ff-plo-table td {
+    border: 1px solid #e2e8f0 !important;
+    padding: 6px 8px !important;
+}
+html.ff-dark .ff-plo-table th,
+html.ff-dark .ff-plo-table td {
+    border-color: #1E2F4D !important;
+}
+.ff-plo-table tr.ff-plo-total td {
+    font-weight: 700 !important;
+    background: #eff6ff !important;
+    color: #1d4ed8 !important;
+}
+html.ff-dark .ff-plo-table tr.ff-plo-total td {
+    background: #162544 !important;
+    color: #7dd3fc !important;
+}
+.ff-plo-table tr.ff-plo-lab td {
+    font-style: italic;
+}
+@media print {
+    .ff-sp-rate-bar { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle { animation: none !important; }
     .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { animation: none !important; opacity: 0.75; }

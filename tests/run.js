@@ -4552,6 +4552,59 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('SecondaryPages', 'Computes Study Plan credits excluding Non-Credit, formats PKR amounts, tags PLO rows, and cleans up', () => {
+    const spJs = readRootFile('src/content/ff-secondary-pages.js');
+    const restored = [];
+    const removed = [];
+    const sandbox = {
+        window: {},
+        document: {
+            getElementById: (id) => ({ remove: () => removed.push(id) }),
+            querySelectorAll: (sel) => {
+                if (sel === '[data-ff-orig-text]') {
+                    return [{ dataset: { ffOrigText: '194500 Rs.' }, textContent: '194,500 Rs.' }];
+                }
+                if (sel === '[data-ff-orig-style]') {
+                    return [{
+                        dataset: { ffOrigStyle: 'border:2px solid blue' },
+                        setAttribute: (k, v) => restored.push({ k, v })
+                    }];
+                }
+                return [];
+            }
+        },
+        location: { pathname: '/Student/TentativeStudyPlan', hash: '' },
+        localStorage: { getItem: () => 'true' },
+        MutationObserver: class { observe() {} disconnect() {} },
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        Intl, Math, Array, Number, String, RegExp, Object
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(spJs, sandbox);
+
+    assert.strictEqual(sandbox.ffFormatPkrAmount('194500 Rs.'), '194,500 Rs.');
+    assert.strictEqual(sandbox.ffFormatPkrAmount('(12000)'), '(12,000)');
+    assert.strictEqual(sandbox.ffFormatPkrAmount('0'), '0');
+
+    const cr = sandbox.ffComputeStudyPlanCredits([
+        ['CS1001', 'Programming', '3', 'Core'],
+        ['CL1001', 'PF Lab', '1', 'Core'],
+        ['SS1000', 'Orientation', '1', 'Non Credit']
+    ]);
+    assert.strictEqual(cr, 4, 'Non Credit course must be excluded');
+
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyPloRow(['Fall 2024'], 5, 1)), ['ff-plo-semrow']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyPloRow(['CS2001', 'Data Structures'], 3, 1)), ['ff-plo-course']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyPloRow(['Total'], 1, 4)), ['ff-plo-total']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyPloRow(['LLO1', ...Array(13).fill('')], 1, 1)), ['ff-plo-item', 'ff-plo-lab']);
+
+    sandbox.ffTearDownSecondaryPages();
+    assert.ok(removed.includes('ff-sp-rate-bar'));
+    assert.deepStrictEqual(restored[0], { k: 'style', v: 'border:2px solid blue' });
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

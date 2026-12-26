@@ -31,6 +31,7 @@
         "src/content/ff-attendance.js",
         "src/content/runMarks.js",
         "src/content/runTranscript.js",
+        "src/content/ff-secondary-pages.js",
         "src/content/ff-transcript-letter.js",
         "src/content/ff-easter-eggs.js",
         "src/content/content.js",

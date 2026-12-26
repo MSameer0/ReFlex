@@ -312,6 +312,7 @@ function handleNavChange() {
         window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions') && isUiEnabled()) window.ffRunFeedback && window.ffRunFeedback();
+        if (isUiEnabled()) window.ffRunSecondaryPages && window.ffRunSecondaryPages();
         return;
     }
 
@@ -342,6 +343,7 @@ function handleNavChange() {
         window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
+        window.ffRunSecondaryPages && window.ffRunSecondaryPages();
         return;
     }
 
@@ -405,6 +407,7 @@ function tearDown() {
     window.ffTearDownTranscript && window.ffTearDownTranscript();
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
+    window.ffTearDownSecondaryPages && window.ffTearDownSecondaryPages();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
     window.ffEasterEggs && window.ffEasterEggs.tearDown && window.ffEasterEggs.tearDown();
     if (isCloudflareChallenge() || !location.pathname.toLowerCase().includes('/login')) {
