@@ -4552,6 +4552,52 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('Datesheet', 'Expands merged HTML tables, parses CSV/TSV & dates, matches course boundaries & sorts chronologically', () => {
+    const dsJs = readRootFile('src/content/ff-datesheet.js');
+    const sandbox = {
+        window: {},
+        document: { getElementById: () => null, querySelector: () => null },
+        location: { pathname: '/Home', hash: '' },
+        localStorage: { getItem: () => 'true' },
+        Date, Math, Map, Set, Array, Number, String, RegExp, Object
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(dsJs, sandbox);
+
+    const html = `<table>
+      <tr><th rowspan="2">Date</th><th>9:00 AM - 12:00 PM</th><th>2:00 PM - 5:00 PM</th></tr>
+      <tr><td>CS-2001 Data Structures</td><td>CS20011 Special Topics</td></tr>
+      <tr><td>18-Dec-2026</td><td>EE 1001 Circuits</td><td></td></tr>
+    </table>`;
+    const grid = sandbox.ffParseHtmlTableToGrid(html);
+    assert.strictEqual(grid.length, 3);
+    assert.strictEqual(grid[1][1], 'CS-2001 Data Structures');
+
+    const csvGrid = sandbox.ffParseDelimitedToGrid('Date,Time,Course\n20-Dec-2026,9:00 AM - 12:00 PM,"CS-2001, BCS"\n18-Dec-2026,2:00 PM,EE 1001');
+    assert.strictEqual(csvGrid.length, 3);
+    assert.strictEqual(csvGrid[1][2], 'CS-2001, BCS');
+
+    assert.strictEqual(sandbox.ffParseFlexExamDate('18-Dec-2026', new Date(2026, 11, 1)), '2026-12-18');
+    assert.strictEqual(sandbox.ffParseFlexExamDate('Dec 20, 2026', new Date(2026, 11, 1)), '2026-12-20');
+    assert.strictEqual(sandbox.ffParseFlexExamTime('2:00 PM - 5:00 PM').mins, 14 * 60);
+
+    const exams = sandbox.ffMatchStudentExams([csvGrid], ['CS2001', 'EE1001'], new Date(2026, 11, 1));
+    assert.strictEqual(exams.length, 2);
+    assert.strictEqual(exams[0].code, 'EE1001', 'must sort chronologically');
+    assert.strictEqual(exams[1].code, 'CS2001');
+
+    // Word boundary check: CS2001 must NOT match CS20011
+    const boundary = sandbox.ffMatchStudentExams([grid], ['CS2001'], new Date(2026, 11, 1));
+    assert.strictEqual(boundary.length, 0, 'row with no valid date should not match');
+    const boundary2 = sandbox.ffMatchStudentExams([
+        [['Date', 'Course'], ['19-Dec-2026', 'CS20011 Advanced']]
+    ], ['CS2001'], new Date(2026, 11, 1));
+    assert.strictEqual(boundary2.length, 0, 'CS2001 must not match CS20011');
+
+    assert.ok(dsJs.includes("setAttribute('closedby', 'any')") && dsJs.includes("!('closedBy' in HTMLDialogElement.prototype)"));
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

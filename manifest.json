@@ -28,6 +28,7 @@
       "exclude_matches": ["https://flexstudent.nu.edu.pk/cdn-cgi/*"],
       "js": [
         "src/content/ff-observer.js",
+        "src/content/ff-datesheet.js",
         "src/content/ff-attendance.js",
         "src/content/runMarks.js",
         "src/content/runTranscript.js",

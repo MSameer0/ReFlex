@@ -8340,6 +8340,148 @@ body.ff-ee-server-down-body #ff-update-note { display: none !important; }
 }
 .ff-ee-retry-btn:hover { opacity: 0.92; }
 
+/* ── Exam Datesheet Countdown Card & Import Dialog ───────────────────────── */
+.ff-exams-card {
+    margin: 0 0 18px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    font-family: 'Inter', -apple-system, sans-serif;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+html.ff-dark .ff-exams-card {
+    background: #0D182B;
+    border-color: #1E2F4D;
+    color: #F4EDE0;
+}
+.ff-exams-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+.ff-exams-title { margin: 0; font-size: 15px; font-weight: 700; }
+.ff-exams-import-btn {
+    appearance: none;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: transparent;
+    color: #2563EB;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ff-exams-import-btn:hover { border-color: #2563EB; background: rgba(37, 99, 235, 0.06); }
+html.ff-dark .ff-exams-import-btn { border-color: #1E2F4D; color: #38BDF8; }
+html.ff-dark .ff-exams-import-btn:hover { border-color: #38BDF8; background: rgba(56, 189, 248, 0.12); }
+.ff-exams-note { margin: 0; font-size: 12.5px; color: #64748b; }
+html.ff-dark .ff-exams-note { color: #94a3b8; }
+.ff-exams-list { display: flex; flex-direction: column; gap: 8px; }
+.ff-exam-row {
+    display: grid;
+    grid-template-columns: 112px 124px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    border: 1px solid #f1f5f9;
+    background: #f8fafc;
+    font-size: 12.5px;
+}
+.ff-exam-row.is-soon { border-color: rgba(220, 38, 38, 0.35); background: rgba(220, 38, 38, 0.05); }
+html.ff-dark .ff-exam-row { background: #111D33; border-color: #1E2F4D; color: #CBD5E1; }
+html.ff-dark .ff-exam-row.is-soon { border-color: rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.1); }
+@media (max-width: 640px) {
+    .ff-exam-row { grid-template-columns: 1fr auto; }
+}
+.ff-exam-date { font-weight: 700; }
+.ff-exam-time { color: #64748b; font-size: 12px; }
+html.ff-dark .ff-exam-time { color: #94a3b8; }
+.ff-exam-course { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-exam-pill {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563EB;
+}
+.ff-exam-pill.is-soon { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+html.ff-dark .ff-exam-pill { background: rgba(56, 189, 248, 0.16); color: #38BDF8; }
+html.ff-dark .ff-exam-pill.is-soon { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
+dialog.ff-ds-dialog {
+    width: min(560px, calc(100vw - 32px));
+    padding: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+    font-family: 'Inter', -apple-system, sans-serif;
+}
+dialog.ff-ds-dialog::backdrop { background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(3px); }
+html.ff-dark dialog.ff-ds-dialog { background: #0D182B; border-color: #1E2F4D; color: #F4EDE0; }
+.ff-ds-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px; border-bottom: 1px solid #e2e8f0;
+}
+html.ff-dark .ff-ds-head { border-bottom-color: #1E2F4D; }
+.ff-ds-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.ff-ds-close {
+    appearance: none; border: none; background: transparent; color: #64748b;
+    font-size: 20px; line-height: 1; padding: 2px 6px; cursor: pointer;
+}
+.ff-ds-close:hover { color: #2563EB; }
+html.ff-dark .ff-ds-close:hover { color: #38BDF8; }
+.ff-ds-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+.ff-ds-section { display: flex; flex-direction: column; gap: 6px; }
+.ff-ds-section label { font-size: 12px; font-weight: 600; color: #334155; margin: 0; }
+html.ff-dark .ff-ds-section label { color: #CBD5E1; }
+.ff-ds-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 24px; }
+.ff-ds-chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px;
+    border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    background: rgba(37, 99, 235, 0.12); color: #2563EB;
+}
+html.ff-dark .ff-ds-chip { background: rgba(56, 189, 248, 0.16); color: #38BDF8; }
+.ff-ds-chip button { appearance: none; border: none; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; }
+.ff-ds-hint { font-size: 12px; color: #64748b; }
+.ff-ds-add-row { display: flex; gap: 8px; }
+.ff-ds-course-in,
+.ff-ds-paste {
+    flex: 1; padding: 7px 10px; border-radius: 7px; border: 1px solid #cbd5e1;
+    background: #ffffff; color: #0f172a; font: inherit; font-size: 12.5px;
+}
+html.ff-dark .ff-ds-course-in,
+html.ff-dark .ff-ds-paste { background: #111D33; border-color: #1E2F4D; color: #F4EDE0; }
+.ff-ds-add-btn,
+.ff-ds-clear-btn {
+    appearance: none; padding: 7px 12px; border-radius: 7px; border: 1px solid #cbd5e1;
+    background: transparent; color: #334155; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+html.ff-dark .ff-ds-add-btn,
+html.ff-dark .ff-ds-clear-btn { border-color: #1E2F4D; color: #CBD5E1; }
+.ff-ds-save-btn {
+    appearance: none; padding: 7px 14px; border-radius: 8px; border: none;
+    background: #2563EB; color: #ffffff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+html.ff-dark .ff-ds-save-btn { background: #38BDF8; color: #0D182B; }
+.ff-ds-file-label { font-weight: 500 !important; font-size: 12px; color: #64748b !important; }
+.ff-ds-status { font-size: 12px; color: #2563EB; min-height: 16px; }
+html.ff-dark .ff-ds-status { color: #38BDF8; }
+.ff-ds-foot {
+    display: flex; justify-content: flex-end; gap: 10px;
+    padding: 12px 18px; border-top: 1px solid #e2e8f0;
+}
+html.ff-dark .ff-ds-foot { border-top-color: #1E2F4D; }
+@media print {
+    .ff-exams-import-btn,
+    dialog.ff-ds-dialog { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle { animation: none !important; }
     .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { animation: none !important; opacity: 0.75; }
