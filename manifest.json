@@ -33,6 +33,7 @@
         "src/content/runTranscript.js",
         "src/content/ff-transcript-letter.js",
         "src/content/ff-easter-eggs.js",
+        "src/content/ff-command-palette.js",
         "src/content/content.js",
         "src/content/ff-feedback.js"
       ],

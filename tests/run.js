@@ -4552,6 +4552,54 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+suite('CommandPalette', 'Filters commands, guards slash input focus, validates PDF type & builds safe speculation rules', () => {
+    const cpJs = readRootFile('src/content/ff-command-palette.js');
+    const sandbox = {
+        window: {},
+        document: {
+            getElementById: () => null,
+            createElement: () => ({}),
+            querySelectorAll: () => [],
+            addEventListener: () => {},
+            removeEventListener: () => {}
+        },
+        location: { pathname: '/Student/Marks', hash: '' },
+        localStorage: { getItem: () => 'true' },
+        sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        HTMLScriptElement: { supports: () => true },
+        HTMLDialogElement: function() {},
+        Set, Array, String, JSON, console
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(cpJs, sandbox);
+
+    const cmds = [
+        { group: 'Pages', label: 'Attendance', keywords: 'page' },
+        { group: 'Admit Card', label: 'Download Final Admit Card (PDF)', keywords: 'exam' },
+        { group: 'Actions', label: 'Toggle Dark / Light Theme', keywords: 'theme' }
+    ];
+    assert.strictEqual(sandbox.ffFilterPaletteCommands(cmds, 'admit').length, 1);
+    assert.strictEqual(sandbox.ffFilterPaletteCommands(cmds, 'dark')[0].label, 'Toggle Dark / Light Theme');
+    assert.strictEqual(sandbox.ffFilterPaletteCommands(cmds, 'zzz').length, 0);
+
+    assert.strictEqual(sandbox.ffShouldIgnoreSlashShortcut({ tagName: 'INPUT' }), true);
+    assert.strictEqual(sandbox.ffShouldIgnoreSlashShortcut({ tagName: 'TEXTAREA' }), true);
+    assert.strictEqual(sandbox.ffShouldIgnoreSlashShortcut({ tagName: 'DIV', isContentEditable: true }), true);
+    assert.strictEqual(sandbox.ffShouldIgnoreSlashShortcut({ tagName: 'DIV', isContentEditable: false }), false);
+
+    assert.strictEqual(sandbox.ffIsValidPdfResponse({ ok: true, headers: { get: () => 'application/pdf; charset=utf-8' } }), true);
+    assert.strictEqual(sandbox.ffIsValidPdfResponse({ ok: true, headers: { get: () => 'text/html' } }), false);
+    assert.strictEqual(sandbox.ffIsValidPdfResponse({ ok: false, headers: { get: () => 'application/pdf' } }), false);
+
+    const rules = sandbox.ffBuildSpeculationRules();
+    assert.strictEqual(rules.prerender[0].eagerness, 'moderate');
+    const serialized = JSON.stringify(rules);
+    assert.ok(serialized.includes('"/Login"') && serialized.includes('"/Login/*"'));
+    assert.ok(serialized.includes('"/Login/logout"') && serialized.includes('"/Login/logout/*"'));
+    assert.ok(cpJs.includes("setAttribute('closedby', 'any')") && cpJs.includes("!('closedBy' in HTMLDialogElement.prototype)"));
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

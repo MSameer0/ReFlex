@@ -8340,6 +8340,129 @@ body.ff-ee-server-down-body #ff-update-note { display: none !important; }
 }
 .ff-ee-retry-btn:hover { opacity: 0.92; }
 
+/* ── Ctrl+K Command Palette (<dialog closedby="any">) ────────────────────── */
+dialog.ff-cmd-palette {
+    width: min(560px, calc(100vw - 32px));
+    max-height: min(520px, calc(100vh - 80px));
+    padding: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+    font-family: 'Inter', -apple-system, sans-serif;
+    overflow: hidden;
+}
+dialog.ff-cmd-palette[open] {
+    display: flex;
+    flex-direction: column;
+}
+dialog.ff-cmd-palette::backdrop {
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(3px);
+}
+html.ff-dark dialog.ff-cmd-palette {
+    background: #0D182B;
+    border-color: #1E2F4D;
+    color: #F4EDE0;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.ff-cmd-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid #e2e8f0;
+}
+html.ff-dark .ff-cmd-head { border-bottom-color: #1E2F4D; }
+.ff-cmd-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font-size: 14px;
+    font-family: inherit;
+}
+.ff-cmd-close {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: #64748b;
+    font-size: 20px;
+    line-height: 1;
+    padding: 2px 6px;
+    cursor: pointer;
+}
+.ff-cmd-close:hover { color: #2563EB; }
+html.ff-dark .ff-cmd-close { color: #94a3b8; }
+html.ff-dark .ff-cmd-close:hover { color: #38BDF8; }
+.ff-cmd-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+}
+.ff-cmd-group {
+    padding: 6px 10px 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #64748b;
+}
+html.ff-dark .ff-cmd-group { color: #94a3b8; }
+.ff-cmd-item {
+    display: flex;
+    width: 100%;
+    text-align: left;
+    border: none;
+    border-radius: 8px;
+    padding: 9px 10px;
+    background: transparent;
+    color: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.ff-cmd-item.is-active {
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563EB;
+}
+html.ff-dark .ff-cmd-item.is-active {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38BDF8;
+}
+.ff-cmd-empty {
+    padding: 20px;
+    text-align: center;
+    font-size: 13px;
+    color: #64748b;
+}
+.ff-cmd-status {
+    min-height: 0;
+    padding: 0 14px;
+    font-size: 12px;
+    color: #2563EB;
+}
+.ff-cmd-status:not(:empty) { padding: 6px 14px; }
+.ff-cmd-status.is-error { color: #dc2626; }
+html.ff-dark .ff-cmd-status { color: #38BDF8; }
+html.ff-dark .ff-cmd-status.is-error { color: #f87171; }
+.ff-cmd-foot {
+    padding: 8px 14px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 11px;
+    color: #64748b;
+}
+html.ff-dark .ff-cmd-foot {
+    border-top-color: #1E2F4D;
+    color: #94a3b8;
+}
+@media print {
+    dialog.ff-cmd-palette { display: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .ff-switch.ff-ee-wiggle { animation: none !important; }
     .ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone { animation: none !important; opacity: 0.75; }
