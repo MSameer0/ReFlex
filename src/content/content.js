@@ -3966,6 +3966,13 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
         activeCourse = preservedCourseIdx;
     }
     const panels = [];
+    const getBarEdgeAttr = (pct) => {
+        const n = Number(pct);
+        if (!Number.isFinite(n)) return '';
+        if (n < 15) return 'left';
+        if (n > 85) return 'right';
+        return '';
+    };
     const getLivePct = (el, track, mode) => {
         if (!el) return null;
         const fallback = Math.min(Math.max(parseFloat(el.dataset.pct) || 0, 0), 100);
@@ -4033,6 +4040,9 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             tab.setAttribute('aria-selected', 'true');
             panels.forEach((p, i) => p.style.display = i === idx ? '' : 'none');
             activeCourse = idx;
+            if (window.innerWidth <= 768 && tabBar.scrollWidth > tabBar.clientWidth) {
+                tab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            }
 
             const nextPanel = panels[idx];
             const nextBar = nextPanel?.querySelector('.ff-bar-fill');
@@ -4119,6 +4129,25 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
 
         const clampedPct = Math.min(Math.max(overallPct, 0), 100).toFixed(1);
         const clampedAvgPct = Math.min(Math.max(classAvgPct, 0), 100).toFixed(1);
+        const meEdge = getBarEdgeAttr(clampedPct);
+        const avgEdge = getBarEdgeAttr(clampedAvgPct);
+        const mobileScaleTiers = GPA_TIERS.filter(t => t.pct > 0).slice().sort((a, b) => a.pct - b.pct);
+        const mobileScaleHtml = `
+            <div class="ff-mobile-scale">
+                <button type="button" class="ff-mobile-scale-toggle" aria-expanded="false">
+                    <span class="ff-mobile-scale-toggle-label">Grade scale</span>
+                    <svg class="ff-mobile-scale-chevron" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                <div class="ff-mobile-scale-grid" hidden>
+                    ${mobileScaleTiers.map(t => `
+                        <span class="ff-mobile-scale-pill${t.label === tier.label ? ' is-current' : ''}" data-tier-pct="${t.pct}">
+                            <strong class="ff-mobile-scale-grade">${t.label}</strong>
+                            <span class="ff-mobile-scale-pct">${t.pct}%</span>
+                        </span>
+                    `).join('')}
+                </div>
+            </div>
+        `;
         const isInitialActive = idx === activeCourse;
         const _quipNow = new Date();
         const quipDateKey = `${_quipNow.getFullYear()}-${String(_quipNow.getMonth() + 1).padStart(2, '0')}-${String(_quipNow.getDate()).padStart(2, '0')}`;
@@ -4152,18 +4181,19 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             <div class="ff-bar-wrapper">
                 <div class="ff-bar-track">
                     <div class="ff-bar-fill" style="width:${isInitialActive ? '0%' : clampedPct + '%'}" data-pct="${clampedPct}"></div>
-                    <div class="ff-ptr ff-ptr-me" style="left:${isInitialActive ? '0%' : clampedPct + '%'}" data-pct="${clampedPct}">
+                    <div class="ff-ptr ff-ptr-me"${meEdge ? ` data-edge="${meEdge}"` : ''} style="left:${isInitialActive ? '0%' : clampedPct + '%'}" data-pct="${clampedPct}">
                         <span class="ff-ptr-label-me">&#9660; ${overallPct.toFixed(2)}%</span>
                         <div class="ff-ptr-line-me"></div>
                     </div>
                     ${classAvgPct > 0 ? `
-                    <div class="ff-ptr ff-ptr-avg" style="left:${clampedAvgPct}%" data-pct="${clampedAvgPct}">
+                    <div class="ff-ptr ff-ptr-avg"${avgEdge ? ` data-edge="${avgEdge}"` : ''} style="left:${clampedAvgPct}%" data-pct="${clampedAvgPct}">
                         <div class="ff-ptr-line-avg"></div>
                         <span class="ff-ptr-label">Class Avg ${classAvgPct.toFixed(2)}%</span>
                     </div>` : ''}
                     ${thresholdsHtml}
                 </div>
             </div>
+            ${mobileScaleHtml}
             <div class="ff-stats-row">
                 <span>Graded to Date: <strong>${totalObtained.toFixed(2)} / ${gradedWeight.toFixed(2)} wt</strong></span>
                 ${classAvgPct > 0 ? `<span>Class Average: <strong>${totalAvgObtained.toFixed(2)} / ${avgGradedWeight.toFixed(2)} wt</strong></span>` : ''}
@@ -4182,8 +4212,36 @@ function renderMarksDashboard(marksData, changedKeys, options = {}) {
             }
         }
 
+        // Mobile collapsible grade scale toggle
+        const mobileScale = overallCard.querySelector('.ff-mobile-scale');
+        const scaleToggleBtn = overallCard.querySelector('.ff-mobile-scale-toggle');
+        const scaleGrid = overallCard.querySelector('.ff-mobile-scale-grid');
+        const barTrackEl = overallCard.querySelector('.ff-bar-track');
+        const syncMobileScaleTarget = (targetPct) => {
+            if (!scaleGrid) return;
+            scaleGrid.querySelectorAll('.ff-mobile-scale-pill').forEach(pill => {
+                const pillPct = parseFloat(pill.dataset.tierPct);
+                pill.classList.toggle('is-target', targetPct !== null && Number.isFinite(pillPct) && pillPct === targetPct);
+            });
+        };
+        if (mobileScale && scaleToggleBtn && scaleGrid) {
+            scaleToggleBtn.addEventListener('click', () => {
+                const nextOpen = !mobileScale.classList.contains('open');
+                mobileScale.classList.toggle('open', nextOpen);
+                scaleGrid.hidden = !nextOpen;
+                scaleToggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+            });
+            if (barTrackEl) {
+                barTrackEl.addEventListener('click', () => {
+                    if (window.innerWidth <= 768) {
+                        scaleToggleBtn.click();
+                    }
+                });
+            }
+        }
+
         // GPA projection row
-        const gpaRow = buildGpaProjectionRow(overallPct, gradedWeight, ungradedWeight);
+        const gpaRow = buildGpaProjectionRow(overallPct, gradedWeight, ungradedWeight, syncMobileScaleTarget);
         overallCard.appendChild(gpaRow);
         panel.appendChild(overallCard);
 
@@ -4577,6 +4635,18 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
         if (ptrMe) {
             ptrMe.dataset.pct = clampedPctStr;
             ptrMe.style.left = `${clampedPctStr}%`;
+            const mePctNum = Number(clampedPctStr);
+            if (mePctNum < 15) ptrMe.dataset.edge = 'left';
+            else if (mePctNum > 85) ptrMe.dataset.edge = 'right';
+            else delete ptrMe.dataset.edge;
+        }
+
+        // Sync active tier on mobile grade scale ladder
+        const mobileScaleGrid = panel.querySelector('.ff-mobile-scale-grid');
+        if (mobileScaleGrid) {
+            mobileScaleGrid.querySelectorAll('.ff-mobile-scale-pill').forEach(pill => {
+                pill.classList.toggle('is-current', parseFloat(pill.dataset.tierPct) === tier.pct);
+            });
         }
         
         const ptrLabelMe = panel.querySelector('.ff-ptr-label-me');
@@ -4611,6 +4681,10 @@ window.updateGrandTotalCardsInDOM = (marksData) => {
             if (ptrAvg) {
                 ptrAvg.dataset.pct = clampedAvgStr;
                 ptrAvg.style.left = `${clampedAvgStr}%`;
+                const avgPctNum = Number(clampedAvgStr);
+                if (avgPctNum < 15) ptrAvg.dataset.edge = 'left';
+                else if (avgPctNum > 85) ptrAvg.dataset.edge = 'right';
+                else delete ptrAvg.dataset.edge;
             }
             
             const ptrLabel = panel.querySelector('.ff-ptr-avg .ff-ptr-label');
@@ -4880,14 +4954,17 @@ function enhanceCustomSelect(nativeSelect, opts = {}) {
     return trigger;
 }
 
-function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
+function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight, onTargetChange) {
     const row = document.createElement('div');
     row.className = 'ff-gpa-row';
+
+    const controlsWrap = document.createElement('div');
+    controlsWrap.className = 'ff-gpa-controls';
 
     const label = document.createElement('span');
     label.className = 'ff-gpa-label';
     label.textContent = 'TARGET GRADE';
-    row.appendChild(label);
+    controlsWrap.appendChild(label);
 
     // Tier dropdown
     const sel = document.createElement('select');
@@ -4899,7 +4976,8 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
         opt.textContent = `${t.label} (${t.gpa.toFixed(2)})`;
         sel.appendChild(opt);
     });
-    row.appendChild(sel);
+    controlsWrap.appendChild(sel);
+    row.appendChild(controlsWrap);
 
     const result = document.createElement('span');
     row.appendChild(result);
@@ -4928,6 +5006,10 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
         }
     });
 
+    function setDualText(desktopText, mobileText) {
+        result.innerHTML = `<span class="ff-gpa-text-desktop">${esc(desktopText)}</span><span class="ff-gpa-text-mobile">${esc(mobileText)}</span>`;
+    }
+
     function update() {
         const target = parseFloat(sel.value);
         // Because the university rounds up from .5, the minimum percentage needed is target - 0.5
@@ -4938,8 +5020,10 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
             result.className = 'ff-gpa-top';
             result.textContent = 'Target achieved';
             noWeightBadge.style.display = '';
+            if (typeof onTargetChange === 'function') onTargetChange(null);
         } else {
             noWeightBadge.style.display = 'none';
+            if (typeof onTargetChange === 'function') onTargetChange(Number.isFinite(target) ? target : null);
             if (currentContrib >= minTarget) {
                 result.className = 'ff-gpa-top';
                 result.textContent = 'Already achieved!';
@@ -4952,16 +5036,28 @@ function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight) {
                 if (neededOnRemaining > 100) {
                     result.className = 'ff-gpa-impossible';
                     if (showWeightage) {
-                        result.textContent = `Impossible (need ${neededWeight.toFixed(2)} weight on remaining ${ungradedWeight.toFixed(2)} weight)${suffix}`;
+                        setDualText(
+                            `Impossible (need ${neededWeight.toFixed(2)} weight on remaining ${ungradedWeight.toFixed(2)} weight)${suffix}`,
+                            `Impossible · need ${neededWeight.toFixed(2)} / ${ungradedWeight.toFixed(2)} wt`
+                        );
                     } else {
-                        result.textContent = `Impossible (need ${neededOnRemaining.toFixed(1)}% on remaining ${ungradedWeight.toFixed(1)}%)${suffix}`;
+                        setDualText(
+                            `Impossible (need ${neededOnRemaining.toFixed(1)}% on remaining ${ungradedWeight.toFixed(1)}%)${suffix}`,
+                            `Impossible · need ${neededOnRemaining.toFixed(1)}% on remaining ${ungradedWeight.toFixed(1)}%`
+                        );
                     }
                 } else {
                     result.className = 'ff-gpa-next';
                     if (showWeightage) {
-                        result.textContent = `Need ${neededWeight.toFixed(2)} weight on remaining ${ungradedWeight.toFixed(2)} weight${suffix}`;
+                        setDualText(
+                            `Need ${neededWeight.toFixed(2)} weight on remaining ${ungradedWeight.toFixed(2)} weight${suffix}`,
+                            `Need ${neededWeight.toFixed(2)} / ${ungradedWeight.toFixed(2)} remaining wt`
+                        );
                     } else {
-                        result.textContent = `Need ${neededOnRemaining.toFixed(1)}% on remaining ${ungradedWeight.toFixed(1)}%${suffix}`;
+                        setDualText(
+                            `Need ${neededOnRemaining.toFixed(1)}% on remaining ${ungradedWeight.toFixed(1)}%${suffix}`,
+                            `Need ${neededOnRemaining.toFixed(1)}% on remaining ${ungradedWeight.toFixed(1)}%`
+                        );
                     }
                 }
             }

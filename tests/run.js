@@ -4433,6 +4433,17 @@ suite('EasterEggs', '7. Phone-only two-zone touch controls & desktop isolation',
     assert.ok(css.includes('@media (pointer: coarse) and (hover: none)'), 'styles.css must strictly gate touch zones to coarse + hover:none devices');
     assert.ok(css.includes('.ff-ee-touch-zones[hidden]') && css.includes('ff-ee-zone-flicker'), 'styles.css must define [hidden] guard & flicker keyframes');
     assert.ok(css.includes('.ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone'), 'styles.css must scope zone rules & reduced-motion override');
+
+    // Phone-only virtual runway scaling (520px logical width) & fullscreen focus mode
+    assert.strictEqual(helpers.computeWorldScale(360, false), 1, 'Desktop narrow window must stay unscaled');
+    assert.strictEqual(helpers.computeWorldScale(640, false), 1, 'Desktop width must stay unscaled');
+    const phoneScale = helpers.computeWorldScale(360, true);
+    assert.ok(phoneScale < 1 && Math.round(360 / phoneScale) === 520, 'Portrait phone must scale to 520px logical runway');
+    assert.strictEqual(helpers.computeWorldScale(640, true), 1, 'Landscape phone (>=520px) must stay unscaled');
+    assert.ok(src.includes('ff-ee-fs-btn') && src.includes('isPhone && !options.isPopup'), 'Fullscreen button must be phone-only and excluded from popup');
+    assert.ok(src.includes('ff-ee-fs-lock') && src.includes('ff-ee-game-shell--fullscreen'), 'ff-easter-eggs.js must toggle & clean up fullscreen lock');
+    assert.ok(css.includes('.ff-ee-game-shell.ff-ee-game-shell--fullscreen') && css.includes('html.ff-ee-fs-lock'), 'styles.css must style fullscreen mode & scroll lock');
+    assert.ok(css.includes('.ff-marks-empty-state') && css.includes('padding: 24px 0;'), 'styles.css must allow edge-to-edge empty state on mobile');
 });
 
 suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), edge cases & copy guardrails', () => {
@@ -4920,6 +4931,49 @@ suite('Wrapped', 'Property-based invariants & audit regressions (remarks-withdra
             assert.ok(Math.abs((att.totalPresentHours + att.totalAbsentHours) - att.totalConductedHours) < 0.2);
         }
     }
+});
+
+suite('UI', 'Marks mobile UI fixes bar collision, grade scale ladder, 2-row target grade, and keeps desktop untouched', () => {
+    const css = readRootFile('src/content/styles.css');
+    const contentJs = readRootFile('src/content/content.js');
+
+    const blockStart = css.indexOf('/* ── Marks Tab Mobile UI (strictly <= 768px; desktop untouched)');
+    assert.ok(blockStart > 0, 'Marks mobile UI CSS block must exist');
+    const blockEnd = css.indexOf('/* Respect user reduced-motion preference', blockStart);
+    assert.ok(blockEnd > blockStart, 'Marks mobile UI CSS block must sit above reduced-motion block');
+    const block = css.slice(blockStart, blockEnd);
+
+    // Desktop-invisible defaults outside @media (max-width: 768px)
+    const mqIdx = block.indexOf('@media (max-width: 768px)');
+    assert.ok(mqIdx > 0, 'Marks mobile UI rules must be wrapped in @media (max-width: 768px)');
+    const basePart = block.slice(0, mqIdx);
+    const mobilePart = block.slice(mqIdx);
+
+    assert.ok(basePart.includes('.ff-gpa-controls { display: contents; }'), 'Desktop .ff-gpa-controls must use display: contents');
+    assert.ok(basePart.includes('.ff-gpa-text-mobile { display: none; }'), 'Desktop must hide .ff-gpa-text-mobile');
+    assert.ok(basePart.includes('.ff-mobile-scale { display: none; }'), 'Desktop must hide .ff-mobile-scale');
+
+    // Mobile bar collision & grade scale rules
+    assert.ok(mobilePart.includes('.ff-threshold-label') && mobilePart.includes('display: none !important'), 'Mobile must hide overlapping threshold labels');
+    assert.ok(mobilePart.includes('.ff-mobile-scale') && mobilePart.includes('.ff-mobile-scale-grid'), 'Mobile must show collapsible grade scale grid');
+    assert.ok(mobilePart.includes('html.ff-dark #ff-root .ff-mobile-scale-pill'), 'Mobile grade scale grid must style dark mode');
+    assert.ok(mobilePart.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'), 'Mobile .ff-stats-row must use 2-column grid');
+    assert.ok(mobilePart.includes('.ff-gpa-controls') && mobilePart.includes('.ff-gpa-text-desktop'), 'Mobile must split Target Grade into 2 rows with compact copy');
+    assert.ok(mobilePart.includes('.ff-item-minmax') && mobilePart.includes('background: transparent !important'), 'Mobile must de-box .ff-item-minmax pills');
+    assert.ok(mobilePart.includes('.m-scroll-top'), 'Mobile must compact .m-scroll-top for clearance');
+
+    // Stale Firefox !important overrides on Marks cards must be gone so unified rules apply
+    const fxBlockStart = css.indexOf('/* ── Firefox Mobile Layout & Header Fixes');
+    const fxBlock = css.slice(fxBlockStart, css.indexOf('/* ── ReFlex Easter Eggs'));
+    assert.ok(!fxBlock.includes('.ff-stats-row'), 'Firefox block must not override new mobile .ff-stats-row');
+    assert.ok(!fxBlock.includes('.ff-gpa-next'), 'Firefox block must not override new mobile .ff-gpa-next');
+
+    // content.js markup hooks
+    assert.ok(contentJs.includes('ff-mobile-scale-toggle'), 'content.js must render .ff-mobile-scale-toggle');
+    assert.ok(contentJs.includes('ff-mobile-scale-grid'), 'content.js must render .ff-mobile-scale-grid');
+    assert.ok(contentJs.includes('ff-gpa-controls'), 'content.js must wrap Target Grade controls in .ff-gpa-controls');
+    assert.ok(contentJs.includes('ff-gpa-text-desktop') && contentJs.includes('ff-gpa-text-mobile'), 'content.js must preserve desktop copy and provide compact mobile copy');
+    assert.ok(contentJs.includes('data-edge='), 'content.js must set data-edge on bar pointers');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────

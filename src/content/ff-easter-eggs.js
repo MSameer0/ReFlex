@@ -435,6 +435,12 @@
         return (clientX - rectLeft) / rectWidth < 0.5 ? 'duck' : 'jump';
     }
 
+    function computeWorldScale(cssW, isPhone) {
+        if (!isPhone) return 1;
+        const w = typeof cssW === 'number' && Number.isFinite(cssW) && cssW > 0 ? cssW : 640;
+        return w < 520 ? (w / 520) : 1;
+    }
+
     const MARKS_QUIPS_EARLY = [
         'Abhi toh shuru hua hai \u2014 barely any weightage graded yet.',
         'Early days. Way too soon to judge the semester.',
@@ -1149,16 +1155,18 @@
         const cssW = Math.max(280, Math.round(rect.width || 640));
         const cssH = Math.max(196, Math.round(rect.height || 232));
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        game.vw = cssW;
-        game.vh = cssH;
-        game.groundY = cssH - 36;
+        const worldScale = computeWorldScale(cssW, game.isPhone);
+        game.worldScale = worldScale;
+        game.vw = Math.round(cssW / worldScale);
+        game.vh = Math.round(cssH / worldScale);
+        game.groundY = game.vh - 36;
         const targetW = Math.round(cssW * dpr);
         const targetH = Math.round(cssH * dpr);
         if (game.canvas.width !== targetW || game.canvas.height !== targetH) {
             game.canvas.width = targetW;
             game.canvas.height = targetH;
         }
-        game.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        game.ctx.setTransform(dpr * worldScale, 0, 0, dpr * worldScale, 0, 0);
     }
 
     function drawSkinAFrame(game) {
@@ -1449,6 +1457,12 @@
         if (g.onTheme) window.removeEventListener('ff-theme-changed', g.onTheme);
         if (g.onDocPointerDown) document.removeEventListener('pointerdown', g.onDocPointerDown, true);
         if (g.onFocusIn) document.removeEventListener('focusin', g.onFocusIn, true);
+        if (g.shell && g.shell.classList) {
+            g.shell.classList.remove('ff-ee-game-shell--fullscreen');
+        }
+        if (document.documentElement && document.documentElement.classList) {
+            document.documentElement.classList.remove('ff-ee-fs-lock');
+        }
     }
 
     function mountDinoGame(container, opts) {
@@ -1459,7 +1473,9 @@
         const shell = el('div', 'ff-ee-game-shell');
         shell.tabIndex = -1;
 
-        if (typeof options.onHide === 'function') {
+        const isPhone = isPhoneTouchDevice();
+        const hasHideBtn = typeof options.onHide === 'function';
+        if (hasHideBtn) {
             const hideBtn = el('button', 'ff-ee-hide-btn', '\u00D7 hide');
             hideBtn.type = 'button';
             hideBtn.setAttribute('aria-label', 'Hide runner');
@@ -1467,7 +1483,34 @@
             shell.appendChild(hideBtn);
         }
 
-        const isPhone = isPhoneTouchDevice();
+        let fsBtn = null;
+        if (isPhone && !options.isPopup) {
+            fsBtn = el('button', hasHideBtn ? 'ff-ee-fs-btn' : 'ff-ee-fs-btn ff-ee-fs-btn--alone');
+            fsBtn.type = 'button';
+            fsBtn.setAttribute('aria-pressed', 'false');
+            fsBtn.setAttribute('aria-label', 'Expand runner fullscreen');
+            const setFsBtnState = (expanded) => {
+                fsBtn.setAttribute('aria-pressed', expanded ? 'true' : 'false');
+                fsBtn.setAttribute('aria-label', expanded ? 'Exit fullscreen runner' : 'Expand runner fullscreen');
+                fsBtn.innerHTML = expanded
+                    ? '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg><span>exit</span>'
+                    : '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg><span>expand</span>';
+            };
+            setFsBtnState(false);
+            fsBtn.addEventListener('click', () => {
+                const nextFs = !shell.classList.contains('ff-ee-game-shell--fullscreen');
+                shell.classList.toggle('ff-ee-game-shell--fullscreen', nextFs);
+                if (document.documentElement && document.documentElement.classList) {
+                    document.documentElement.classList.toggle('ff-ee-fs-lock', nextFs);
+                }
+                setFsBtnState(nextFs);
+                if (_game === game) {
+                    requestAnimationFrame(() => syncCanvasSize(game));
+                }
+            });
+            shell.appendChild(fsBtn);
+        }
+
         const viewport = el('div', isPhone ? 'ff-ee-viewport ff-ee-phone-zones' : 'ff-ee-viewport');
         const canvas = el('canvas', 'ff-ee-canvas');
         canvas.setAttribute('aria-label', 'FASTian Sprint mini-game canvas');
@@ -1988,7 +2031,7 @@
 
     function mountPopupGame(container, opts) {
         bindBestScoreSyncListeners();
-        return mountDinoGame(container, opts);
+        return mountDinoGame(container, Object.assign({}, opts || {}, { isPopup: true }));
     }
 
     window.ffEasterEggs = {
