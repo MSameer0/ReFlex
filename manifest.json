@@ -32,6 +32,8 @@
         "src/content/runMarks.js",
         "src/content/runTranscript.js",
         "src/content/ff-transcript-letter.js",
+        "src/content/ff-wrapped-stats.js",
+        "src/content/ff-wrapped.js",
         "src/content/ff-easter-eggs.js",
         "src/content/content.js",
         "src/content/ff-feedback.js"
@@ -50,6 +52,7 @@
       "resources": [
         "assets/fonts/*",
         "assets/data/ff-letter-messages.json",
+        "assets/icons/reflex-icon-128.png",
         "assets/icons/reflex-icon-24.png",
         "assets/icons/reflex-icon-16.png",
         "src/content/recaptcha-themer.js"

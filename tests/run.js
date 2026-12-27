@@ -4552,6 +4552,341 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
+// ── ReFlex Wrapped Analytics & Persona Suite ────────────────────────────
+function loadWrappedStats() {
+    const src = readRootFile('src/content/ff-wrapped-stats.js');
+    const mod = { exports: {} };
+    const sandbox = { module: mod, exports: mod.exports, Math, Map, Set, Array, Number, Object, String, Boolean, RegExp, parseFloat, parseInt, console };
+    vm.createContext(sandbox);
+    vm.runInContext(src, sandbox);
+    return mod.exports;
+}
+
+suite('Wrapped', 'Semester Wrapped stats, deltas, repeats & non-credit exclusion', () => {
+    const W = loadWrappedStats();
+    const sems = [
+        {
+            name: 'Fall 2025',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'C', crhrs: '3', points: '2.00' },
+                { code: 'MT1001', name: 'Calculus', grade: 'B', crhrs: '3', points: '3.00' },
+                { code: 'SS1001', name: 'Seminar', grade: 'S', crhrs: '0', type: 'Non-Credit' }
+            ]
+        },
+        {
+            name: 'Spring 2026',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'A', crhrs: '3', points: '4.00' },
+                { code: 'CS1002', name: 'Data Structures', grade: 'A+', crhrs: '4', points: '4.00' },
+                { code: 'EE1001', name: 'DLD', grade: 'B+', crhrs: '3', points: '3.33' },
+                { code: 'SS1002', name: 'Civics', grade: 'W', crhrs: '2' }
+            ]
+        }
+    ];
+    const stats = W.computeSemesterWrappedStats(sems, 1);
+    assert.strictEqual(stats.mode, 'semester');
+    assert.strictEqual(stats.title, 'Spring 2026');
+    approxEqual(stats.sgpa, 3.80, 0.01, 'Spring 2026 SGPA');
+    approxEqual(stats.prevSgpa, 2.50, 0.01, 'Prev SGPA');
+    approxEqual(stats.sgpaDelta, 1.30, 0.01, 'SGPA delta');
+    assert.strictEqual(stats.totalCourses, 3, 'Withdrawn course excluded from totalCourses');
+    assert.strictEqual(stats.semCredits, 10, 'Withdrawn & non-credit excluded from semCredits');
+    assert.strictEqual(stats.aCount, 2, 'A+ and A count');
+    assert.strictEqual(stats.repeatRedemptions.length, 1, 'CS1001 C->A redemption detected');
+    assert.strictEqual(stats.repeatRedemptions[0].fromGrade, 'C');
+    assert.strictEqual(stats.repeatRedemptions[0].toGrade, 'A');
+    assert.strictEqual(stats.persona.id, 'deans_architect', 'SGPA >= 3.50 triggers Dean\'s List Architect');
+});
+
+suite('Wrapped', 'Journey Wrapped trend, best semester & biggest comeback', () => {
+    const W = loadWrappedStats();
+    const sems = [
+        { name: 'Fall 2024', courses: [{ code: 'CS1001', name: 'PF', grade: 'C', crhrs: '3' }] },
+        { name: 'Spring 2025', courses: [{ code: 'CS1002', name: 'OOP', grade: 'B+', crhrs: '3' }] },
+        { name: 'Fall 2025', courses: [{ code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '3' }] }
+    ];
+    const stats = W.computeJourneyWrappedStats(sems);
+    assert.strictEqual(stats.mode, 'journey');
+    assert.strictEqual(stats.totalSemesters, 3);
+    assert.strictEqual(stats.gradedSemesters, 3);
+    assert.strictEqual(stats.trendPoints.length, 3);
+    assert.strictEqual(stats.bestSemester.name, 'Fall 2025');
+    approxEqual(stats.bestSemester.sgpa, 4.0, 0.01);
+    assert.strictEqual(stats.biggestComeback.fromName, 'Fall 2024');
+    assert.strictEqual(stats.biggestComeback.toName, 'Spring 2025');
+    approxEqual(stats.biggestComeback.delta, 1.33, 0.01);
+});
+
+suite('Wrapped', 'Pending semester & empty data never produce NaN', () => {
+    const W = loadWrappedStats();
+    const sems = [
+        { name: 'Fall 2025', courses: [{ code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '3' }] },
+        { name: 'Spring 2026', courses: [{ code: 'CS3001', name: 'OS', grade: '-', crhrs: '3' }] },
+        { name: 'Fall 2026', courses: [{ code: 'CS3002', name: 'DB', grade: 'A', crhrs: '3' }, { code: 'CS3003', name: 'CN', grade: 'I', crhrs: '3' }] }
+    ];
+    const done = W.computeSemesterWrappedStats(sems, 0);
+    assert.strictEqual(done.isOngoing, false);
+    assert.strictEqual(done.pendingCount, 0);
+
+    const allPending = W.computeSemesterWrappedStats(sems, 1);
+    assert.strictEqual(allPending.isPending, true);
+    assert.strictEqual(allPending.isOngoing, true);
+    assert.strictEqual(allPending.pendingCount, 1);
+    assert.strictEqual(allPending.sgpa, null);
+    assert.strictEqual(allPending.lastCompletedSemIdx, 0);
+    assert.strictEqual(allPending.lastCompletedSemName, 'Fall 2025');
+    assert.strictEqual(allPending.persona.id, 'semester_survivor');
+
+    const partial = W.computeSemesterWrappedStats(sems, 2);
+    assert.strictEqual(partial.isOngoing, true, 'Partially graded semester with I grade is ongoing');
+    assert.strictEqual(partial.pendingCount, 1);
+    assert.strictEqual(partial.lastCompletedSemIdx, 0);
+
+    assert.strictEqual(W.computeSemesterWrappedStats([], 0), null);
+    assert.strictEqual(W.computeJourneyWrappedStats([]), null);
+});
+
+suite('Wrapped', 'Marks enrichment respects Best-of-N dropped items & class avg', () => {
+    const W = loadWrappedStats();
+    const marksData = [
+        {
+            courseName: 'CS2001 - Data Structures',
+            categories: [
+                {
+                    name: 'Quizzes',
+                    items: [
+                        { label: 'Quiz 1', obtained: 2, total: 10, weight: 2, avg: 6, isDropped: true },
+                        { label: 'Quiz 2', obtained: 9, total: 10, weight: 2, avg: 7 },
+                        { label: 'Quiz 3', obtained: 10, total: 10, weight: 2, avg: 7.5 }
+                    ]
+                }
+            ],
+            grandTotal: { totalMarks: 100, obtainedMarks: 91 }
+        }
+    ];
+    const m = W.computeMarksEnrichment(marksData);
+    assert.strictEqual(m.totalAssessments, 2, 'Dropped quiz must be excluded');
+    assert.strictEqual(m.beatClassAvgCount, 2);
+    assert.strictEqual(m.beatClassAvgPct, 100);
+    assert.strictEqual(m.highestAssessment.itemName, 'Quiz 3');
+    assert.strictEqual(m.highestAssessment.pct, 100);
+    assert.strictEqual(m.topMarksCourse.pct, 91);
+});
+
+suite('Wrapped', 'Attendance HTML parser & enrichment handles 100% and 80% cliff', () => {
+    const W = loadWrappedStats();
+    const html = `
+        <h4>CS2001 - Data Structures</h4>
+        <table>
+            <tr><th>Lecture #</th><th>Date</th><th>Duration (Hours)</th><th>Presence</th></tr>
+            <tr><td>1</td><td>01 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>2</td><td>03 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>3</td><td>08 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>4</td><td>10 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>5</td><td>15 Sep</td><td>1.5</td><td>A</td></tr>
+        </table>
+        <h4>EE1001 - Logic Design</h4>
+        <table>
+            <tr><th>Lecture #</th><th>Duration</th><th>Presence</th></tr>
+            <tr><td>1</td><td>3</td><td>P</td></tr>
+            <tr><td>2</td><td>3</td><td>P</td></tr>
+        </table>
+    `;
+    const parsed = W.parseAttendanceHtml(html);
+    assert.strictEqual(parsed.length, 2);
+    const att = W.computeAttendanceEnrichment(parsed);
+    assert.strictEqual(att.perfectCourses.length, 1);
+    assert.strictEqual(att.perfectCourses[0].code, 'EE1001');
+    assert.strictEqual(att.closestCall.code, 'CS2001');
+    approxEqual(att.closestCall.pct, 80.0, 0.1, 'CS2001 is 4/5 = 80%');
+    assert.strictEqual(W.parseAttendanceHtml('<html>broken</html>').length, 0);
+});
+
+suite('Wrapped', 'Deterministic persona selection covers Semester & Full Journey archetypes', () => {
+    const W = loadWrappedStats();
+    const mk = (overrides) => ({
+        mode: 'semester', sgpa: 2.5, cgpa: 2.5, sgpaDelta: null, semCredits: 15, totalCredits: 45,
+        totalCourses: 5, aCount: 0, fCount: 0, isPending: false, marks: null, attendance: null,
+        topGrade: 'B+', biggestComeback: null, repeatRedemptions: [], totalSemesters: 4, ...overrides
+    });
+    // Semester archetypes
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 4.00 })).id, 'rectors_legend');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 3.50 })).id, 'deans_architect');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 3.10, sgpaDelta: 0.60 })).id, 'comeback_kid');
+    assert.strictEqual(W.selectAcademicPersona(mk({ attendance: { overallPct: 84, totalPresentHours: 40, totalAbsentHours: 8, perfectCourses: [], closestCall: { code: 'CS1001', pct: 81.2 } } })).id, 'tightrope_walker');
+    assert.strictEqual(W.selectAcademicPersona(mk({ attendance: { overallPct: 96, totalPresentHours: 48, totalAbsentHours: 2, perfectCourses: [{}, {}], closestCall: { code: 'CS1001', pct: 92 } } })).id, 'attendance_ghostbuster');
+    assert.strictEqual(W.selectAcademicPersona(mk({ marks: { totalAssessments: 10, comparableAvgCount: 8, beatClassAvgCount: 6, beatClassAvgPct: 75, highestAssessment: null } })).id, 'curve_breaker');
+    assert.strictEqual(W.selectAcademicPersona(mk({ semCredits: 19 })).id, 'heavy_lifter');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 3.25, fCount: 0 })).id, 'steady_climber');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 2.10, fCount: 1 })).id, 'semester_survivor');
+
+    // Full Journey archetypes (distinct from Semester titles)
+    const mkJ = (overrides) => mk({ mode: 'journey', cgpa: 2.5, sgpa: 2.5, ...overrides });
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 4.00 })).id, 'journey_immortal');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 3.55 })).id, 'journey_deans_veteran');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 3.10, biggestComeback: { fromName: 'Fall 2024', toName: 'Spring 2025', delta: 0.65 } })).id, 'journey_phoenix');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 2.80, repeatRedemptions: [{ code: 'CS1001', fromGrade: 'D', toGrade: 'A', gain: 3 }] })).id, 'journey_redemption');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 2.80, totalCredits: 102 })).id, 'journey_marathoner');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 3.20, fCount: 0 })).id, 'journey_consistent');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 2.30, fCount: 1 })).id, 'journey_voyager');
+
+    // topGrade populated cleanly when student has no A / A+
+    const noA = W.computeSemesterWrappedStats([{
+        name: 'Fall 2025',
+        courses: [
+            { code: 'CS1001', name: 'PF', grade: 'B+', crhrs: '3' },
+            { code: 'MT1001', name: 'Calc', grade: 'C', crhrs: '3' }
+        ]
+    }], 0);
+    assert.strictEqual(noA.aCount, 0);
+    assert.strictEqual(noA.topGrade, 'B+');
+});
+
+suite('Wrapped', 'Latest repeat attempt replaces earlier (higher or lower) & 4cr A beats 3cr A+', () => {
+    const W = loadWrappedStats();
+    // 1. Improved repeat (C -> A) and dropped repeat (A -> C), plus pending retake (must not wipe finalized B+)
+    const sems = [
+        {
+            name: 'Fall 2024',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'C', crhrs: '3' },
+                { code: 'MT1001', name: 'Calculus', grade: 'A', crhrs: '3' },
+                { code: 'EE1001', name: 'DLD', grade: 'B+', crhrs: '3' }
+            ]
+        },
+        {
+            name: 'Spring 2025',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'A', crhrs: '3' },      // improved C -> A
+                { code: 'MT1001', name: 'Calculus', grade: 'C', crhrs: '3' }, // dropped A -> C
+                { code: 'EE1001', name: 'DLD', grade: 'I', crhrs: '3' },      // pending retake must keep B+
+                { code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '4' },      // 4cr A
+                { code: 'SS1001', name: 'Ethics', grade: 'A+', crhrs: '3' }   // 3cr A+
+            ]
+        }
+    ];
+    const journey = W.computeJourneyWrappedStats(sems);
+    assert.strictEqual(journey.aCount, 3, 'MT1001 older A replaced by C; only CS1001(A), CS2001(A), SS1001(A+) remain');
+    assert.strictEqual(journey.topCourses[0].code, 'CS2001', '4cr A must beat 3cr A+');
+    assert.strictEqual(journey.topCourses[0].grade, 'A');
+    const cBucket = journey.gradeBreakdown.find(b => b.label === 'C');
+    assert.ok(cBucket && cBucket.courses.length === 1 && cBucket.courses[0].code === 'MT1001', 'Only dropped MT1001 C should remain in C bucket');
+    const bpBucket = journey.gradeBreakdown.find(b => b.label === 'B+');
+    assert.ok(bpBucket && bpBucket.courses.some(c => c.code === 'EE1001'), 'Pending I retake must not erase finalized B+');
+});
+
+suite('Wrapped', 'Property-based invariants & audit regressions (remarks-withdrawn, 0h att, dup tables)', () => {
+    const W = loadWrappedStats();
+
+    // Regression #1: Remarks-only withdrawal must not mark a finished semester ongoing
+    const wdSem = W.computeSemesterWrappedStats([{
+        name: 'Fall 2025',
+        courses: [
+            { code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '3' },
+            { code: 'SS1001', name: 'Civics', grade: '-', crhrs: '3', remarks: 'Withdrawn' }
+        ]
+    }], 0);
+    assert.strictEqual(wdSem.isOngoing, false);
+    assert.strictEqual(wdSem.pendingCount, 0);
+    assert.strictEqual(wdSem.totalCourses, 1);
+    assert.strictEqual(wdSem.semCredits, 3);
+
+    // Regression #2: 0-duration attendance row counts as 0h, not 1h
+    const zeroAtt = W.parseAttendanceHtml('<h4>CS2001 - DSA</h4><table><tr><th>Date</th><th>Duration</th><th>Presence</th></tr><tr><td>1</td><td>0</td><td>P</td></tr><tr><td>2</td><td>1.5</td><td>A</td></tr></table>');
+    assert.strictEqual(zeroAtt.length, 1);
+    assert.strictEqual(zeroAtt[0].presentHours, 0);
+    assert.strictEqual(zeroAtt[0].absentHours, 1.5);
+    assert.strictEqual(zeroAtt[0].pct, 0);
+
+    // Regression #4: Identical attendance tables resolve to their own course headings
+    const dupAtt = W.parseAttendanceHtml(
+        '<h4>CS2001 - Data Structures</h4><table><tr><th>#</th><th>Duration</th><th>Presence</th></tr><tr><td>1</td><td>3</td><td>P</td></tr></table>' +
+        '<h4>EE2003 - Computer Org</h4><table><tr><th>#</th><th>Duration</th><th>Presence</th></tr><tr><td>1</td><td>3</td><td>P</td></tr></table>'
+    );
+    assert.strictEqual(dupAtt.length, 2);
+    assert.strictEqual(dupAtt[0].code, 'CS2001');
+    assert.strictEqual(dupAtt[1].code, 'EE2003');
+
+    // Deterministic Mulberry32 PRNG property-based fuzz checks (500 transcripts, 200 marks, 200 attendance)
+    let seed = 0x5EED1234;
+    const rnd = () => {
+        seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+    const pick = (a) => a[Math.floor(rnd() * a.length)];
+    const int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
+
+    const GRADES = ['A+','A','A-','B+','B','B-','C+','C','C-','D+','D','F','FA','W','I','IP','-','','NC','S','U','P','TBA'];
+    const CODES = ['CS1001','CS1002','CS2001','MT1001','EE1001','SS1001','MG1001','CL1001'];
+    const SEM_PERSONAS = new Set(['rectors_legend','deans_architect','comeback_kid','tightrope_walker','attendance_ghostbuster','curve_breaker','heavy_lifter','steady_climber','semester_survivor']);
+
+    for (let t = 0; t < 500; t++) {
+        const sems = [];
+        const n = int(1, 6);
+        for (let i = 0; i < n; i++) {
+            const courses = [];
+            for (let j = 0; j < int(0, 7); j++) {
+                const code = pick(CODES);
+                courses.push({
+                    code, name: code + ' - Course ' + j, grade: pick(GRADES),
+                    crhrs: pick(['0','1','2','3','4','-1','','3.5','abc']),
+                    points: pick(['','4.00','3.67','3.00','2.00','0.00','NaN','-1','5.5']),
+                    type: pick(['Core','Lab','Non-Credit','NC','Audit','']),
+                    remarks: pick(['','Repeat','Withdrawn','NC',''])
+                });
+            }
+            sems.push({ name: pick(['Spring','Summer','Fall']) + ' ' + (2022 + Math.floor(i / 2)), courses });
+        }
+        const idx = int(0, sems.length - 1);
+        const s1 = W.computeSemesterWrappedStats(sems, idx);
+        const s2 = W.computeSemesterWrappedStats(sems, idx);
+        assert.strictEqual(JSON.stringify(s1), JSON.stringify(s2), 'semester determinism');
+        assert.ok(s1.sgpa === null || (Number.isFinite(s1.sgpa) && s1.sgpa >= 0 && s1.sgpa <= 4.01));
+        assert.ok(s1.cgpa === null || (Number.isFinite(s1.cgpa) && s1.cgpa >= 0 && s1.cgpa <= 4.01));
+        assert.ok(Number.isFinite(s1.semCredits) && s1.semCredits >= 0);
+        assert.ok(s1.topCourses.length <= 3);
+        assert.ok(s1.topCourses.every((c, i, a) => i === 0 || a[i - 1].points >= c.points));
+        assert.strictEqual(s1.gradeBreakdown.reduce((a, b) => a + b.count, 0), s1.totalCourses);
+        assert.ok(SEM_PERSONAS.has(s1.persona.id));
+
+        const j1 = W.computeJourneyWrappedStats(sems);
+        assert.ok(j1.cgpa === null || (Number.isFinite(j1.cgpa) && j1.cgpa >= 0 && j1.cgpa <= 4.01));
+        assert.ok(j1.aCount <= j1.totalCourses);
+        assert.ok(!SEM_PERSONAS.has(j1.persona.id), 'Journey personas must be distinct from Semester personas');
+    }
+
+    for (let t = 0; t < 200; t++) {
+        const items = [];
+        for (let j = 0; j < int(0, 6); j++) {
+            items.push({
+                label: 'Q' + j, obtained: pick([null, -5, 0, 5, 10, 12, '8.5', 'NaN']),
+                total: pick([null, 0, -10, 10, 20]), weight: pick([null, 0, 2.5, 10]),
+                avg: pick([null, -2, 0, 6, 10]), isDropped: rnd() < 0.25
+            });
+        }
+        const m = W.computeMarksEnrichment([{ courseName: pick(CODES) + ' - T', categories: [{ name: 'Q', items }] }]);
+        if (m) {
+            assert.ok(m.beatClassAvgCount <= m.comparableAvgCount);
+            assert.ok(m.beatClassAvgPct === null || (m.beatClassAvgPct >= 0 && m.beatClassAvgPct <= 100));
+            assert.ok(!m.highestAssessment || (Number.isFinite(m.highestAssessment.pct) && m.highestAssessment.pct >= 0 && m.highestAssessment.pct <= 100));
+        }
+    }
+
+    for (let t = 0; t < 200; t++) {
+        const rows = [];
+        for (let r = 0; r < int(0, 8); r++) {
+            rows.push('<tr><td>' + r + '</td><td>' + pick(['0','1','1.5','-2','abc','3']) + '</td><td>' + pick(['P','A','-','','L']) + '</td></tr>');
+        }
+        const att = W.computeAttendanceEnrichment(W.parseAttendanceHtml('<h4>' + pick(CODES) + ' - S</h4><table><tr><th>#</th><th>Duration</th><th>Presence</th></tr>' + rows.join('') + '</table>'));
+        if (att) {
+            assert.ok(Number.isFinite(att.overallPct) && att.overallPct >= 0 && att.overallPct <= 100);
+            assert.ok(Math.abs((att.totalPresentHours + att.totalAbsentHours) - att.totalConductedHours) < 0.2);
+        }
+    }
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;

@@ -2677,7 +2677,7 @@ function attachGlobalTabArrowNav(tabListEl) {
             return;
         }
         if (_activeCustomSelect || _gpaSidebarOpen) return;
-        if (document.querySelector('.ff-updates-drawer.open, .ff-semester-dropdown.open, #ff-letter-modal-backdrop, #ff-tutorial-overlay')) {
+        if (document.querySelector('.ff-updates-drawer.open, .ff-semester-dropdown.open, #ff-letter-modal-backdrop, #ff-tutorial-overlay, #ff-wrapped-backdrop')) {
             return;
         }
         const tabs = Array.from(tabListEl.querySelectorAll('.ff-tab'));
@@ -5373,6 +5373,11 @@ async function fetchMarksForTranscriptSemester(semName, opts = {}) {
     };
 }
 
+if (typeof window !== 'undefined') {
+    window.ffFetchMarksForTranscriptSemester = fetchMarksForTranscriptSemester;
+    window.ffDeriveSemIdFromName = _ffDeriveSemIdFromName;
+}
+
 let _ffTranscriptCleanup = null;
 
 function renderTranscriptDashboard(semesters) {
@@ -5391,7 +5396,15 @@ function renderTranscriptDashboard(semesters) {
     header.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap: wrap; gap: 16px;">
             <h2 style="margin: 0;">Transcript Dashboard</h2>
-            <div class="ff-transcript-actions" style="display:${semesters.length === 0 ? 'none' : 'flex'}; gap:12px;">
+            <div class="ff-transcript-actions" style="display:${semesters.length === 0 ? 'none' : 'flex'}; gap:12px; flex-wrap:wrap; align-items:center;">
+                <span class="ff-wrapped-btn-wrap">
+                    <button id="ff-wrapped-btn" class="ff-btn ff-wrapped-trigger-btn" title="Open ReFlex Wrapped">
+                        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4Z"/></svg>
+                        <span>Wrapped</span>
+                        <span class="ff-wrapped-ready-dot" aria-hidden="true"></span>
+                    </button>
+                    <span class="ff-wrapped-hint" aria-hidden="true">↳ spotify got wrapped, flex got cooked</span>
+                </span>
                 <button id="ff-dl-sem-btn" class="ff-btn ff-btn-outline" title="Download Current Semester PDF">
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                     <span>Current Semester</span>
@@ -5424,12 +5437,87 @@ function renderTranscriptDashboard(semesters) {
     }
     
     let currentSemesterIndex = semesters.length > 0 ? semesters.length - 1 : 0;
-    
+    const wrappedSeenKeys = new Set();
+    let wrappedSeenLoaded = false;
+
+    function getWrappedSeenKey(semObj) {
+        const sid = typeof getCurrentStudentId === 'function' ? (getCurrentStudentId() || 'default') : 'default';
+        const skey = typeof normalizeSemesterKey === 'function'
+            ? normalizeSemesterKey(semObj && semObj.name)
+            : String((semObj && semObj.name) || '').trim().toLowerCase();
+        return `${sid}::${skey}`;
+    }
+
+    function syncWrappedReadyBadge() {
+        const btn = document.getElementById('ff-wrapped-btn');
+        if (!btn) return;
+        const curSem = semesters[currentSemesterIndex];
+        if (!curSem) {
+            btn.classList.remove('is-ready');
+            return;
+        }
+        const st = window.FFWrappedStats && typeof window.FFWrappedStats.computeSemesterWrappedStats === 'function'
+            ? window.FFWrappedStats.computeSemesterWrappedStats(semesters, currentSemesterIndex)
+            : null;
+        const isReady = Boolean(st && !st.isOngoing);
+        const seenKey = getWrappedSeenKey(curSem);
+        const showDot = wrappedSeenLoaded && isReady && !wrappedSeenKeys.has(seenKey);
+        btn.classList.toggle('is-ready', showDot);
+        btn.title = showDot
+            ? `${curSem.name} Wrapped is ready!`
+            : (isReady ? `Open ${curSem.name} Wrapped` : `${curSem.name} is still in progress`);
+    }
+
+    try {
+        chrome.storage.local.get(['ff_wrapped_seen'], (res) => {
+            const list = res && Array.isArray(res.ff_wrapped_seen) ? res.ff_wrapped_seen : [];
+            list.forEach(k => { if (typeof k === 'string') wrappedSeenKeys.add(k); });
+            wrappedSeenLoaded = true;
+            syncWrappedReadyBadge();
+        });
+    } catch (e) {
+        wrappedSeenLoaded = true;
+    }
+
     setTimeout(() => {
         const dlSemBtn = document.getElementById('ff-dl-sem-btn');
         const dlAllBtn = document.getElementById('ff-dl-all-btn');
+        const wrappedBtn = document.getElementById('ff-wrapped-btn');
         if (dlSemBtn) dlSemBtn.onclick = () => triggerTranscriptPrint([semesters[currentSemesterIndex]], dlSemBtn);
         if (dlAllBtn) dlAllBtn.onclick = () => triggerTranscriptPrint(semesters, dlAllBtn);
+        if (wrappedBtn) {
+            wrappedBtn.onclick = () => {
+                if (!window.ffWrapped || typeof window.ffWrapped.open !== 'function') return;
+                const curSem = semesters[currentSemesterIndex];
+                const st = window.FFWrappedStats && typeof window.FFWrappedStats.computeSemesterWrappedStats === 'function'
+                    ? window.FFWrappedStats.computeSemesterWrappedStats(semesters, currentSemesterIndex)
+                    : null;
+                if (curSem && st && !st.isOngoing) {
+                    const seenKey = getWrappedSeenKey(curSem);
+                    if (!wrappedSeenKeys.has(seenKey)) {
+                        wrappedSeenKeys.add(seenKey);
+                        try { chrome.storage.local.set({ ff_wrapped_seen: Array.from(wrappedSeenKeys).slice(-60) }); } catch (e) {}
+                    }
+                    syncWrappedReadyBadge();
+                }
+                let studentName = 'Student';
+                try {
+                    const el = document.querySelector('.m-topbar .username, .m-topbar [class*="name"]');
+                    const raw = (el && el.textContent ? el.textContent : '').replace(/^(hello|hi|welcome)[,:\s]+/i, '').replace(/\s+/g, ' ').trim();
+                    const parts = raw.split(/\s+/).filter(t => t && !/\d/.test(t)).map(t => t.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '')).filter(Boolean);
+                    if (parts.length > 0) studentName = parts.map(p => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ');
+                } catch (e) {}
+                const studentId = typeof getCurrentStudentId === 'function' ? (getCurrentStudentId() || 'default') : 'default';
+                window.ffWrapped.open({
+                    semesters,
+                    activeSemIdx: currentSemesterIndex,
+                    mode: 'semester',
+                    studentName,
+                    studentId
+                });
+            };
+        }
+        syncWrappedReadyBadge();
     }, 0);
 
     // Pre-calculate running SGPA, deduplicated repeat-course CGPA, and credit hours for all semesters
@@ -6670,6 +6758,7 @@ function renderTranscriptDashboard(semesters) {
 
         // Update semester header surgically so .ff-letter-dock-btn stays mounted
         semTitleEl.textContent = sem.name;
+        syncWrappedReadyBadge();
 
         const numSimSgpa = parseNumGpa(sem.sgpa);
         const numBaseSgpa = parseNumGpa(baseSem.sgpa);
