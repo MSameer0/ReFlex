@@ -4,6 +4,37 @@ All notable changes, features, optimizations, UI/UX refinements, and security/re
 
 ---
 
+## [3.4.0] — 2026-12-26
+
+Feature release introducing the **Campus Run** mini-game, clickable **Marks grade-based messages** with a golden sparkle finish, and subtle late-night & UI-toggle Easter eggs.
+
+### ✨ New Features
+
+- **Campus Run Mini-Game (`src/content/ff-easter-eggs.js`, `src/popup/popup.html`, `src/popup/popup.js`):**
+  - Added a 1-bit FAST-NUCES runner (dodge the animated Point Bus, tall Strict Teacher, and aerial Pop Quiz) accessible from the popup's top-left gamepad icon, empty Marks pages, and HTTP 5xx server-down pages.
+  - Uses simple, unified local high-score persistence (`chrome.storage.local['ff_ee_dino_best']` with live cross-tab/popup sync) and `pagehide` mid-run score saves.
+  - Added phone-only two-zone touch controls (left hold to duck, right tap/hold to jump with pre-play zone flicker), strictly isolated from desktop browsers and touchscreen laptops.
+- **Marks Grade-Based Messages (`src/content/ff-easter-eggs.js`, `src/content/content.js`, `src/content/styles.css`):**
+  - Added 125 inclusive, secular desi/English quips across **early-days (`< 10%`)**, **in-progress (`10%–99%`)**, and **finalized (`100%` / `≥ 99.8%` graded)** pools (5 lines per grade, `A+` through `F`).
+  - Matches Attendance typography with subtle red tones for in-progress `D`/`F`, neutral finalized `F`, and a repeating golden sheen + random-position twinkling sparkles for finalized passing courses (`A+` through `D`, independent of OS reduced-motion settings).
+  - Supports **click-to-roll** (and `Enter`/`Space` keyboard rolling) with non-repeating rotation, bounce lock, and smooth sparkle reuse on finalized courses.
+  - Updates cleanly in-place during late Grand Total lazy-loads and stays hidden in `@media print`.
+- **Late-Night Greeting & UI Toggle Surprise (`src/content/ff-easter-eggs.js`, `src/content/content.js`):**
+  - Once-per-night toast greeting between `12:00 AM` and `3:59 AM` local time (visibility-gated, skips `/login` and 5xx pages, `5.5s` duration).
+  - Playful switch wiggle and light-mode-safe toast when toggling back to the native Flex UI while keeping the `ReFlex` header label intact.
+- **v3.4 Update Announcement Pill (`src/content/content.js`):**
+  - Updated `FF_UPDATE_CONFIG` to `v3.4` (`ff_update_v340_note_dismissed`) with a coming-soon note for relative grading support.
+
+### 🐛 Improvements & Verification
+
+- **Course Completion Snap (`src/content/content.js`):**
+  - Lowered the course-level `isFullyGraded` snap threshold from `> 99.9` to `>= 99.8 - 1e-6` so courses with `≤ 0.2` ungraded weight left complete cleanly.
+- **Docs & Tests (`README.md`, `PRIVACY.md`, `tests/run.js`):**
+  - Updated `README.md` and `PRIVACY.md` for v3.4 features and local storage disclosures.
+  - Expanded regression suite to **`97/97` passing checks** (covering Easter eggs, touch-zone isolation, all 125 quip copy guardrails, click-to-roll, and the `99.8%` snap threshold).
+
+---
+
 ## [3.3.1] — 2026-12-22
 
 Patch release focused on GPA Planner polish, background sync and email queue reliability, teardown cleanup, and Cloudflare Worker hardening.

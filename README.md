@@ -55,6 +55,7 @@ Built entirely in pure vanilla JavaScript with zero third-party runtime dependen
 - **Live SGPA and CGPA planner:** Calculates the exact percentage required for any target grade (`C` through `A+`) alongside projected SGPA and CGPA using FAST `.5` rounding parity, repeat-course replacement, and 8-tier color coding.
 - **Best-of-N and weight reconciliation:** Automatically strikes through dropped lowest assessments and reconciles rounded fractional weights to match official Flex totals.
 - **Class analytics:** Shows class average markers, below-average `!` flags, `Min | Max` range pills, animated grade-threshold progress bars, and raw-vs-weightage score toggles.
+- **Grade-based quips:** Displays clickable, deterministic desi/English motivational messages tailored to each grade (`A+` through `F`, 5 lines per tier) — shifting to a subtle red on `D`/`F` and a golden sparkle sheen once a course is complete (`≥ 99.8%` graded; finalized `F` stays neutral).
 - **Interactive tutorial:** Walks first-time users through the Marks dashboard, with a replay button in the extension popup.
 
 ### Attendance tracker
@@ -76,6 +77,12 @@ Built entirely in pure vanilla JavaScript with zero third-party runtime dependen
 - **Optional Gmail grade alerts:** Monitors marks in the background and sends formatted email notifications via a stateless Cloudflare Worker when scores change (requires linking your Google email and an active Flex session).
 - **Keep-alive session heartbeat:** Periodically pings the portal to reduce unexpected session timeouts while your browser stays open.
 - **Course feedback auto-fill:** Adds one-click presets (*Strongly Agree*, *Agree*, *Random*, *Disagree*, *Strongly Disagree*), *Clear*, and *Submit* controls above evaluation forms.
+
+### Campus Run & Easter eggs
+
+- **Campus Run mini-game:** A 1-bit FAST-NUCES runner (dodge the point bus, strict instructor, and aerial pop quizzes) playable from the popup's top-left gamepad icon, empty Marks pages, or HTTP 5xx server-down pages, with local high-score persistence and phone-only two-zone touch controls.
+- **Late-night greeting:** Shows a once-per-night friendly toast when checking Flex between `12:00 AM` and `3:59 AM` local time.
+- **UI toggle surprise:** Playfully wiggles the switch and pops a light-mode-safe toast when toggling back to the native Flex UI.
 
 ## Supported pages
 

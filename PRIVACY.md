@@ -1,6 +1,6 @@
 # ReFlex - Privacy Policy
 
-**Last updated:** December 19, 2026
+**Last updated:** December 26, 2026
 
 ## Overview
 
@@ -71,6 +71,7 @@ ReFlex uses browser extension storage to persist:
 | Transcript credit-hour & course cache | Powers GPA Planner, CGPA projection, and attendance helpers | `local` |
 | Transcript celebration letters | Tracks unlocked or viewed semester letters locally | `local` |
 | Campus Run high score | Saves your local mini-game high score | `local` |
+| Late-night greeting date | Stores the local calendar date so the 12 AM – 4 AM greeting shows once per night | `localStorage` |
 | Sidebar & release-notice state | Remembers sidebar layout, cached Marks route, and dismissed update notes | `local` / `localStorage` |
 | Tutorial status | Avoids replaying the first-time tutorial unnecessarily | `local` |
 | Optional Flex Auto Sign-In vault | Stores `AES-256-GCM` encrypted Flex Roll No./password (key in isolated `IndexedDB`, `extractable: false`) and active Roll No. indicator when "Remember me" is checked; cleared on manual Logout or popup disable | `local` / `IndexedDB` |
