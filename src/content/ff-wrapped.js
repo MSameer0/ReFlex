@@ -3,7 +3,7 @@
 (function () {
     'use strict';
 
-    const SLIDE_COUNT = 7;
+    const SLIDE_COUNT = 8;
     const SLIDE_DURATION_MS = 13000;
     const _ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, ch => _ESC_MAP[ch]);
@@ -59,19 +59,26 @@
                     </div>
                 </div>
                 <div class="ff-wr-world" data-world="4">
+                    <div class="ff-wr-chevron-wrap">
+                        <span class="ff-wr-chevron ff-wr-chev-a"></span>
+                        <span class="ff-wr-chevron ff-wr-chev-b"></span>
+                        <span class="ff-wr-chevron ff-wr-chev-c"></span>
+                    </div>
+                </div>
+                <div class="ff-wr-world" data-world="5">
                     <div class="ff-wr-monolith ff-wr-mono-1"></div>
                     <div class="ff-wr-monolith ff-wr-mono-2"></div>
                     <div class="ff-wr-monolith ff-wr-mono-3"></div>
                     <div class="ff-wr-monolith ff-wr-mono-4"></div>
                 </div>
-                <div class="ff-wr-world" data-world="5">
+                <div class="ff-wr-world" data-world="6">
                     <div class="ff-wr-cage-wrap">
                         <span class="ff-wr-cage-ring ff-wr-cg-1"></span>
                         <span class="ff-wr-cage-ring ff-wr-cg-2"></span>
                         <span class="ff-wr-cage-ring ff-wr-cg-3"></span>
                     </div>
                 </div>
-                <div class="ff-wr-world" data-world="6">
+                <div class="ff-wr-world" data-world="7">
                     <div class="ff-wr-studio-cone"></div>
                     <div class="ff-wr-studio-floor"></div>
                 </div>
@@ -132,11 +139,17 @@
         }
         if (slideIdx === 4) {
             return `<div class="ff-wr-retro" aria-hidden="true">
+                <svg class="ff-wr-geo ff-wr-geo-star ff-wr-s4-star" viewBox="0 0 56 56"><path d="M28 2 L33 23 L54 28 L33 33 L28 54 L23 33 L2 28 L23 23 Z" fill="currentColor"/></svg>
+                <div class="ff-wr-pixel-steps ff-wr-s1-steps"><span></span><span></span><span></span><span></span></div>
+            </div>`;
+        }
+        if (slideIdx === 5) {
+            return `<div class="ff-wr-retro" aria-hidden="true">
                 <div class="ff-wr-checker-strip ff-wr-checker-emerald"></div>
                 <svg class="ff-wr-geo ff-wr-geo-diamond ff-wr-s5-diamond" viewBox="0 0 70 70"><rect x="16" y="16" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.5" transform="rotate(45 35 35)"/></svg>
             </div>`;
         }
-        if (slideIdx === 5) {
+        if (slideIdx === 6) {
             return `<div class="ff-wr-retro" aria-hidden="true">
                 <svg class="ff-wr-geo ff-wr-geo-rings ff-wr-s6-rings" viewBox="0 0 260 260"><circle cx="130" cy="130" r="120" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="12 12"/><circle cx="130" cy="130" r="96" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
                 <svg class="ff-wr-geo ff-wr-geo-star ff-wr-s6-star-a" viewBox="0 0 40 40"><path d="M20 2 L24 16 L38 20 L24 24 L20 38 L16 24 L2 20 L16 16 Z" fill="currentColor"/></svg>
@@ -165,11 +178,13 @@
             { wave: 'triangle', filter: 1600, step: 0.13, notes: [293.66, 392.0, 493.88, 587.33, 783.99], bass: 146.83 },
             // Slide 4: Punchy brass-ish saw motif (D min -> F)
             { wave: 'sawtooth', filter: 980, step: 0.12, notes: [293.66, 349.23, 440.0, 523.25, 659.25], bass: 146.83 },
-            // Slide 5: Steady emerald pulse (E min7)
+            // Slide 5: Plot Twist syncopated retro riff (F -> G -> A -> C)
+            { wave: 'square', filter: 1050, step: 0.11, notes: [349.23, 392.0, 440.0, 523.25, 440.0], bass: 174.61 },
+            // Slide 6: Steady emerald pulse (E min7)
             { wave: 'triangle', filter: 1300, step: 0.13, notes: [329.63, 392.0, 493.88, 587.33, 659.25], bass: 164.81 },
-            // Slide 6: Heroic reveal fanfare (A min -> C -> E)
+            // Slide 7: Heroic reveal fanfare (A min -> C -> E)
             { wave: 'sawtooth', filter: 1150, step: 0.15, notes: [220.0, 329.63, 440.0, 523.25, 659.25, 880.0], bass: 110.0 },
-            // Slide 7: Chill outro chord pad (C maj7)
+            // Slide 8: Chill outro chord pad (C maj7)
             { wave: 'sine', filter: 1800, step: 0.18, notes: [261.63, 329.63, 392.0, 493.88], bass: 130.81 }
         ];
 
@@ -416,6 +431,9 @@
             accent: '#E11D48',
             accentText: '#FFF7ED',
             geo: 'rgba(225, 29, 72, 0.12)'
+        },
+        receipt: {
+            label: 'Receipt'
         }
     };
 
@@ -445,7 +463,200 @@
         ctx.fillText(str + '…', x, y);
     }
 
+    function renderReceiptShareCard(canvas, stats, studentName) {
+        const W = 1080;
+        const H = 1920;
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        const isJourney = stats.mode === 'journey';
+        const mono = "'Courier New', ui-monospace, Menlo, monospace";
+
+        // Dark backing behind serrated thermal paper
+        ctx.fillStyle = '#18181B';
+        ctx.fillRect(0, 0, W, H);
+
+        const padX = 86;
+        const topY = 92;
+        const botY = H - 92;
+        const rw = W - padX * 2;
+        const toothW = 28;
+        const toothH = 18;
+
+        // Serrated zig-zag thermal paper path
+        ctx.beginPath();
+        ctx.moveTo(padX, topY + toothH);
+        for (let x = padX; x < padX + rw; x += toothW) {
+            const nx = Math.min(padX + rw, x + toothW);
+            ctx.lineTo((x + nx) / 2, topY);
+            ctx.lineTo(nx, topY + toothH);
+        }
+        ctx.lineTo(padX + rw, botY - toothH);
+        for (let x = padX + rw; x > padX; x -= toothW) {
+            const nx = Math.max(padX, x - toothW);
+            ctx.lineTo((x + nx) / 2, botY);
+            ctx.lineTo(nx, botY - toothH);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#F7F5EE';
+        ctx.fill();
+
+        const ink = '#1A1A1A';
+        const muted = '#57534E';
+        const L = padX + 64;
+        const R = padX + rw - 64;
+        const dash = (y) => {
+            ctx.strokeStyle = '#A8A29E';
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([12, 9]);
+            ctx.beginPath();
+            ctx.moveTo(L, y);
+            ctx.lineTo(R, y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        };
+
+        // Header
+        ctx.fillStyle = ink;
+        ctx.textAlign = 'center';
+        ctx.font = `700 44px ${mono}`;
+        ctx.fillText('*** REFLEX WRAPPED ***', W / 2, 212);
+        ctx.font = `700 28px ${mono}`;
+        ctx.fillStyle = muted;
+        ctx.fillText('FAST-NUCES  •  FLEXSTUDENT', W / 2, 260);
+        ctx.fillText(String(stats.spanLabel || stats.title).toUpperCase(), W / 2, 304);
+
+        dash(348);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = ink;
+        ctx.font = `700 28px ${mono}`;
+        drawFittedText(ctx, `STUDENT: ${String(studentName && studentName !== 'Student' ? studentName : 'FAST STUDENT').toUpperCase()}`, L, 404, R - L);
+        ctx.fillStyle = muted;
+        ctx.font = `600 24px ${mono}`;
+        ctx.fillText(`MODE: ${isJourney ? 'FULL JOURNEY' : 'SEMESTER RECAP'}`, L, 448);
+
+        dash(488);
+
+        // Column Headers
+        ctx.fillStyle = muted;
+        ctx.font = `700 24px ${mono}`;
+        ctx.fillText('QTY  COURSE', L, 538);
+        ctx.textAlign = 'right';
+        ctx.fillText('GRADE', R, 538);
+        ctx.textAlign = 'left';
+
+        let y = 600;
+        const items = (stats.topCourses || []).slice(0, 5);
+        if (items.length === 0) {
+            ctx.fillStyle = ink;
+            ctx.font = `700 30px ${mono}`;
+            ctx.fillText('1x   SEMESTER IN PROGRESS', L, y);
+            y += 64;
+        } else {
+            items.forEach((c) => {
+                const label = `${c.crhrs}cr  ${c.code ? c.code + ' ' : ''}${c.name}`.toUpperCase();
+                ctx.fillStyle = ink;
+                ctx.font = `700 28px ${mono}`;
+                drawFittedText(ctx, label, L, y, R - L - 110);
+                ctx.textAlign = 'right';
+                ctx.fillText(String(c.grade), R, y);
+                ctx.textAlign = 'left';
+                y += 60;
+            });
+        }
+
+        // Repeat Redemption item line
+        if (Array.isArray(stats.repeatRedemptions) && stats.repeatRedemptions.length > 0) {
+            const red = stats.repeatRedemptions[0];
+            y += 14;
+            ctx.fillStyle = '#B45309';
+            ctx.font = `700 26px ${mono}`;
+            drawFittedText(ctx, `REDEEM ${red.code || red.name}: ${red.fromGrade} -> ${red.toGrade}`, L, y, R - L);
+            y += 46;
+        }
+
+        dash(Math.max(y + 18, 920));
+        y = Math.max(y + 72, 974);
+
+        const row = (label, val, bold) => {
+            ctx.fillStyle = bold ? ink : muted;
+            ctx.font = `${bold ? '700' : '600'} ${bold ? 32 : 27}px ${mono}`;
+            ctx.fillText(label, L, y);
+            ctx.textAlign = 'right';
+            ctx.fillStyle = ink;
+            ctx.fillText(val, R, y);
+            ctx.textAlign = 'left';
+            y += bold ? 58 : 48;
+        };
+
+        row('CREDITS', String(isJourney ? stats.totalCredits : stats.semCredits), false);
+        row('COURSES', String(stats.totalCourses), false);
+        row(stats.aCount > 0 ? 'A+ / A COUNT' : 'TOP GRADE', stats.aCount > 0 ? String(stats.aCount) : (stats.topGrade || 'LIVE'), false);
+        if (stats.attendance) {
+            row('ATTENDANCE', `${stats.attendance.overallPct.toFixed(1)}%`, false);
+        }
+        if (stats.marks && stats.marks.beatClassAvgPct !== null) {
+            row('BEAT CLASS AVG', `${stats.marks.beatClassAvgPct}%`, false);
+        }
+
+        y += 10;
+        dash(y);
+        y += 78;
+
+        // Big Total GPA
+        ctx.fillStyle = ink;
+        ctx.font = `700 42px ${mono}`;
+        ctx.fillText(isJourney ? 'TOTAL CGPA' : 'TOTAL SGPA', L, y);
+        ctx.textAlign = 'right';
+        ctx.font = `700 72px ${mono}`;
+        const totalGpa = isJourney
+            ? (stats.cgpa !== null ? stats.cgpa.toFixed(2) : '—')
+            : (stats.sgpa !== null ? stats.sgpa.toFixed(2) : 'LIVE');
+        ctx.fillText(totalGpa, R, y + 6);
+        ctx.textAlign = 'left';
+        y += 78;
+
+        ctx.fillStyle = muted;
+        ctx.font = `700 26px ${mono}`;
+        drawFittedText(ctx, `ARCHETYPE: ${stats.persona.title.toUpperCase()}`, L, y, R - L);
+        y += 46;
+        dash(y);
+
+        // Deterministic vector barcode at bottom
+        const codeStr = `${stats.title}_${totalGpa}_${stats.totalCourses}`;
+        let seed = 2166136261;
+        for (let i = 0; i < codeStr.length; i++) {
+            seed ^= codeStr.charCodeAt(i);
+            seed = Math.imul(seed, 16777619);
+        }
+        const barStart = L + 34;
+        const barEnd = R - 34;
+        const barY = botY - 260;
+        const barH = 128;
+        ctx.fillStyle = ink;
+        let bx = barStart;
+        while (bx < barEnd) {
+            seed = Math.imul(seed ^ (seed >>> 13), 1597334677);
+            const w = ((seed >>> 0) % 4) * 3 + 3;
+            const gap = ((seed >>> 4) % 3) * 3 + 3;
+            if (bx + w <= barEnd) ctx.fillRect(bx, barY, w, barH);
+            bx += w + gap;
+        }
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = muted;
+        ctx.font = `700 24px ${mono}`;
+        ctx.fillText('THANK YOU FOR SURVIVING FAST', W / 2, botY - 94);
+        ctx.fillText('flexstudent.nu.edu.pk', W / 2, botY - 58);
+        ctx.textAlign = 'left';
+    }
+
     function renderShareCardCanvas(canvas, stats, themeKey, studentName) {
+        if (themeKey === 'receipt') {
+            renderReceiptShareCard(canvas, stats, studentName);
+            return;
+        }
         const W = 1080;
         const H = 1920;
         canvas.width = W;
@@ -609,12 +820,18 @@
             });
         }
 
-        // Enrichment Highlight Line (Attendance or Marks)
+        // Enrichment Highlight Line (Repeat Redemption, Attendance or Marks)
         let bonusLine = '';
-        if (stats.attendance) {
+        if (Array.isArray(stats.repeatRedemptions) && stats.repeatRedemptions.length > 0 && isJourney) {
+            const red = stats.repeatRedemptions[0];
+            bonusLine = `Redeemed ${red.code || red.name}: ${red.fromGrade} → ${red.toGrade} (+${red.gain.toFixed(2)})`;
+        } else if (stats.attendance) {
             bonusLine = `${stats.attendance.overallPct.toFixed(1)}% Attendance  •  ${stats.attendance.totalPresentHours}h Attended`;
         } else if (stats.marks && stats.marks.beatClassAvgPct !== null) {
             bonusLine = `Beat Class Average ${stats.marks.beatClassAvgPct}% of the Time`;
+        } else if (Array.isArray(stats.repeatRedemptions) && stats.repeatRedemptions.length > 0) {
+            const red = stats.repeatRedemptions[0];
+            bonusLine = `Redeemed ${red.code || red.name}: ${red.fromGrade} → ${red.toGrade}`;
         } else if (isJourney && stats.bestSemester) {
             bonusLine = `Peak Semester: ${stats.bestSemester.name} (${stats.bestSemester.sgpa.toFixed(2)})`;
         }
@@ -653,6 +870,7 @@
         s3GpaView: 'sgpa',
         s3TrendIdx: 0,
         s4CourseIdx: 0,
+        sPlotTab: 0,
         s5Tab: 'auto', // 'attendance' | 'grades' | 'auto'
         s5GradeIdx: 0,
         s5CourseIdx: 0,
@@ -934,7 +1152,9 @@
                     label: 'Semesters',
                     value: s.totalSemesters,
                     dec: 0,
-                    caption: `${s.gradedSemesters} graded terms recorded on Flex.`
+                    caption: s.gradedSemesters === s.totalSemesters
+                        ? `${s.totalSemesters} graded semesters recorded on Flex.`
+                        : `${s.totalSemesters} semesters total — ${s.gradedSemesters} fully graded.`
                 }
                 : s.marks && s.marks.totalAssessments > 0
                     ? {
@@ -1127,6 +1347,151 @@
             </div>`;
     }
 
+    function getPlotTwistTabs(s) {
+        const tabs = [];
+        const marks = s.marks;
+        const reds = Array.isArray(s.repeatRedemptions) ? s.repeatRedemptions : [];
+
+        if (s.mode === 'semester' && marks) {
+            if (marks.biggestWinVsClass) {
+                const bw = marks.biggestWinVsClass;
+                tabs.push({
+                    label: 'Biggest Win',
+                    headline: `${bw.yourPct.toFixed(1)}%`,
+                    subject: bw.name,
+                    sub: `${bw.code ? bw.code + ' · ' : ''}Highest marks`,
+                    youPct: bw.yourPct,
+                    classPct: bw.classAvgPct,
+                    hasBars: true
+                });
+            }
+            if (marks.hardestCourseSurvived) {
+                const hc = marks.hardestCourseSurvived;
+                tabs.push({
+                    label: 'Hardest Class',
+                    headline: `${hc.classAvgPct.toFixed(1)}%`,
+                    subject: hc.name,
+                    sub: `${hc.code ? hc.code + ' · ' : ''}Class avg · You held ${hc.yourPct.toFixed(1)}%`,
+                    youPct: hc.yourPct,
+                    classPct: hc.classAvgPct,
+                    hasBars: true
+                });
+            }
+        }
+        if (reds.length > 0) {
+            reds.slice(0, 2).forEach((r) => {
+                tabs.push({
+                    label: reds.length > 1 ? `Redeem ${r.code || 'Course'}` : 'Redemption',
+                    fromGrade: r.fromGrade,
+                    toGrade: r.toGrade,
+                    subject: r.name,
+                    sub: `${r.code ? r.code + ' · ' : ''}+${r.gain.toFixed(2)} grade point jump`,
+                    hasRedeem: true
+                });
+            });
+        }
+        if (s.mode === 'journey' && s.biggestComeback) {
+            tabs.push({
+                label: 'Comeback',
+                headline: `+${s.biggestComeback.delta.toFixed(2)}`,
+                subject: 'Biggest SGPA surge',
+                sub: `${s.biggestComeback.fromName} → ${s.biggestComeback.toName}`,
+                hasBars: false
+            });
+        }
+        if (tabs.length === 0) {
+            const hasNoRepeats = (s.repeatCount || 0) === 0 && reds.length === 0;
+            tabs.push({
+                label: 'Clean Sheet',
+                headline: hasNoRepeats ? '0 Repeats' : 'Locked In',
+                subject: hasNoRepeats && s.mode === 'journey' ? 'No detours on record' : 'Steady through the noise',
+                sub: hasNoRepeats && s.mode === 'journey'
+                    ? 'Every single course cleared on the first run.'
+                    : 'Survival mode completed — ready for what comes next.',
+                hasBars: false
+            });
+        }
+        return tabs;
+    }
+
+    function buildSlidePlotTwist() {
+        const s = state.stats;
+        const tabs = getPlotTwistTabs(s);
+        const activeIdx = Math.min(state.sPlotTab, tabs.length - 1);
+        const cur = tabs[activeIdx];
+        const heroHtml = cur.hasRedeem
+            ? `<div class="ff-wr-redeem-pair ff-wr-rise ff-wr-d1"><span class="ff-wr-redeem-from">${esc(cur.fromGrade)}</span><span class="ff-wr-redeem-arrow">&#8594;</span><span class="ff-wr-redeem-to">${esc(cur.toGrade)}</span></div>`
+            : `<div class="ff-wr-crown-grade ff-wr-rise ff-wr-d1">${esc(cur.headline)}</div>`;
+        const barsHtml = cur.hasBars
+            ? `<div class="ff-wr-compare-bars ff-wr-rise ff-wr-d2">
+                    <div class="ff-wr-compare-row">
+                        <span class="ff-wr-compare-lbl">You</span>
+                        <span class="ff-wr-compare-track"><span class="ff-wr-compare-fill is-you" style="width:${Math.max(4, cur.youPct).toFixed(1)}%"></span></span>
+                        <span class="ff-wr-compare-val ff-wr-cmp-you-val">${cur.youPct.toFixed(1)}%</span>
+                    </div>
+                    <div class="ff-wr-compare-row">
+                        <span class="ff-wr-compare-lbl">Class avg</span>
+                        <span class="ff-wr-compare-track"><span class="ff-wr-compare-fill is-class" style="width:${Math.max(4, cur.classPct).toFixed(1)}%"></span></span>
+                        <span class="ff-wr-compare-val ff-wr-cmp-cls-val">${cur.classPct.toFixed(1)}%</span>
+                    </div>
+               </div>`
+            : '';
+
+        return `
+            <div class="ff-wr-slide ff-wr-theme-tangerine">
+                ${getSlideRetroDecor(4)}
+                <div class="ff-wr-content ff-wr-center">
+                    <h2 class="ff-wr-slide-title ff-wr-rise">The plot twist</h2>
+                    <div class="ff-wr-plot-hero">${heroHtml}</div>
+                    <div class="ff-wr-crown-name ff-wr-plot-subj ff-wr-rise ff-wr-d2">${esc(cur.subject)}</div>
+                    <p class="ff-wr-caption ff-wr-plot-sub ff-wr-rise ff-wr-d2">${esc(cur.sub)}</p>
+                    <div class="ff-wr-plot-bars-slot">${barsHtml}</div>
+                    ${tabs.length > 1 ? `
+                        <div class="ff-wr-pill-row ff-wr-rise ff-wr-d3" role="tablist" aria-label="Plot twist highlights">
+                            ${tabs.map((tb, i) => `
+                                <button type="button" role="tab" aria-selected="${i === activeIdx}" class="ff-wr-pill ${i === activeIdx ? 'is-active' : ''}" data-wr-plot="${i}">${esc(tb.label)}</button>
+                            `).join('')}
+                        </div>
+                    ` : ''}
+                </div>
+            </div>`;
+    }
+
+    function patchSlidePlotTwist() {
+        const s = state.stats;
+        if (!_slideHost || !s) return;
+        const tabs = getPlotTwistTabs(s);
+        const activeIdx = Math.min(state.sPlotTab, tabs.length - 1);
+        const cur = tabs[activeIdx];
+        const heroHtml = cur.hasRedeem
+            ? `<div class="ff-wr-redeem-pair"><span class="ff-wr-redeem-from">${esc(cur.fromGrade)}</span><span class="ff-wr-redeem-arrow">&#8594;</span><span class="ff-wr-redeem-to">${esc(cur.toGrade)}</span></div>`
+            : `<div class="ff-wr-crown-grade">${esc(cur.headline)}</div>`;
+        morphSlot(_slideHost.querySelector('.ff-wr-plot-hero'), heroHtml, true);
+        morphSlot(_slideHost.querySelector('.ff-wr-plot-subj'), cur.subject);
+        morphSlot(_slideHost.querySelector('.ff-wr-plot-sub'), cur.sub);
+
+        const barSlot = _slideHost.querySelector('.ff-wr-plot-bars-slot');
+        if (barSlot && cur.hasBars) {
+            const youFill = barSlot.querySelector('.ff-wr-compare-fill.is-you');
+            const clsFill = barSlot.querySelector('.ff-wr-compare-fill.is-class');
+            if (youFill && clsFill) {
+                youFill.style.width = `${Math.max(4, cur.youPct).toFixed(1)}%`;
+                clsFill.style.width = `${Math.max(4, cur.classPct).toFixed(1)}%`;
+                morphNumber(barSlot.querySelector('.ff-wr-cmp-you-val'), cur.youPct, 1, '', '%');
+                const clsVal = barSlot.querySelector('.ff-wr-cmp-cls-val');
+                if (clsVal) clsVal.textContent = `${cur.classPct.toFixed(1)}%`;
+            } else {
+                morphSlot(barSlot, `<div class="ff-wr-compare-bars">
+                    <div class="ff-wr-compare-row"><span class="ff-wr-compare-lbl">You</span><span class="ff-wr-compare-track"><span class="ff-wr-compare-fill is-you" style="width:${Math.max(4, cur.youPct).toFixed(1)}%"></span></span><span class="ff-wr-compare-val ff-wr-cmp-you-val">${cur.youPct.toFixed(1)}%</span></div>
+                    <div class="ff-wr-compare-row"><span class="ff-wr-compare-lbl">Class avg</span><span class="ff-wr-compare-track"><span class="ff-wr-compare-fill is-class" style="width:${Math.max(4, cur.classPct).toFixed(1)}%"></span></span><span class="ff-wr-compare-val ff-wr-cmp-cls-val">${cur.classPct.toFixed(1)}%</span></div>
+                </div>`, true);
+            }
+        } else if (barSlot) {
+            barSlot.innerHTML = '';
+        }
+        updatePillActive(_slideHost, '[data-wr-plot]', activeIdx, 'wrPlot', 'aria-selected');
+    }
+
     function buildSlide5() {
         const s = state.stats;
         const att = s.attendance;
@@ -1149,7 +1514,7 @@
 
             return `
                 <div class="ff-wr-slide ff-wr-theme-emerald">
-                    ${getSlideRetroDecor(4)}
+                    ${getSlideRetroDecor(5)}
                     <div class="ff-wr-content ff-wr-center">
                         <h2 class="ff-wr-slide-title ff-wr-rise">Attendance &amp; survival</h2>
                         <div class="ff-wr-big-num ff-wr-rise ff-wr-d1" data-count-to="${cur.pct.toFixed(1)}" data-count-dec="1" data-count-suffix="%">${cur.pct.toFixed(1)}%</div>
@@ -1173,7 +1538,7 @@
 
         return `
             <div class="ff-wr-slide ff-wr-theme-emerald">
-                ${getSlideRetroDecor(4)}
+                ${getSlideRetroDecor(5)}
                 <div class="ff-wr-content ff-wr-center">
                     <h2 class="ff-wr-slide-title ff-wr-rise">Your grade fingerprint</h2>
                     ${breakdown.length > 0 ? `
@@ -1205,7 +1570,7 @@
 
         return `
             <div class="ff-wr-slide ${themeClass}">
-                ${getSlideRetroDecor(5)}
+                ${getSlideRetroDecor(6)}
                 <div class="ff-wr-content ff-wr-center">
                     <div class="ff-wr-emblem-wrap ff-wr-rise">${getPersonaEmblemSvg(p.emblemType)}</div>
                     <h2 class="ff-wr-persona-title ff-wr-rise ff-wr-d1">${esc(p.title)}</h2>
@@ -1236,8 +1601,8 @@
                         <button type="button" class="ff-wr-cta ff-wr-cta-primary" data-wr-action="download">
                             ${ICONS.download}<span>Download PNG</span>
                         </button>
-                        <button type="button" class="ff-wr-action-btn" data-wr-action="copy" title="Copy summary text">
-                            ${ICONS.copy}<span>Copy</span>
+                        <button type="button" class="ff-wr-action-btn" data-wr-action="copy" title="Copy Share Card image to clipboard">
+                            ${ICONS.copy}<span>Copy Image</span>
                         </button>
                         <button type="button" class="ff-wr-action-btn" data-wr-action="replay" title="Replay Wrapped">
                             ${ICONS.replay}
@@ -1338,7 +1703,7 @@
             return;
         }
 
-        const builders = [buildSlide1, buildSlide2, buildSlide3, buildSlide4, buildSlide5, buildSlide6, buildSlide7];
+        const builders = [buildSlide1, buildSlide2, buildSlide3, buildSlide4, buildSlidePlotTwist, buildSlide5, buildSlide6, buildSlide7];
         _slideHost.innerHTML = builders[state.slideIdx]();
         const inner = _slideHost.querySelector('.ff-wr-slide');
         if (inner) {
@@ -1359,7 +1724,7 @@
             syncDimensionalBg(state.slideIdx, state.dir, personaKey);
         }
 
-        if (state.slideIdx === 6) {
+        if (state.slideIdx === SLIDE_COUNT - 1) {
             _previewCanvas = _slideHost.querySelector('#ff-wr-share-canvas');
             if (_previewCanvas) {
                 const draw = () => {
@@ -1555,6 +1920,7 @@
         state.s2MetricIdx = 0;
         state.s3TrendIdx = 0;
         state.s4CourseIdx = 0;
+        state.sPlotTab = 0;
         state.s5GradeIdx = 0;
         state.s5CourseIdx = 0;
         state.s6EvidenceIdx = 0;
@@ -1599,32 +1965,13 @@
             }
             if (changed) {
                 state.stats = computeCurrentStats();
-                if (state.slideIdx === 6) {
+                if (state.slideIdx === SLIDE_COUNT - 1) {
                     patchSlide7Theme();
-                } else if ([1, 3, 4, 5].includes(state.slideIdx)) {
+                } else if ([1, 3, 4, 5, 6].includes(state.slideIdx)) {
                     renderSlideContent({ patchOnly: true, skipBg: true });
                 }
             }
         });
-    }
-
-    function buildSummaryText() {
-        const s = state.stats;
-        if (!s) return '';
-        const lines = [
-            `ReFlex Wrapped — ${s.title}`,
-            s.mode === 'journey'
-                ? `CGPA: ${s.cgpa !== null ? s.cgpa.toFixed(2) : '—'} | Credits: ${s.totalCredits} | Courses: ${s.totalCourses}`
-                : `SGPA: ${s.sgpa !== null ? s.sgpa.toFixed(2) : 'Live'} | CGPA: ${s.cgpa !== null ? s.cgpa.toFixed(2) : '—'} | Credits: ${s.semCredits}`,
-            `Archetype: ${s.persona.title}`
-        ];
-        if (s.topCourses && s.topCourses.length > 0) {
-            lines.push(`Top: ${s.topCourses.map(c => `${c.code || c.name} (${c.grade})`).join(', ')}`);
-        }
-        if (s.attendance) {
-            lines.push(`Attendance: ${s.attendance.overallPct.toFixed(1)}% (${s.attendance.totalPresentHours}h attended)`);
-        }
-        return lines.join('\n');
     }
 
     function handleDownloadPng() {
@@ -1646,19 +1993,28 @@
         }, 'image/png');
     }
 
-    function handleCopySummary(btn) {
-        const text = buildSummaryText();
-        if (!text) return;
-        const markDone = () => {
+    function handleCopyImage(btn) {
+        if (!state.stats) return;
+        const off = document.createElement('canvas');
+        renderShareCardCanvas(off, state.stats, state.shareTheme, state.studentName);
+        const markDone = (label) => {
             WrappedAudio.playSuccess();
             if (!btn) return;
             const orig = btn.innerHTML;
-            btn.innerHTML = `${ICONS.check}<span>Copied</span>`;
+            btn.innerHTML = `${ICONS.check}<span>${label}</span>`;
             setTimeout(() => { if (btn.isConnected) btn.innerHTML = orig; }, 1600);
         };
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            navigator.clipboard.writeText(text).then(markDone).catch(() => {});
-        }
+        off.toBlob((blob) => {
+            if (!blob) return;
+            if (typeof ClipboardItem !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.write === 'function') {
+                const item = new ClipboardItem({ 'image/png': blob });
+                navigator.clipboard.write([item])
+                    .then(() => markDone('Copied PNG'))
+                    .catch(() => handleDownloadPng());
+            } else {
+                handleDownloadPng();
+            }
+        }, 'image/png');
     }
 
     function handleStageClick(e) {
@@ -1724,6 +2080,15 @@
             if (!state.paused) startSlideTimer(SLIDE_DURATION_MS);
             return;
         }
+        const plotBtn = e.target.closest('[data-wr-plot]');
+        if (plotBtn) {
+            e.stopPropagation();
+            WrappedAudio.playTap();
+            state.sPlotTab = parseInt(plotBtn.dataset.wrPlot, 10) || 0;
+            patchSlidePlotTwist();
+            if (!state.paused) startSlideTimer(SLIDE_DURATION_MS);
+            return;
+        }
         const s5TabBtn = e.target.closest('[data-wr-s5-tab]');
         if (s5TabBtn) {
             e.stopPropagation();
@@ -1777,7 +2142,7 @@
             else if (act === 'prev') goToSlide(state.slideIdx - 1);
             else if (act === 'replay') goToSlide(0);
             else if (act === 'download') handleDownloadPng();
-            else if (act === 'copy') handleCopySummary(actionBtn);
+            else if (act === 'copy') handleCopyImage(actionBtn);
             else if (act === 'toggle-mute') {
                 WrappedAudio.setMuted(!WrappedAudio.isMuted());
                 updateControlButtons();
@@ -1824,6 +2189,7 @@
         state.s3GpaView = 'sgpa';
         state.s3TrendIdx = 0;
         state.s4CourseIdx = 0;
+        state.sPlotTab = 0;
         state.s5Tab = 'auto';
         state.s5GradeIdx = 0;
         state.s5CourseIdx = 0;

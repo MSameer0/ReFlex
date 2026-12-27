@@ -188,6 +188,7 @@
             let fCount = 0;
             let pendingCount = 0;
             const redemptions = [];
+            let repeatCount = 0;
 
             const enrichedCourses = courses.map(c => {
                 const grade = String(c && c.grade || '').trim().toUpperCase();
@@ -200,6 +201,8 @@
                 const prev = code ? lastAttempt.get(code) : null;
                 const isRepeat = Boolean(c && c._isRepeat) || Boolean(prev && !withdrawn);
                 const prevGrade = (c && c._prevGrade) || (prev && !withdrawn ? prev.grade : null);
+
+                if (isRepeat && !withdrawn) repeatCount++;
 
                 if (isRepeat && prevGrade && isGpaGradeValue(grade, c) && pts !== null) {
                     const prevPts = Object.prototype.hasOwnProperty.call(GRADE_POINTS, String(prevGrade).toUpperCase())
@@ -264,6 +267,7 @@
                 pendingCount,
                 isOngoing: finalSgpa === null || pendingCount > 0,
                 fCount,
+                repeatCount,
                 redemptions
             };
         });
@@ -275,6 +279,8 @@
         let beatClassAvgCount = 0;
         let comparableAvgCount = 0;
         let highestAssessment = null;
+        let biggestWinVsClass = null;
+        let hardestCourseSurvived = null;
         const byCode = new Map();
         const courseTotals = [];
 
@@ -284,6 +290,8 @@
             const code = normCode(course.code || rawName);
             const cleanName = cleanCourseTitle(rawName, code);
             let obtWtSum = 0;
+            let avgWtSum = 0;
+            let avgWtDenom = 0;
             let gradedWtSum = 0;
 
             course.categories.forEach(cat => {
@@ -315,6 +323,11 @@
                     if (avg !== null && avg >= 0) {
                         comparableAvgCount++;
                         if (obt > avg) beatClassAvgCount++;
+                        const classAvgPct = Math.max(0, Math.min(100, (avg / tot) * 100));
+                        if (wt !== null && wt > 0) {
+                            avgWtSum += classAvgPct * wt;
+                            avgWtDenom += wt;
+                        }
                     }
 
                     if (wt !== null && wt > 0) {
@@ -325,16 +338,49 @@
             });
 
             let coursePct = null;
+            let courseClassAvgPct = null;
             if (course.grandTotal && toNum(course.grandTotal.totalMarks) > 0 && toNum(course.grandTotal.obtainedMarks) !== null) {
                 coursePct = (toNum(course.grandTotal.obtainedMarks) / toNum(course.grandTotal.totalMarks)) * 100;
+                const gtAvg = toNum(course.grandTotal.classAverage);
+                if (gtAvg !== null && gtAvg > 0) {
+                    courseClassAvgPct = Math.max(0, Math.min(100, (gtAvg / toNum(course.grandTotal.totalMarks)) * 100));
+                }
             } else if (gradedWtSum > 0) {
                 coursePct = (obtWtSum / gradedWtSum) * 100;
             }
+            if (courseClassAvgPct === null && avgWtDenom > 0) {
+                courseClassAvgPct = Math.max(0, Math.min(100, avgWtSum / avgWtDenom));
+            }
             if (coursePct !== null) {
                 const rounded = round1(Math.max(0, Math.min(100, coursePct)));
-                const info = { code, name: cleanName, pct: rounded, gradedWeight: round1(gradedWtSum) };
+                const roundedAvg = courseClassAvgPct !== null ? round1(courseClassAvgPct) : null;
+                const info = { code, name: cleanName, pct: rounded, classAvgPct: roundedAvg, gradedWeight: round1(gradedWtSum) };
                 if (code) byCode.set(code, info);
                 courseTotals.push(info);
+                if (roundedAvg !== null && roundedAvg > 0) {
+                    const marginPct = round1(rounded - roundedAvg);
+                    if (
+                        !biggestWinVsClass ||
+                        rounded > biggestWinVsClass.yourPct ||
+                        (rounded === biggestWinVsClass.yourPct && marginPct > biggestWinVsClass.marginPct)
+                    ) {
+                        biggestWinVsClass = {
+                            code,
+                            name: cleanName,
+                            yourPct: rounded,
+                            classAvgPct: roundedAvg,
+                            marginPct
+                        };
+                    }
+                    if (!hardestCourseSurvived || roundedAvg < hardestCourseSurvived.classAvgPct) {
+                        hardestCourseSurvived = {
+                            code,
+                            name: cleanName,
+                            classAvgPct: roundedAvg,
+                            yourPct: rounded
+                        };
+                    }
+                }
             }
         });
 
@@ -349,6 +395,8 @@
             comparableAvgCount,
             beatClassAvgPct,
             highestAssessment,
+            biggestWinVsClass,
+            hardestCourseSurvived,
             topMarksCourse: courseTotals.length > 0 ? courseTotals[0] : null,
             courseTotals,
             byCode
@@ -871,6 +919,7 @@
             isPending: sem.sgpa === null,
             gradeBreakdown,
             topCourses,
+            repeatCount: sem.repeatCount || 0,
             repeatRedemptions: sem.redemptions,
             marks,
             attendance
@@ -886,6 +935,7 @@
 
         const allCourses = [];
         let totalF = 0;
+        let totalRepeats = 0;
         let allRedemptions = [];
         let bestSemester = null;
         let biggestComeback = null;
@@ -895,6 +945,7 @@
         computed.forEach(sem => {
             sem.courses.forEach(c => allCourses.push(c));
             totalF += sem.fCount;
+            totalRepeats += sem.repeatCount || 0;
             if (sem.redemptions.length) allRedemptions = allRedemptions.concat(sem.redemptions);
             if (sem.sgpa !== null) {
                 trendPoints.push({
@@ -960,6 +1011,7 @@
             trendPoints,
             gradeBreakdown,
             topCourses: journeyTopCourses,
+            repeatCount: totalRepeats,
             repeatRedemptions: allRedemptions,
             marks,
             attendance

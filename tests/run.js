@@ -4671,6 +4671,30 @@ suite('Wrapped', 'Marks enrichment respects Best-of-N dropped items & class avg'
     assert.strictEqual(m.highestAssessment.itemName, 'Quiz 3');
     assert.strictEqual(m.highestAssessment.pct, 100);
     assert.strictEqual(m.topMarksCourse.pct, 91);
+    assert.ok(m.biggestWinVsClass && m.biggestWinVsClass.code === 'CS2001', 'Course-level biggest win');
+    approxEqual(m.biggestWinVsClass.yourPct, 91.0, 0.1, 'Course total is 91%');
+    approxEqual(m.biggestWinVsClass.classAvgPct, 72.5, 0.1, 'Weighted class avg of non-dropped quizzes is 72.5%');
+    approxEqual(m.biggestWinVsClass.marginPct, 18.5, 0.1, '91.0 - 72.5 = 18.5%');
+});
+
+suite('Wrapped', 'hardestCourseSurvived picks lowest class average across courses', () => {
+    const W = loadWrappedStats();
+    const m = W.computeMarksEnrichment([
+        { courseName: 'CS2001 - DSA', categories: [{ name: 'Q', items: [{ label: 'Q1', obtained: 8, total: 10, weight: 5, avg: 7 }] }], grandTotal: { totalMarks: 100, obtainedMarks: 82, classAverage: 68 } },
+        { courseName: 'EE2003 - COAL', categories: [{ name: 'Q', items: [{ label: 'Q1', obtained: 7, total: 10, weight: 5, avg: 4.5 }] }], grandTotal: { totalMarks: 100, obtainedMarks: 74, classAverage: 52.5 } }
+    ]);
+    assert.strictEqual(m.hardestCourseSurvived.code, 'EE2003');
+    approxEqual(m.hardestCourseSurvived.classAvgPct, 52.5, 0.1);
+    approxEqual(m.hardestCourseSurvived.yourPct, 74.0, 0.1);
+    assert.strictEqual(m.biggestWinVsClass.code, 'CS2001');
+    approxEqual(m.biggestWinVsClass.yourPct, 82.0, 0.1);
+    approxEqual(m.biggestWinVsClass.classAvgPct, 68.0, 0.1);
+
+    const noAvg = W.computeMarksEnrichment([
+        { courseName: 'SS1001 - Ethics', categories: [{ name: 'Q', items: [{ label: 'Q1', obtained: 9, total: 10, weight: 5 }] }], grandTotal: { totalMarks: 100, obtainedMarks: 90 } }
+    ]);
+    assert.strictEqual(noAvg.biggestWinVsClass, null, 'No class average yields null biggestWinVsClass');
+    assert.strictEqual(noAvg.hardestCourseSurvived, null, 'No class average yields null hardestCourseSurvived');
 });
 
 suite('Wrapped', 'Attendance HTML parser & enrichment handles 100% and 80% cliff', () => {
@@ -4773,6 +4797,15 @@ suite('Wrapped', 'Latest repeat attempt replaces earlier (higher or lower) & 4cr
     assert.ok(cBucket && cBucket.courses.length === 1 && cBucket.courses[0].code === 'MT1001', 'Only dropped MT1001 C should remain in C bucket');
     const bpBucket = journey.gradeBreakdown.find(b => b.label === 'B+');
     assert.ok(bpBucket && bpBucket.courses.some(c => c.code === 'EE1001'), 'Pending I retake must not erase finalized B+');
+    assert.strictEqual(journey.repeatCount, 3, 'All 3 repeated courses (CS1001, MT1001, EE1001) count toward repeatCount');
+    assert.strictEqual(journey.repeatRedemptions.length, 1, 'Only improved CS1001 counts as a redemption');
+
+    const droppedOnly = W.computeJourneyWrappedStats([
+        { name: 'Fall 2024', courses: [{ code: 'MT1001', name: 'Calculus', grade: 'A', crhrs: '3' }] },
+        { name: 'Spring 2025', courses: [{ code: 'MT1001', name: 'Calculus', grade: 'C', crhrs: '3' }] }
+    ]);
+    assert.strictEqual(droppedOnly.repeatCount, 1, 'Dropped repeat must still increment repeatCount');
+    assert.strictEqual(droppedOnly.repeatRedemptions.length, 0, 'Dropped repeat must not count as a redemption');
 });
 
 suite('Wrapped', 'Property-based invariants & audit regressions (remarks-withdrawn, 0h att, dup tables)', () => {
@@ -4871,6 +4904,8 @@ suite('Wrapped', 'Property-based invariants & audit regressions (remarks-withdra
             assert.ok(m.beatClassAvgCount <= m.comparableAvgCount);
             assert.ok(m.beatClassAvgPct === null || (m.beatClassAvgPct >= 0 && m.beatClassAvgPct <= 100));
             assert.ok(!m.highestAssessment || (Number.isFinite(m.highestAssessment.pct) && m.highestAssessment.pct >= 0 && m.highestAssessment.pct <= 100));
+            assert.ok(!m.biggestWinVsClass || (Number.isFinite(m.biggestWinVsClass.yourPct) && m.biggestWinVsClass.yourPct >= 0 && m.biggestWinVsClass.yourPct <= 100 && Number.isFinite(m.biggestWinVsClass.classAvgPct) && m.biggestWinVsClass.classAvgPct > 0 && m.biggestWinVsClass.classAvgPct <= 100));
+            assert.ok(!m.hardestCourseSurvived || (Number.isFinite(m.hardestCourseSurvived.classAvgPct) && m.hardestCourseSurvived.classAvgPct > 0 && m.hardestCourseSurvived.classAvgPct <= 100));
         }
     }
 
