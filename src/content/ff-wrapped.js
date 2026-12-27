@@ -165,7 +165,7 @@
         let ctx = null;
         let master = null;
         let muted = false;
-        let activeNodes = [];
+        const activeNodes = new Set();
         let motifTimer = null;
 
         // Distinct musical motifs (frequencies in Hz, duration, waveform) per slide
@@ -208,11 +208,6 @@
             return ctx;
         }
 
-        function track(node) {
-            activeNodes.push(node);
-            if (activeNodes.length > 40) activeNodes = activeNodes.slice(-24);
-        }
-
         function stopAll() {
             clearTimeout(motifTimer);
             motifTimer = null;
@@ -220,7 +215,14 @@
                 try { if (typeof n.stop === 'function') n.stop(); } catch (e) {}
                 try { n.disconnect(); } catch (e) {}
             });
-            activeNodes = [];
+            activeNodes.clear();
+        }
+
+        function suspend() {
+            stopAll();
+            if (ctx && ctx.state === 'running') {
+                ctx.suspend().catch(() => {});
+            }
         }
 
         function playTone(freq, startAt, dur, wave, peakGain, filterFreq) {
@@ -242,9 +244,15 @@
                 osc.connect(filt);
                 filt.connect(gain);
                 gain.connect(master);
+                osc.onended = () => {
+                    activeNodes.delete(osc);
+                    try { osc.disconnect(); } catch (e) {}
+                    try { filt.disconnect(); } catch (e) {}
+                    try { gain.disconnect(); } catch (e) {}
+                };
                 osc.start(startAt);
                 osc.stop(startAt + dur + 0.03);
-                track(osc);
+                activeNodes.add(osc);
             } catch (e) {}
         }
 
@@ -314,7 +322,11 @@
             if (master && ctx) {
                 master.gain.setTargetAtTime(muted ? 0 : 0.13, ctx.currentTime, 0.03);
             }
-            if (muted) stopAll();
+            if (muted) {
+                suspend();
+            } else if (ctx && ctx.state === 'suspended') {
+                ctx.resume().catch(() => {});
+            }
         }
 
         function isMuted() {
@@ -325,7 +337,7 @@
             ensureContext();
         }
 
-        return { unlock, playSlide, playOngoing, playTap, playSuccess, stopAll, setMuted, isMuted };
+        return { unlock, playSlide, playOngoing, playTap, playSuccess, stopAll, suspend, setMuted, isMuted };
     })();
 
     // ── Background Attendance Fetcher ──────────────────────────────────────
@@ -891,6 +903,11 @@
     let _visHandler = null;
     let _parallaxHandler = null;
     let _parallaxLeaveHandler = null;
+    let _parallaxEnterHandler = null;
+    let _resizeHandler = null;
+    let _stageRect = null;
+    let _parallaxRaf = null;
+    let _parallaxPending = null;
     let _lastTriggerEl = null;
     let _touchStartX = 0;
     let _touchStartY = 0;
@@ -2240,22 +2257,45 @@
         _slideHost = _backdrop.querySelector('.ff-wr-slide-host');
         _progressFills = Array.from(_backdrop.querySelectorAll('.ff-wr-progress-fill'));
 
-        // Subtle desktop pointer parallax on background depth planes only
+        // Subtle desktop pointer parallax on background depth planes only (rAF-coalesced + cached rect)
+        _stageRect = null;
+        _parallaxPending = null;
+        _parallaxEnterHandler = () => {
+            if (_stage) _stageRect = _stage.getBoundingClientRect();
+        };
+        _resizeHandler = () => {
+            _stageRect = null;
+        };
         _parallaxHandler = (e) => {
             if (!_bgWorlds || !_stage) return;
-            const r = _stage.getBoundingClientRect();
-            const px = Math.max(-1, Math.min(1, ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1));
-            const py = Math.max(-1, Math.min(1, ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1));
-            _bgWorlds.style.setProperty('--wr-px', px.toFixed(3));
-            _bgWorlds.style.setProperty('--wr-py', py.toFixed(3));
+            if (!_stageRect) _stageRect = _stage.getBoundingClientRect();
+            _parallaxPending = { x: e.clientX, y: e.clientY };
+            if (!_parallaxRaf) {
+                _parallaxRaf = requestAnimationFrame(() => {
+                    _parallaxRaf = null;
+                    if (!_bgWorlds || !_stageRect || !_parallaxPending) return;
+                    const r = _stageRect;
+                    const px = Math.max(-1, Math.min(1, ((_parallaxPending.x - r.left) / Math.max(1, r.width)) * 2 - 1));
+                    const py = Math.max(-1, Math.min(1, ((_parallaxPending.y - r.top) / Math.max(1, r.height)) * 2 - 1));
+                    _bgWorlds.style.setProperty('--wr-px', px.toFixed(3));
+                    _bgWorlds.style.setProperty('--wr-py', py.toFixed(3));
+                });
+            }
         };
         _parallaxLeaveHandler = () => {
+            if (_parallaxRaf) {
+                cancelAnimationFrame(_parallaxRaf);
+                _parallaxRaf = null;
+            }
+            _parallaxPending = null;
             if (!_bgWorlds) return;
             _bgWorlds.style.setProperty('--wr-px', '0');
             _bgWorlds.style.setProperty('--wr-py', '0');
         };
+        _stage.addEventListener('pointerenter', _parallaxEnterHandler);
         _stage.addEventListener('pointermove', _parallaxHandler);
         _stage.addEventListener('pointerleave', _parallaxLeaveHandler);
+        window.addEventListener('resize', _resizeHandler);
 
         _stage.addEventListener('click', handleStageClick);
         _stage.addEventListener('pointerdown', (e) => {
@@ -2321,7 +2361,7 @@
 
         _visHandler = () => {
             if (document.visibilityState === 'hidden') {
-                WrappedAudio.stopAll();
+                WrappedAudio.suspend();
                 pauseTimer();
             } else if (state.open && !state.paused && !_holdPaused) {
                 startSlideTimer(_remainingMs);
@@ -2343,13 +2383,27 @@
         clearTimers();
         clearTimeout(_morphTimer);
         _morphTimer = null;
-        WrappedAudio.stopAll();
+        if (_parallaxRaf) {
+            cancelAnimationFrame(_parallaxRaf);
+            _parallaxRaf = null;
+        }
+        _parallaxPending = null;
+        _stageRect = null;
+        WrappedAudio.suspend();
+        if (_stage && _parallaxEnterHandler) {
+            _stage.removeEventListener('pointerenter', _parallaxEnterHandler);
+        }
         if (_stage && _parallaxHandler) {
             _stage.removeEventListener('pointermove', _parallaxHandler);
         }
         if (_stage && _parallaxLeaveHandler) {
             _stage.removeEventListener('pointerleave', _parallaxLeaveHandler);
         }
+        if (_resizeHandler) {
+            window.removeEventListener('resize', _resizeHandler);
+            _resizeHandler = null;
+        }
+        _parallaxEnterHandler = null;
         _parallaxHandler = null;
         _parallaxLeaveHandler = null;
         if (_keyHandler) {
