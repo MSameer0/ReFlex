@@ -4976,6 +4976,211 @@ suite('UI', 'Marks mobile UI fixes bar collision, grade scale ladder, 2-row targ
     assert.ok(contentJs.includes('data-edge='), 'content.js must set data-edge on bar pointers');
 });
 
+suite('GradeReport', 'Classifies all 7 statuses strictly, rejects non-grade text, avoids observer loop, decodes TotAttp_YYYYT, preserves dark-mode CSS & restores DOM', () => {
+    const grJs = readRootFile('src/content/ff-grade-report.js');
+    const css = readRootFile('src/content/styles.css');
+    const tdStore = [];
+    const thStore = [];
+    const legendHolder = { removed: false, replaceCalls: 0, el: null };
+    let observerCb = null;
+    const observerOps = [];
+    let currentRoot = null;
+    let scheduledCb = null;
+
+    const rootNode = {
+        id: 'TranscriptDivision',
+        parentNode: { insertBefore(el) { legendHolder.el = el; legendHolder.removed = false; } },
+        querySelector(sel) {
+            const m = sel.match(/^td\.([\w-]+)$/);
+            if (m) return tdStore.find(t => t.classes.has(m[1])) || null;
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (sel === 'th[style*="204px"]') return thStore;
+            if (sel === '.row > .col-md-3') return [colNode];
+            return [];
+        }
+    };
+    const makeTd = (text, bg, fg, extraAttrs) => {
+        const attrs = new Map(Object.entries(extraAttrs || {}));
+        const td = {
+            tagName: 'TD',
+            textContent: text,
+            id: '',
+            dataset: {},
+            style: { backgroundColor: bg, color: fg },
+            classes: new Set(),
+            classList: {
+                add(...cs) { cs.forEach(c => td.classes.add(c)); },
+                remove(...cs) { cs.forEach(c => td.classes.delete(c)); }
+            },
+            getAttribute(k) {
+                if (k === 'style') return this.style._raw !== undefined ? this.style._raw : (bg ? `background-color: ${bg};` : '');
+                return attrs.has(k) ? attrs.get(k) : null;
+            },
+            setAttribute(k, v) {
+                if (k === 'style') this.style._raw = v;
+                else attrs.set(k, v);
+            },
+            removeAttribute(k) {
+                if (k === 'style') this.style._raw = '';
+                else attrs.delete(k);
+            }
+        };
+        tdStore.push(td);
+        return td;
+    };
+    const th0 = {
+        children: [],
+        querySelector(sel) { return sel === '.ff-gr-term' ? this.children.find(c => c.className === 'ff-gr-term') || null : null; },
+        appendChild(el) { this.children.push(el); }
+    };
+    const th1 = { id: 'TotAttp_20243', style: { width: '204px', removeProperty() { this.width = ''; } }, dataset: {} };
+    thStore.push(th1);
+    const tds = [
+        { textContent: 'CS2001 - Data Structures' },
+        makeTd('I', 'rgb(0, 191, 255)', ''),
+        makeTd('-', 'rgb(239, 178, 215)', '')
+    ];
+    const summaryTd1 = makeTd('15', '', '');
+    const summaryTd2 = makeTd('3', '', '');
+    const extraRows = [
+        { children: [{ textContent: 'CS1001' }, makeTd('F', '', 'rgb(156, 0, 6)'), makeTd('A', '', '')] },
+        { children: [{ textContent: 'CS1002' }, makeTd('R', 'rgb(0, 209, 178)', ''), makeTd('N', 'rgb(231, 105, 83)', '')] },
+        { children: [{ textContent: 'CS1003' }, makeTd('Tr', 'rgb(0, 255, 255)', ''), makeTd('F', 'rgb(0, 209, 178)', '')] },
+        { children: [{ textContent: 'SS1019' }, makeTd('S', '', ''), makeTd('R', '', '', { bgcolor: '#00d1b2' })] },
+        { children: [{ textContent: '' }, summaryTd1, summaryTd2] }
+    ];
+    const table = { querySelectorAll() { return [{ children: tds }, ...extraRows]; } };
+    const colNode = {
+        querySelector(sel) {
+            if (sel === ':scope > table.tbl23') return { querySelectorAll() { return [th0, th1]; } };
+            if (sel === ':scope > .portlet-body') return { querySelector() { return table; } };
+            return null;
+        }
+    };
+    const makeEl = (tag) => ({
+        tag,
+        id: '',
+        className: '',
+        textContent: '',
+        dataset: {},
+        children: [],
+        attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        replaceChildren(...ns) {
+            if (this.id === 'ff-gr-legend') legendHolder.replaceCalls++;
+            this.children = [...ns];
+        },
+        appendChild(n) { this.children.push(n); },
+        append(...ns) { this.children.push(...ns); },
+        remove() { legendHolder.removed = true; }
+    });
+    const bodyNode = { id: 'body' };
+    const sandbox = {
+        window: {},
+        document: {
+            body: bodyNode,
+            createElement: makeEl,
+            createTextNode: (t) => ({ nodeType: 3, textContent: t }),
+            getElementById(id) {
+                if (id === 'TranscriptDivision') return currentRoot;
+                if (id === 'ff-gr-legend') return legendHolder.removed ? null : legendHolder.el || null;
+                return null;
+            },
+            querySelectorAll(sel) {
+                if (sel === '.ff-gr-term') return th0.children.slice();
+                if (sel === 'th[data-ff-gr-had-width="1"]') return thStore.filter(t => t.dataset.ffGrHadWidth === '1');
+                if (sel === 'td[data-ff-gr-processed="1"]') return tdStore.filter(t => t.dataset.ffGrProcessed === '1');
+                return [];
+            }
+        },
+        location: { pathname: '/Student/GradeReport', hash: '' },
+        localStorage: { getItem: () => 'true' },
+        MutationObserver: class {
+            constructor(cb) { observerCb = cb; }
+            observe(node) { observerOps.push({ type: 'observe', node }); }
+            disconnect() { observerOps.push({ type: 'disconnect' }); }
+        },
+        setTimeout: (cb) => { scheduledCb = cb; return 1; },
+        clearTimeout: () => { scheduledCb = null; }
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(grJs, sandbox);
+
+    // 1. Strict classification of all 7 statuses, dual-status, text-only R, hex bgcolor, and S grade
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('I', 'rgb(0, 191, 255)', '')), ['ff-gr-now']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('R', 'rgb(0, 209, 178)', '')), ['ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('R', '', '')), ['ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('X', '#00d1b2', '')), ['ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('F', 'rgb(0, 209, 178)', '')), ['ff-gr-fail', 'ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('FA', '', '')), ['ff-gr-fail']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('N', 'rgb(231, 105, 83)', '')), ['ff-gr-blocked']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('-', 'rgb(239, 178, 215)', '')), ['ff-gr-open']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('Tr', 'rgb(0, 255, 255)', '')), ['ff-gr-tr']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('B+', '', '')), ['ff-gr-pass']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('S', '', '')), ['ff-gr-pass']);
+
+    // 2. Non-grade / credit-total / summary text must NOT be classified as passed
+    ['15', '3', '0', '3.42', 'Total', ''].forEach((val) => {
+        assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell(val, '', '')), [], `expected [] for "${val}"`);
+    });
+
+    // 3. TotAttp_YYYYT decoding
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('TotAttp_20243'), 'Fall 2024');
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('TotAttp_20251'), 'Spring 2025');
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('TotAttp_20252'), 'Summer 2025');
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('bad'), '');
+
+    // 4. Async load fallback to body -> upgrades observer to #TranscriptDivision, ignores self-mutations, caches legend signature
+    currentRoot = null;
+    sandbox.ffRunGradeReport();
+    assert.strictEqual(observerOps[observerOps.length - 1].node, bodyNode, 'should observe body when #TranscriptDivision missing');
+
+    currentRoot = rootNode;
+    observerCb([{ target: { closest: () => null } }]);
+    assert.ok(typeof scheduledCb === 'function', 'external mutation should schedule enhance');
+    scheduledCb();
+    assert.strictEqual(observerOps[observerOps.length - 1].node, rootNode, 'observer should upgrade to #TranscriptDivision');
+    assert.ok(tds[1].classes.has('ff-gr-now'));
+    assert.strictEqual(tds[2].textContent, '–');
+    assert.strictEqual(summaryTd1.classes.size, 0, 'credit total "15" must not be styled');
+    assert.strictEqual(summaryTd2.classes.size, 0, 'credit total "3" must not be styled');
+    assert.ok(th0.children.some(c => c.textContent === 'Fall 2024'));
+    assert.ok(legendHolder.el && legendHolder.el.children.length === 7, 'legend should include all 7 present statuses');
+    assert.strictEqual(legendHolder.replaceCalls, 1, 'initial render should build legend once');
+
+    // Self-mutation inside #ff-gr-legend must be ignored
+    scheduledCb = null;
+    observerCb([{ target: { closest: (sel) => (sel.includes('#ff-gr-legend') ? legendHolder.el : null) } }]);
+    assert.strictEqual(scheduledCb, null, 'self-mutation inside #ff-gr-legend must not schedule enhance');
+
+    // Re-running with unchanged statuses must not rebuild legend
+    observerCb([{ target: { closest: () => null } }]);
+    assert.ok(typeof scheduledCb === 'function');
+    scheduledCb();
+    assert.strictEqual(legendHolder.replaceCalls, 1, 'unchanged legend signature must skip replaceChildren()');
+
+    // 5. Full teardown restoration
+    sandbox.ffTearDownGradeReport();
+    assert.strictEqual(legendHolder.removed, true);
+    assert.strictEqual(tds[2].textContent, '-');
+    assert.strictEqual(tds[1].classes.has('ff-gr-now'), false);
+    assert.strictEqual(th1.style.width, '204px');
+
+    // 6. CSS assertions (light, dark with opacity: 1, print suppression)
+    ['pass', 'now', 'next', 'fail', 'blocked', 'open', 'tr'].forEach((s) => {
+        assert.ok(css.includes(`#TranscriptDivision td.ff-gr-${s}`), `missing light rule for ff-gr-${s}`);
+        const darkSelector = `html.ff-dark #TranscriptDivision tr td.ff-gr-${s}`;
+        const idx = css.indexOf(darkSelector);
+        assert.ok(idx !== -1, `missing dark rule for ff-gr-${s}`);
+        assert.ok(css.slice(idx, idx + 220).includes('opacity: 1 !important'), `dark rule for ff-gr-${s} must set opacity: 1 !important`);
+    });
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-gr-legend'), 'styles.css must hide .ff-gr-legend in @media print');
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
