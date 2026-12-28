@@ -43,6 +43,10 @@
         const r = extractRoute(url || location.href);
         return r === 'student/attendance' || r === 'student/studentattendance' || (r.includes('attendance') && !r.includes('plo'));
     }
+    function isHomeRoute(url) {
+        const r = extractRoute(url || location.href);
+        return r === 'student/home' || r === 'home' || r === 'home/index';
+    }
 
     function isUiEnabled() {
         try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
@@ -313,6 +317,7 @@ function handleNavChange() {
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions') && isUiEnabled()) window.ffRunFeedback && window.ffRunFeedback();
         if (url.includes('gradereport') && isUiEnabled()) window.ffRunGradeReport && window.ffRunGradeReport();
+        if (isHomeRoute(url) && isUiEnabled()) window.ffRunHome && window.ffRunHome();
         return;
     }
 
@@ -344,6 +349,7 @@ function handleNavChange() {
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
         if (url.includes('gradereport')) window.ffRunGradeReport && window.ffRunGradeReport();
+        if (isHomeRoute(url)) window.ffRunHome && window.ffRunHome();
         return;
     }
 
@@ -408,6 +414,7 @@ function tearDown() {
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
     window.ffTearDownGradeReport && window.ffTearDownGradeReport();
+    window.ffTearDownHome && window.ffTearDownHome();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
     window.ffEasterEggs && window.ffEasterEggs.tearDown && window.ffEasterEggs.tearDown();
     if (isCloudflareChallenge() || !location.pathname.toLowerCase().includes('/login')) {
