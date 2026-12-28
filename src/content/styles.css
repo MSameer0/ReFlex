@@ -10346,8 +10346,167 @@ html.ff-dark .ff-wrapped-ready-dot::after {
     .ff-wr-nav-arrows { display: none; }
 }
 
+/* ── Grade Report Status Colors & Legend ─────────────────────────────────── */
+.ff-gr-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #334155;
+    font-family: 'Inter', -apple-system, sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+}
+html.ff-dark .ff-gr-legend {
+    background: #111D33;
+    border-color: #1E2F4D;
+    color: #CBD5E1;
+}
+.ff-gr-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+.ff-gr-swatch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+}
+.ff-gr-term {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    opacity: 0.78;
+}
+html.ff-enabled #TranscriptDivision .col-md-3 > table.tbl23,
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table {
+    table-layout: fixed !important;
+    width: 100% !important;
+}
+html.ff-enabled #TranscriptDivision .col-md-3 > table.tbl23 th:nth-child(1),
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table th:nth-child(1),
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table td:nth-child(1) {
+    width: auto !important;
+    word-break: break-word;
+}
+html.ff-enabled #TranscriptDivision .col-md-3 > table.tbl23 th:nth-child(2),
+html.ff-enabled #TranscriptDivision .col-md-3 > table.tbl23 th:nth-child(3),
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table th:nth-child(2),
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table th:nth-child(3),
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table td:nth-child(2),
+html.ff-enabled #TranscriptDivision .col-md-3 > .portlet-body > table td:nth-child(3) {
+    width: 38px !important;
+    text-align: center !important;
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+    white-space: nowrap;
+}
+#TranscriptDivision td.ff-gr-pass,
+.ff-gr-swatch.ff-gr-pass {
+    background: #dcfce7 !important;
+    color: #166534 !important;
+    font-weight: 700 !important;
+}
+#TranscriptDivision td.ff-gr-now,
+.ff-gr-swatch.ff-gr-now {
+    background: #dbeafe !important;
+    color: #1d4ed8 !important;
+    font-weight: 700 !important;
+}
+#TranscriptDivision td.ff-gr-next,
+.ff-gr-swatch.ff-gr-next {
+    background: #ccfbf1 !important;
+    color: #0f766e !important;
+    font-weight: 700 !important;
+}
+#TranscriptDivision td.ff-gr-fail,
+.ff-gr-swatch.ff-gr-fail {
+    background: #fee2e2 !important;
+    color: #b91c1c !important;
+    font-weight: 700 !important;
+}
+#TranscriptDivision td.ff-gr-blocked,
+.ff-gr-swatch.ff-gr-blocked {
+    background: #ffedd5 !important;
+    color: #c2410c !important;
+    font-weight: 700 !important;
+}
+#TranscriptDivision td.ff-gr-open,
+.ff-gr-swatch.ff-gr-open {
+    background: #fce7f3 !important;
+    color: #9d174d !important;
+    font-weight: 700 !important;
+}
+#TranscriptDivision td.ff-gr-tr,
+.ff-gr-swatch.ff-gr-tr {
+    background: #cffafe !important;
+    color: #0e7490 !important;
+    font-weight: 700 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-pass,
+html.ff-dark .ff-gr-swatch.ff-gr-pass {
+    background: rgba(16, 185, 129, 0.22) !important;
+    color: #6ee7b7 !important;
+    opacity: 1 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-now,
+html.ff-dark .ff-gr-swatch.ff-gr-now {
+    background: rgba(56, 189, 248, 0.24) !important;
+    color: #7dd3fc !important;
+    opacity: 1 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-next,
+html.ff-dark .ff-gr-swatch.ff-gr-next {
+    background: rgba(20, 184, 166, 0.24) !important;
+    color: #5eead4 !important;
+    opacity: 1 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-fail,
+html.ff-dark .ff-gr-swatch.ff-gr-fail {
+    background: rgba(248, 113, 113, 0.22) !important;
+    color: #fca5a5 !important;
+    opacity: 1 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-blocked,
+html.ff-dark .ff-gr-swatch.ff-gr-blocked {
+    background: rgba(251, 146, 60, 0.22) !important;
+    color: #fdba74 !important;
+    opacity: 1 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-open,
+html.ff-dark .ff-gr-swatch.ff-gr-open {
+    background: rgba(244, 114, 182, 0.2) !important;
+    color: #f9a8d4 !important;
+    opacity: 1 !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-tr,
+html.ff-dark .ff-gr-swatch.ff-gr-tr {
+    background: rgba(34, 211, 238, 0.22) !important;
+    color: #67e8f9 !important;
+    opacity: 1 !important;
+}
+#TranscriptDivision tr td.ff-gr-fail.ff-gr-next {
+    box-shadow: inset 3px 0 0 #0f766e !important;
+}
+html.ff-dark #TranscriptDivision tr td.ff-gr-fail.ff-gr-next {
+    box-shadow: inset 3px 0 0 #5eead4 !important;
+}
+
 /* Print Isolation */
 @media print {
+    .ff-gr-legend,
     #ff-wrapped-backdrop,
     .ff-wrapped-trigger-btn,
     .ff-wrapped-hint,
