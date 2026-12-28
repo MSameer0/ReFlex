@@ -5181,6 +5181,143 @@ suite('GradeReport', 'Classifies all 7 statuses strictly, rejects non-grade text
     assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-gr-legend'), 'styles.css must hide .ff-gr-legend in @media print');
 });
 
+suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps longest Classes span, isolates student badges, filters TTL, aliases roll/email, syncs safely & routes /Home', () => {
+    const homeJs = readRootFile('src/content/ff-home.js');
+    const obsJs = readRootFile('src/content/ff-observer.js');
+    const css = readRootFile('src/content/styles.css');
+    const removedIds = [];
+    const sess = new Map();
+    const sentMessages = [];
+    let pendingSyncCb = null;
+    let storageGets = 0;
+    const onChangedListeners = new Set();
+    let currentStudentId = '25K-0557';
+    const fakeEl = () => ({
+        tagName: 'DIV', id: '', className: '', textContent: '', title: '', href: '', style: {},
+        setAttribute() {}, appendChild() {}, append() {}, remove() { removedIds.push(this.id || 'node'); }
+    });
+    const sandbox = {
+        window: {},
+        document: {
+            createElement: fakeEl,
+            createElementNS: fakeEl,
+            getElementById: (id) => ({ remove: () => removedIds.push(id) }),
+            querySelector: (sel) => sel === '.m-content' ? { prepend() {} } : null,
+            querySelectorAll: (sel) => sel === '.m-portlet' ? [{
+                querySelector: (s) => s === '.m-portlet__head-text' ? { textContent: 'Academic Calendar' } : null,
+                querySelectorAll: (s) => s === 'p, tr, .col-md-3, .col-md-4, .col-md-6' ? [{
+                    tagName: 'TR',
+                    querySelectorAll: () => [{ textContent: 'Classes' }, { textContent: '04-Sep-2026 to 28-Dec-2026' }]
+                }] : []
+            }] : []
+        },
+        location: { pathname: '/Home', hash: '' },
+        localStorage: { getItem: () => 'true' },
+        sessionStorage: {
+            getItem: (k) => sess.has(k) ? sess.get(k) : null,
+            setItem: (k, v) => sess.set(k, String(v))
+        },
+        chrome: {
+            storage: {
+                local: { get: (_keys, cb) => { storageGets++; cb({}); } },
+                onChanged: {
+                    addListener: (fn) => onChangedListeners.add(fn),
+                    removeListener: (fn) => onChangedListeners.delete(fn)
+                }
+            },
+            runtime: {
+                lastError: null,
+                sendMessage: (msg, cb) => { sentMessages.push(msg); pendingSyncCb = cb; }
+            }
+        },
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        Date, Math, Array, Set, String, Number, RegExp, Object, Boolean, parseInt
+    };
+    sandbox.window = sandbox;
+    sandbox.ffGetCurrentStudentId = () => currentStudentId;
+    vm.createContext(sandbox);
+    vm.runInContext(homeJs, sandbox);
+
+    // 1. Valid formats & invalid date rejection
+    const d1 = sandbox.ffParseCalendarDates('04-Sep-2026 to 28-Dec-2026');
+    assert.strictEqual(d1.length, 2);
+    assert.strictEqual(d1[0].getMonth(), 8);
+    assert.strictEqual(d1[0].getDate(), 4);
+    const d2 = sandbox.ffParseCalendarDates('Sep 4, 2026 - Dec 28, 2026');
+    assert.strictEqual(d2.length, 2);
+    assert.strictEqual(d2[1].getMonth(), 11);
+    assert.strictEqual(sandbox.ffParseCalendarDates('31-Feb-2026 to 30-Feb-2026').length, 0, 'invalid Feb dates must be rejected');
+
+    // 2. Reversed range normalization & longest Classes span wins over Make-up Classes
+    const now = new Date(2026, 9, 10); // Oct 10, 2026
+    const cal = sandbox.ffEvaluateCalendarEvents([
+        { label: 'Classes', value: '28-Dec-2026 to 04-Sep-2026' },
+        { label: 'Make-up Classes', value: '29-Dec-2026 to 02-Jan-2027' },
+        { label: 'Course Withdrawal', value: '01-Oct-2026 to 12-Oct-2026' },
+        { label: 'Course Feedback', value: '15-Oct-2026 to 20-Oct-2026' }
+    ], now);
+    assert.ok(cal.weekInfo && cal.weekInfo.state === 'active', 'reversed Classes range must normalize to active');
+    assert.strictEqual(cal.weekInfo.currentWeek, 6, 'longest Classes span must not be overwritten by Make-up Classes');
+    assert.strictEqual(cal.deadlines[0].label, 'Course Withdrawal');
+    assert.strictEqual(cal.deadlines[0].statusText, '2 days left');
+
+    // 3. Strict multi-student badge isolation, 3-day TTL expiry & roll<->email alias matching
+    const nowMs = Date.now();
+    const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
+    const storageFixture = {
+        ff_active_student_id: '25K-0557',
+        ff_badge_timestamps: {
+            '25k-0557::20263::CS2001||Quiz||1': { type: 'NEW', timestamp: nowMs - 1000 },
+            '25k-0557::20263::CS2001||Quiz||2': { type: 'UPDATED', timestamp: nowMs - 2000 },
+            '25k-0557::20263::CS2001||Quiz||old': { type: 'NEW', timestamp: nowMs - FOUR_DAYS_MS }
+        },
+        ff_all_updates: ['should-be-ignored'],
+        ff_home_below_avg: { default: [{ name: 'CS1001', gap: 15 }] }
+    };
+    const itemsA = sandbox.ffBuildAttentionItems(cal, storageFixture, '25K-0557', nowMs);
+    assert.ok(itemsA.some(i => i.text.includes('Course Withdrawal') && i.tone === 'urgent'));
+    assert.ok(itemsA.some(i => i.text.includes('2 unread mark updates')), 'should count 2 fresh badges and ignore expired 4-day badge');
+    assert.ok(!itemsA.some(i => i.text.includes('below class average')), 'dead ff_home_below_avg key must not be used');
+
+    const itemsAlias = sandbox.ffBuildAttentionItems({ weekInfo: null, deadlines: [] }, storageFixture, 'k250557@nu.edu.pk', nowMs);
+    assert.ok(itemsAlias.some(i => i.text.includes('2 unread mark updates')), 'email alias must match roll-scoped fresh badges');
+
+    const itemsB = sandbox.ffBuildAttentionItems({ weekInfo: null, deadlines: [] }, storageFixture, '24K-9999', nowMs);
+    assert.strictEqual(itemsB.length, 0, 'Student B with 0 own badges must not see Student A badges or unscoped fallbacks');
+
+    // 4. Automatic silentBackgroundSync obeys per-student 2m cooldown, account switch syncs immediately, teardown aborts stale cb & removes listener
+    currentStudentId = '25K-0557';
+    sandbox.ffRunHome();
+    assert.strictEqual(sentMessages.length, 1, 'initial /Home visit should trigger silentBackgroundSync');
+    assert.strictEqual(sentMessages[0].action, 'silentBackgroundSync');
+    assert.strictEqual(onChangedListeners.size, 1, 'should attach exactly one storage.onChanged listener');
+
+    // Same student within 2m cooldown must not re-fire
+    sandbox.ffRunHome();
+    assert.strictEqual(sentMessages.length, 1, 'same student within 2m cooldown must not re-sync');
+    assert.strictEqual(onChangedListeners.size, 1, 'must not duplicate storage.onChanged listener');
+
+    // Account switch on same tab must trigger fresh sync immediately
+    currentStudentId = '24K-9999';
+    sandbox.ffRunHome();
+    assert.strictEqual(sentMessages.length, 2, 'switching student on same tab must trigger fresh sync');
+
+    // Teardown mid-flight removes listener and invalidates stale callback (_homeRunSeq)
+    const getsBeforeStale = storageGets;
+    sandbox.ffTearDownHome();
+    assert.strictEqual(onChangedListeners.size, 0, 'teardown must remove storage.onChanged listener');
+    assert.ok(removedIds.includes('ff-home-overview'));
+    pendingSyncCb({ status: 'completed' });
+    assert.strictEqual(storageGets, getsBeforeStale, 'stale sync callback after teardown must not re-read storage or re-render');
+
+    // 5. Observer routing covers /Home, /Home/Index, / and /Student + print isolation
+    assert.ok(obsJs.includes('function isHomeRoute(') && obsJs.includes("r === 'home'") && obsJs.includes("r === 'home/index'"), 'observer must route /Home and /Home/Index');
+    assert.ok(obsJs.includes('ffRunHome') && obsJs.includes('ffTearDownHome'));
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-home-overview'), 'styles.css must hide .ff-home-overview in @media print');
+});
+
 // ── Runner ───────────────────────────────────────────────────────────────
 (async () => {
     let passed = 0;
