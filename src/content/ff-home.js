@@ -201,6 +201,38 @@
         return items;
     }
 
+    function readUniversityInfoFromDom() {
+        const portlets = Array.from(document.querySelectorAll('.m-portlet'));
+        const infoPortlet = portlets.find((p) => /university\s*information/i.test((p.querySelector('.m-portlet__head-text')?.textContent || '')));
+        if (!infoPortlet) return null;
+
+        let roll = '';
+        let section = '';
+        infoPortlet.querySelectorAll('p, tr, .col-md-3, .col-md-4, .col-md-6').forEach((el) => {
+            if (el.tagName === 'TR') {
+                const cells = el.querySelectorAll('td, th');
+                if (cells.length >= 2) {
+                    const label = cells[0].textContent.replace(/\s+/g, ' ').trim();
+                    const value = cells[1].textContent.replace(/\s+/g, ' ').trim();
+                    if (!roll && /^roll\s*no\.?:?$/i.test(label) && value) roll = value;
+                    if (!section && /^section:?$/i.test(label) && value) section = value;
+                }
+                return;
+            }
+            if (typeof el.querySelector === 'function' && el.querySelector('p')) return;
+            const txt = String(el.textContent || '');
+            if (!roll) {
+                const rm = /\broll\s*no\.?\s*:\s*([A-Z0-9-]+)/i.exec(txt);
+                if (rm) roll = rm[1].trim();
+            }
+            if (!section) {
+                const sm = /\bsection\s*:\s*([^\n\r]+)/i.exec(txt);
+                if (sm) section = sm[1].replace(/\s+/g, ' ').trim();
+            }
+        });
+        return (roll || section) ? { roll, section } : null;
+    }
+
     function readCalendarPairsFromDom() {
         const pairs = [];
         const portlets = Array.from(document.querySelectorAll('.m-portlet'));
@@ -384,12 +416,24 @@
         }
         const seq = ++_homeRunSeq;
         const calResult = evaluateCalendarEvents(pairs, new Date());
+        const profile = readUniversityInfoFromDom();
         const sid = typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : null;
 
-        const paintFromStorage = (expectedSeq) => {
+        const paintFromStorage = (expectedSeq, saveProfile) => {
             try {
-                chrome.storage.local.get(['ff_badge_timestamps', 'ff_active_student_id'], (data) => {
+                chrome.storage.local.get(['ff_badge_timestamps', 'ff_active_student_id', 'ff_student_profile_v1'], (data) => {
                     if (expectedSeq !== _homeRunSeq || !isUiEnabled() || !isHomeRoute()) return;
+                    if (saveProfile && profile) {
+                        const profileScope = (sid || (data && data.ff_active_student_id) || 'default').toLowerCase();
+                        const existingMap = (data && data.ff_student_profile_v1 && typeof data.ff_student_profile_v1 === 'object')
+                            ? data.ff_student_profile_v1
+                            : {};
+                        const prev = existingMap[profileScope];
+                        if (!prev || prev.roll !== profile.roll || prev.section !== profile.section) {
+                            const nextMap = { ...existingMap, [profileScope]: profile };
+                            try { chrome.storage.local.set({ ff_student_profile_v1: nextMap }); } catch (e) {}
+                        }
+                    }
                     renderHomeOverview(calResult, buildAttentionItems(calResult, data, sid, Date.now()));
                 });
             } catch (e) {
@@ -398,7 +442,7 @@
             }
         };
 
-        paintFromStorage(seq);
+        paintFromStorage(seq, true);
 
         removeHomeStorageListener();
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
@@ -434,6 +478,7 @@
         document.getElementById(OVERVIEW_ID)?.remove();
     }
 
+    window.ffReadUniversityInfo = readUniversityInfoFromDom;
     window.ffParseCalendarDates = parseCalendarDates;
     window.ffEvaluateCalendarEvents = evaluateCalendarEvents;
     window.ffBuildAttentionItems = buildAttentionItems;

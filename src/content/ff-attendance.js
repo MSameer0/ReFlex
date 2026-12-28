@@ -316,7 +316,31 @@ function buildBar(table, presenceIdx, durationIdx, cachedTabLinks) {
         }
         const isAbsentRow = presText === 'A';
         row.classList.toggle('ff-att-row-absent', isAbsentRow);
-        if (presCell) presCell.classList.toggle('ff-att-cell-absent', isAbsentRow);
+        if (presCell) {
+            presCell.classList.toggle('ff-att-cell-absent', isAbsentRow);
+            presCell.querySelectorAll('.ff-att-dispute-btn').forEach(el => el.remove());
+            if (isAbsentRow) {
+                const courseHeading = findCourseHeading(table) || 'Course';
+                const courseCode = extractCourseCode(courseHeading) || 'COURSE';
+                const rowMeta = extractAttendanceRowDetails(row, tds, durationIdx);
+                const disputeBtn = document.createElement('button');
+                disputeBtn.type = 'button';
+                disputeBtn.className = 'ff-att-dispute-btn';
+                disputeBtn.title = 'Draft attendance review email';
+                disputeBtn.setAttribute('aria-label', `Draft attendance review email for ${courseCode} on ${rowMeta.date}`);
+                disputeBtn.innerHTML = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>';
+                disputeBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    openDisputeDialog({
+                        courseHeading,
+                        courseCode,
+                        date: rowMeta.date,
+                        duration: rowMeta.duration
+                    });
+                });
+                presCell.appendChild(disputeBtn);
+            }
+        }
         if (isAbsentRow) {
             absentHours += dur;
         }
@@ -760,6 +784,268 @@ function enhanceSemesterDropdown() {
     nativeSelect.insertAdjacentElement('afterend', semWrapper);
 }
 
+// ── Absent Lecture Review Email Draft Composer ────────────────────────────
+const ATT_DISPUTE_DIALOG_ID = 'ff-att-dispute-dialog';
+let _attDisputeSaveTimer = null;
+
+function formatStudentSignature(rawId, cachedRoll) {
+    const s = String(rawId || '').trim();
+    let cleanName = '';
+    if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+        const nameEl = document.querySelector('#m_header_topbar .m-topbar__username, .m-topbar__username, .m-topbar .username');
+        if (nameEl) {
+            const raw = String(nameEl.textContent || '')
+                .replace(/^(hello|hi|welcome)(?:\s+(?:mr|ms|mrs|miss)\.?)?[,:\s]+/i, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (raw && !/^(student|user)$/i.test(raw)) cleanName = raw;
+        }
+    }
+    if (!cleanName && s && !s.includes('@') && /_/.test(s)) {
+        cleanName = s.split(/_+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    }
+
+    let roll = String(cachedRoll || '').trim();
+    if (!roll) {
+        const emailMatch = s.match(/^([a-z])(\d{2})(\d{4})@/i);
+        if (emailMatch) roll = `${emailMatch[2]}${emailMatch[1].toUpperCase()}-${emailMatch[3]}`;
+    }
+
+    if (cleanName && roll && cleanName.toLowerCase() !== roll.toLowerCase()) {
+        return `${cleanName} (${roll})`;
+    }
+    return roll || cleanName || (s && !s.includes('@') ? s : '') || 'Student';
+}
+
+function extractAttendanceRowDetails(row, tds, durationIdx) {
+    const cells = Array.from(tds || row.querySelectorAll('td'));
+    let date = '';
+    for (const td of cells) {
+        const txt = td.textContent.replace(/\s+/g, ' ').trim();
+        if (/\d{1,2}[-/\s](?:[A-Za-z]{3}|\d{1,2})[-/\s]\d{2,4}/.test(txt) || /\d{4}-\d{2}-\d{2}/.test(txt)) {
+            date = txt;
+            break;
+        }
+    }
+    const parsedDur = durationIdx >= 0 && cells[durationIdx] ? parseFloat(cells[durationIdx].textContent) : NaN;
+    const duration = Number.isFinite(parsedDur) && parsedDur >= 0 ? parsedDur : 1;
+    return { date: date || 'the session date', duration };
+}
+
+function cleanCourseHeading(raw) {
+    return String(raw || '')
+        .replace(/attendance\s*pe?r?centage[\s\S]*/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function buildDisputeEmailDraft(info) {
+    const courseLabel = cleanCourseHeading(info.courseHeading) || info.courseCode || 'this course';
+    const date = info.date || 'the session date';
+    const dur = Number.isFinite(info.duration) ? info.duration : 1;
+    const teacherName = (info.teacherName || '').trim() || 'Sir / Ma\'am';
+    const section = (info.section || '').trim();
+    const reason = (info.reason || '').trim();
+    const roll = (info.roll || '').trim() || 'Student';
+    const subject = `Attendance review request — ${info.courseCode || courseLabel} — ${date}`;
+    const lines = [
+        `Dear ${teacherName},`,
+        '',
+        `I am writing to respectfully request a review of my attendance record for ${courseLabel} on ${date} (${dur}h session). The FLEX portal currently shows me marked Absent.`,
+    ];
+    if (section) lines.push('', `Section: ${section}`);
+    if (reason) lines.push('', reason);
+    lines.push(
+        '',
+        'If class records confirm that I was present, could you please update my attendance? Thank you for your time.',
+        '',
+        'Regards,',
+        roll
+    );
+    return { subject, body: lines.join('\n') };
+}
+
+function buildGmailComposeUrl(toEmail, subject, body) {
+    const to = encodeURIComponent(String(toEmail || '').trim());
+    const su = encodeURIComponent(String(subject || ''));
+    const bd = encodeURIComponent(String(body || ''));
+    return `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${bd}`;
+}
+
+function openDisputeDialog(ctx) {
+    clearTimeout(_attDisputeSaveTimer);
+    _attDisputeSaveTimer = null;
+    document.getElementById(ATT_DISPUTE_DIALOG_ID)?.remove();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = ATT_DISPUTE_DIALOG_ID;
+    dialog.className = 'ff-att-dispute-dialog';
+    dialog.setAttribute('closedby', 'any');
+    dialog.setAttribute('aria-labelledby', 'ff-att-dispute-title');
+
+    dialog.innerHTML = `
+        <div class="ff-att-dispute-head">
+            <h3 id="ff-att-dispute-title">Draft Attendance Review Email</h3>
+            <button type="button" class="ff-att-dispute-close" aria-label="Close">×</button>
+        </div>
+        <div class="ff-att-dispute-body">
+            <div class="ff-att-dispute-meta"></div>
+            <div class="ff-att-dispute-grid">
+                <label>Instructor Name <input type="text" data-field="name" placeholder="e.g. Sir Ali Khan"></label>
+                <label>Instructor Email <input type="email" data-field="email" placeholder="name@nu.edu.pk"></label>
+            </div>
+            <label>Your Section <input type="text" data-field="section" placeholder="e.g. BCS-5A"></label>
+            <label>Reason / Details <textarea data-field="reason" rows="3" maxlength="1200" placeholder="Briefly explain why you are requesting a review…"></textarea></label>
+            <div class="ff-att-dispute-preview-wrap">
+                <div class="ff-att-dispute-preview-label">Email Preview</div>
+                <pre class="ff-att-dispute-preview"></pre>
+            </div>
+        </div>
+        <div class="ff-att-dispute-foot">
+            <button type="button" class="ff-att-dispute-copy">Copy Draft</button>
+            <a class="ff-att-dispute-gmail" target="_blank" rel="noopener noreferrer">Open in Gmail <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></a>
+        </div>
+    `;
+
+    // Fallback for browsers without <dialog closedby="any">
+    if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+        dialog.addEventListener('click', (event) => {
+            if (event.target !== dialog) return;
+            const rect = dialog.getBoundingClientRect();
+            const inside = (
+                rect.top <= event.clientY &&
+                event.clientY <= rect.top + rect.height &&
+                rect.left <= event.clientX &&
+                event.clientX <= rect.left + rect.width
+            );
+            if (!inside) dialog.close();
+        });
+    }
+
+    const cleanHeading = cleanCourseHeading(ctx.courseHeading) || ctx.courseCode || 'Course';
+    const metaEl = dialog.querySelector('.ff-att-dispute-meta');
+    metaEl.textContent = `${cleanHeading} · ${ctx.date} (${ctx.duration}h)`;
+    const nameIn = dialog.querySelector('[data-field="name"]');
+    const emailIn = dialog.querySelector('[data-field="email"]');
+    const sectionIn = dialog.querySelector('[data-field="section"]');
+    const reasonIn = dialog.querySelector('[data-field="reason"]');
+    const previewEl = dialog.querySelector('.ff-att-dispute-preview');
+    const gmailLink = dialog.querySelector('.ff-att-dispute-gmail');
+    const copyBtn = dialog.querySelector('.ff-att-dispute-copy');
+    const closeBtn = dialog.querySelector('.ff-att-dispute-close');
+
+    const rawId = (typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : '') || '';
+    const studentScope = (rawId || 'default').toLowerCase();
+    const contactScope = `${studentScope}::${String(ctx.courseCode || 'COURSE').toUpperCase()}`;
+    let cachedRoll = '';
+
+    const syncDraft = () => {
+        const draft = buildDisputeEmailDraft({
+            courseHeading: cleanHeading,
+            courseCode: ctx.courseCode,
+            date: ctx.date,
+            duration: ctx.duration,
+            teacherName: nameIn.value,
+            section: sectionIn.value,
+            reason: reasonIn.value,
+            roll: formatStudentSignature(rawId, cachedRoll)
+        });
+        previewEl.textContent = `Subject: ${draft.subject}\n\n${draft.body}`;
+        gmailLink.href = buildGmailComposeUrl(emailIn.value, draft.subject, draft.body);
+        return draft;
+    };
+
+    const persistContacts = () => {
+        clearTimeout(_attDisputeSaveTimer);
+        _attDisputeSaveTimer = setTimeout(() => {
+            _attDisputeSaveTimer = null;
+            try {
+                chrome.storage.local.get(['ff_instructor_contacts_v1', 'ff_student_section_v1'], (res) => {
+                    const map = (res && res.ff_instructor_contacts_v1 && typeof res.ff_instructor_contacts_v1 === 'object')
+                        ? { ...res.ff_instructor_contacts_v1 }
+                        : {};
+                    const secMap = (res && res.ff_student_section_v1 && typeof res.ff_student_section_v1 === 'object')
+                        ? { ...res.ff_student_section_v1 }
+                        : {};
+                    map[contactScope] = { name: nameIn.value.trim(), email: emailIn.value.trim() };
+                    secMap[studentScope] = sectionIn.value.trim();
+                    chrome.storage.local.set({
+                        ff_instructor_contacts_v1: map,
+                        ff_student_section_v1: secMap
+                    });
+                });
+            } catch (e) {}
+        }, 250);
+    };
+
+    try {
+        chrome.storage.local.get(['ff_instructor_contacts_v1', 'ff_student_section_v1', 'ff_student_profile_v1'], (res) => {
+            const map = res && res.ff_instructor_contacts_v1;
+            const saved = map && map[contactScope];
+            if (saved) {
+                if (saved.name) nameIn.value = saved.name;
+                if (saved.email) emailIn.value = saved.email;
+            }
+            const profMap = res && res.ff_student_profile_v1;
+            const profile = profMap && (profMap[studentScope] || (studentScope === 'default' ? profMap.default : null));
+            if (profile && profile.roll) {
+                cachedRoll = String(profile.roll).trim();
+            }
+            const secMap = res && res.ff_student_section_v1;
+            if (secMap && typeof secMap === 'object' && typeof secMap[studentScope] === 'string' && secMap[studentScope].trim()) {
+                sectionIn.value = secMap[studentScope];
+            } else if (profile && typeof profile.section === 'string' && profile.section.trim()) {
+                sectionIn.value = profile.section.trim();
+            }
+            syncDraft();
+        });
+    } catch (e) {}
+
+    [nameIn, emailIn, sectionIn, reasonIn].forEach((el) => {
+        el.addEventListener('input', () => {
+            syncDraft();
+            if (el !== reasonIn) persistContacts();
+        });
+    });
+
+    copyBtn.addEventListener('click', () => {
+        const draft = syncDraft();
+        const full = `${emailIn.value.trim() ? `To: ${emailIn.value.trim()}\n` : ''}Subject: ${draft.subject}\n\n${draft.body}`;
+        const flash = (label) => {
+            copyBtn.textContent = label;
+            setTimeout(() => { copyBtn.textContent = 'Copy Draft'; }, 1600);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(full).then(() => flash('Copied!')).catch(() => flash('Copy failed'));
+        } else {
+            flash('Copy unavailable');
+        }
+    });
+
+    closeBtn.addEventListener('click', () => {
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
+    });
+    dialog.addEventListener('close', () => {
+        clearTimeout(_attDisputeSaveTimer);
+        _attDisputeSaveTimer = null;
+        dialog.remove();
+        const blurTrigger = () => {
+            const ae = document.activeElement;
+            if (ae && ae.classList && ae.classList.contains('ff-att-dispute-btn')) ae.blur();
+        };
+        blurTrigger();
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(blurTrigger);
+    });
+
+    syncDraft();
+    dialog.tabIndex = -1;
+    document.body.appendChild(dialog);
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    if (typeof dialog.focus === 'function') dialog.focus({ preventScroll: true });
+}
+
 // ── Cleanup (called by ff-observer tearDown) ───────────────────────────────
 function tearDownAttendance() {
     if (attObserver) { attObserver.disconnect(); attObserver = null; }
@@ -783,6 +1069,10 @@ function tearDownAttendance() {
         delete tbl._ffCourseHeading;
         delete tbl._ffAttSig;
     });
+    clearTimeout(_attDisputeSaveTimer);
+    _attDisputeSaveTimer = null;
+    document.querySelectorAll('.ff-att-dispute-btn').forEach(el => el.remove());
+    document.getElementById(ATT_DISPUTE_DIALOG_ID)?.remove();
     document.querySelectorAll('table.ff-att-table').forEach(tbl => tbl.classList.remove('ff-att-table'));
     bars.forEach(el => el.remove());
     clearTabWarningDots();
@@ -791,6 +1081,10 @@ function tearDownAttendance() {
     _activeTables.clear();
 }
 
-    window.ffRunAttendance      = runAttendance;
+    window.ffFormatStudentSignature      = formatStudentSignature;
+    window.ffExtractAttendanceRowDetails = extractAttendanceRowDetails;
+    window.ffBuildDisputeEmailDraft      = buildDisputeEmailDraft;
+    window.ffBuildGmailComposeUrl        = buildGmailComposeUrl;
+    window.ffRunAttendance               = runAttendance;
     window.ffTearDownAttendance = tearDownAttendance;
 })();

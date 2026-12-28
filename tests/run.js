@@ -5190,6 +5190,7 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
     const sentMessages = [];
     let pendingSyncCb = null;
     let storageGets = 0;
+    const storageWrites = [];
     const onChangedListeners = new Set();
     let currentStudentId = '25K-0557';
     const fakeEl = () => ({
@@ -5203,15 +5204,24 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
             createElementNS: fakeEl,
             getElementById: (id) => ({ remove: () => removedIds.push(id) }),
             querySelector: (sel) => sel === '.m-content' ? { prepend() {} } : null,
-            querySelectorAll: (sel) => sel === '.m-portlet' ? [{
-                querySelector: (s) => s === '.m-portlet__head-text' ? { textContent: 'Academic Calendar' } : null,
-                querySelectorAll: (s) => s === 'p, tr, .col-md-3, .col-md-4, .col-md-6' ? [{
-                    tagName: 'TR',
-                    querySelectorAll: () => [{ textContent: 'Classes' }, { textContent: '04-Sep-2026 to 28-Dec-2026' }]
-                }] : []
-            }] : []
+            querySelectorAll: (sel) => sel === '.m-portlet' ? [
+                {
+                    querySelector: (s) => s === '.m-portlet__head-text' ? { textContent: 'Academic Calendar' } : null,
+                    querySelectorAll: (s) => s === 'p, tr, .col-md-3, .col-md-4, .col-md-6' ? [{
+                        tagName: 'TR',
+                        querySelectorAll: () => [{ textContent: 'Classes' }, { textContent: '04-Sep-2026 to 28-Dec-2026' }]
+                    }] : []
+                },
+                {
+                    querySelector: (s) => s === '.m-portlet__head-text' ? { textContent: 'University Information' } : null,
+                    querySelectorAll: (s) => s === 'p, tr, .col-md-3, .col-md-4, .col-md-6' ? [
+                        { tagName: 'P', textContent: 'Roll No: 25K-0557', querySelector: () => null },
+                        { tagName: 'P', textContent: 'Section: BCS-253A', querySelector: () => null }
+                    ] : []
+                }
+            ] : []
         },
-        location: { pathname: '/Home', hash: '' },
+        location: { pathname: '/', hash: '', search: '?dump=lJcjURy11r%2F5kcGn8Mlw%2BA%3D%3D' },
         localStorage: { getItem: () => 'true' },
         sessionStorage: {
             getItem: (k) => sess.has(k) ? sess.get(k) : null,
@@ -5219,7 +5229,10 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
         },
         chrome: {
             storage: {
-                local: { get: (_keys, cb) => { storageGets++; cb({}); } },
+                local: {
+                    get: (_keys, cb) => { storageGets++; cb({}); },
+                    set: (patch) => { storageWrites.push(patch); }
+                },
                 onChanged: {
                     addListener: (fn) => onChangedListeners.add(fn),
                     removeListener: (fn) => onChangedListeners.delete(fn)
@@ -5286,9 +5299,11 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
     const itemsB = sandbox.ffBuildAttentionItems({ weekInfo: null, deadlines: [] }, storageFixture, '24K-9999', nowMs);
     assert.strictEqual(itemsB.length, 0, 'Student B with 0 own badges must not see Student A badges or unscoped fallbacks');
 
-    // 4. Automatic silentBackgroundSync obeys per-student 2m cooldown, account switch syncs immediately, teardown aborts stale cb & removes listener
+    // 4. Automatic silentBackgroundSync obeys per-student 2m cooldown, caches University Information on /?dump=..., account switch syncs immediately, teardown aborts stale cb & removes listener
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(sandbox.ffReadUniversityInfo())), { roll: '25K-0557', section: 'BCS-253A' });
     currentStudentId = '25K-0557';
     sandbox.ffRunHome();
+    assert.ok(storageWrites.some(w => w.ff_student_profile_v1 && w.ff_student_profile_v1['25k-0557'] && w.ff_student_profile_v1['25k-0557'].roll === '25K-0557' && w.ff_student_profile_v1['25k-0557'].section === 'BCS-253A'), 'Home must cache Roll No and Section under ff_student_profile_v1');
     assert.strictEqual(sentMessages.length, 1, 'initial /Home visit should trigger silentBackgroundSync');
     assert.strictEqual(sentMessages[0].action, 'silentBackgroundSync');
     assert.strictEqual(onChangedListeners.size, 1, 'should attach exactly one storage.onChanged listener');
@@ -5316,6 +5331,78 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
     assert.ok(obsJs.includes('ffRunHome') && obsJs.includes('ffTearDownHome'));
     const printIdx = css.lastIndexOf('@media print');
     assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-home-overview'), 'styles.css must hide .ff-home-overview in @media print');
+});
+
+suite('AttendanceDispute', 'Extracts row date/duration (incl. 0h), formats student signature, builds safe Gmail compose URL, scopes section per student & prints cleanly', () => {
+    const attJs = readRootFile('src/content/ff-attendance.js');
+    const css = readRootFile('src/content/styles.css');
+    const sandbox = {
+        window: {},
+        document: {
+            addEventListener: () => {},
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            getElementById: () => null
+        },
+        MutationObserver: class { observe() {} disconnect() {} },
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        WeakSet, Map, Set, Array, Number, String, RegExp, Object, Math, console, encodeURIComponent, URL
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(attJs, sandbox);
+
+    // 1. Row extraction including 0h duration parity & missing date fallback
+    const row = sandbox.ffExtractAttendanceRowDetails(
+        {},
+        [{ textContent: '12' }, { textContent: '14-Oct-2026' }, { textContent: '1.5' }, { textContent: 'A' }],
+        2
+    );
+    assert.strictEqual(row.date, '14-Oct-2026');
+    assert.strictEqual(row.duration, 1.5);
+    const zeroRow = sandbox.ffExtractAttendanceRowDetails(
+        {},
+        [{ textContent: '12' }, { textContent: '14-Oct-2026' }, { textContent: '0' }, { textContent: 'A' }],
+        2
+    );
+    assert.strictEqual(zeroRow.duration, 0, '0h row duration must stay 0h');
+
+    // 2. Signature formatting (email -> FAST roll, slug -> Title Case, cached Roll No -> Name (Roll))
+    assert.strictEqual(sandbox.ffFormatStudentSignature('k250557@nu.edu.pk'), '25K-0557');
+    assert.strictEqual(sandbox.ffFormatStudentSignature('muhammad_shayan_asim'), 'Muhammad Shayan Asim');
+    assert.strictEqual(sandbox.ffFormatStudentSignature('muhammad_shayan_asim', '25K-0557'), 'Muhammad Shayan Asim (25K-0557)');
+    assert.strictEqual(sandbox.ffFormatStudentSignature('', '25K-0557'), '25K-0557');
+    assert.strictEqual(sandbox.ffFormatStudentSignature(''), 'Student');
+    assert.ok(attJs.includes('ff_student_profile_v1'), 'dispute dialog must read cached profile from /Home');
+
+    // 3. Draft formatting (preserving 0h) & Gmail URL parameter-injection safety
+    const zeroDraft = sandbox.ffBuildDisputeEmailDraft({
+        courseHeading: 'CL2001-Data Structures - Lab (BCS-3A)\n\n   Attendance Pecentage:\n   81.00%',
+        courseCode: 'CL2001',
+        date: '14-Oct-2026',
+        duration: 0,
+        teacherName: 'Dr. Ali',
+        section: 'BCS-5A',
+        reason: 'Signed sheet late.',
+        roll: '25K-0557'
+    });
+    assert.ok(zeroDraft.body.includes('CL2001-Data Structures - Lab (BCS-3A) on 14-Oct-2026 (0h session)'), 'draft must clean heading whitespace/percentage and preserve 0h duration');
+    assert.ok(!/pecentage|percentage|81\.00%/i.test(zeroDraft.body), 'draft must strip Attendance Pecentage block from heading');
+    assert.ok(zeroDraft.body.includes('Dear Dr. Ali,') && zeroDraft.body.includes('Section: BCS-5A') && zeroDraft.body.includes('25K-0557'));
+
+    const url = sandbox.ffBuildGmailComposeUrl('ali@nu.edu.pk&cc=evil@x.com', zeroDraft.subject, zeroDraft.body);
+    const parsedUrl = new URL(url);
+    assert.strictEqual(parsedUrl.searchParams.get('cc'), null, 'encoded to param must not inject cc');
+    assert.strictEqual(parsedUrl.searchParams.get('to'), 'ali@nu.edu.pk&cc=evil@x.com');
+
+    // 4. Guards, debounced scoped persistence, maxlength, closedby fallback & print CSS
+    assert.ok(attJs.includes("setAttribute('closedby', 'any')") && attJs.includes("!('closedBy' in HTMLDialogElement.prototype)"));
+    assert.ok(attJs.includes('secMap[studentScope]'), 'section must be scoped per student');
+    assert.ok(attJs.includes('maxlength="1200"'), 'reason textarea must cap length for Gmail URL safety');
+    assert.ok(attJs.includes('_attDisputeSaveTimer'), 'contact persistence must be debounced');
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-att-dispute-btn') && css.slice(printIdx).includes('dialog.ff-att-dispute-dialog'));
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────
