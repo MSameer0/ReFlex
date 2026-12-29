@@ -43,6 +43,10 @@
         const r = extractRoute(url || location.href);
         return r === 'student/attendance' || r === 'student/studentattendance' || (r.includes('attendance') && !r.includes('plo'));
     }
+    function isHomeRoute(url) {
+        const r = extractRoute(url || location.href);
+        return r === 'student/home' || r === 'home' || r === 'home/index';
+    }
 
     function isUiEnabled() {
         try { return localStorage.getItem('ff_ui_enabled') !== 'false'; }
@@ -73,10 +77,10 @@ function startScanWatcher() {
         document.documentElement.classList.remove('ff-veil-native');
     }, 5000);
 
-    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint', 'ff-ee-server-down']);
+    const selfUiIds = new Set(['ff-update-note', 'ff-topbar-controls', 'ff-login-theme-toggle', 'ff-letter-modal-backdrop', 'ff-letter-fly-clone', 'ff-autologin-status', 'ff-remember-hint', 'ff-ee-server-down', 'ff-wrapped-backdrop']);
     const isReFlexSelfMutation = (mutations) => {
         for (const m of mutations) {
-            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint, #ff-ee-server-down, .ff-ee-game-shell, .ff-ee-empty-trigger')) {
+            if (m.target && m.target.nodeType === 1 && m.target.closest('#ff-update-note, #ff-topbar-controls, #ff-login-theme-toggle, #ff-letter-modal-backdrop, #ff-letter-fly-clone, #ff-autologin-status, #ff-remember-hint, #ff-ee-server-down, #ff-wrapped-backdrop, .ff-ee-game-shell, .ff-ee-empty-trigger')) {
                 continue;
             }
             const totalNodes = (m.addedNodes ? m.addedNodes.length : 0) + (m.removedNodes ? m.removedNodes.length : 0);
@@ -312,6 +316,8 @@ function handleNavChange() {
         window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions') && isUiEnabled()) window.ffRunFeedback && window.ffRunFeedback();
+        if (url.includes('gradereport') && isUiEnabled()) window.ffRunGradeReport && window.ffRunGradeReport();
+        if (isHomeRoute(url) && isUiEnabled()) window.ffRunHome && window.ffRunHome();
         return;
     }
 
@@ -342,6 +348,8 @@ function handleNavChange() {
         window.ffEasterEggs && window.ffEasterEggs.onNavChange && window.ffEasterEggs.onNavChange();
         window.ffInjectSidebarToggle && window.ffInjectSidebarToggle();
         if (url.includes('feedbackquestions')) window.ffRunFeedback && window.ffRunFeedback();
+        if (url.includes('gradereport')) window.ffRunGradeReport && window.ffRunGradeReport();
+        if (isHomeRoute(url)) window.ffRunHome && window.ffRunHome();
         return;
     }
 
@@ -405,6 +413,8 @@ function tearDown() {
     window.ffTearDownTranscript && window.ffTearDownTranscript();
     window.ffTearDownAttendance && window.ffTearDownAttendance();
     window.ffTearDownFeedback && window.ffTearDownFeedback();
+    window.ffTearDownGradeReport && window.ffTearDownGradeReport();
+    window.ffTearDownHome && window.ffTearDownHome();
     window.ffTearDownTranscriptLetter && window.ffTearDownTranscriptLetter();
     window.ffEasterEggs && window.ffEasterEggs.tearDown && window.ffEasterEggs.tearDown();
     if (isCloudflareChallenge() || !location.pathname.toLowerCase().includes('/login')) {

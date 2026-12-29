@@ -4433,6 +4433,17 @@ suite('EasterEggs', '7. Phone-only two-zone touch controls & desktop isolation',
     assert.ok(css.includes('@media (pointer: coarse) and (hover: none)'), 'styles.css must strictly gate touch zones to coarse + hover:none devices');
     assert.ok(css.includes('.ff-ee-touch-zones[hidden]') && css.includes('ff-ee-zone-flicker'), 'styles.css must define [hidden] guard & flicker keyframes');
     assert.ok(css.includes('.ff-ee-viewport.ff-ee-phone-zones .ff-ee-zone'), 'styles.css must scope zone rules & reduced-motion override');
+
+    // Phone-only virtual runway scaling (520px logical width) & fullscreen focus mode
+    assert.strictEqual(helpers.computeWorldScale(360, false), 1, 'Desktop narrow window must stay unscaled');
+    assert.strictEqual(helpers.computeWorldScale(640, false), 1, 'Desktop width must stay unscaled');
+    const phoneScale = helpers.computeWorldScale(360, true);
+    assert.ok(phoneScale < 1 && Math.round(360 / phoneScale) === 520, 'Portrait phone must scale to 520px logical runway');
+    assert.strictEqual(helpers.computeWorldScale(640, true), 1, 'Landscape phone (>=520px) must stay unscaled');
+    assert.ok(src.includes('ff-ee-fs-btn') && src.includes('isPhone && !options.isPopup'), 'Fullscreen button must be phone-only and excluded from popup');
+    assert.ok(src.includes('ff-ee-fs-lock') && src.includes('ff-ee-game-shell--fullscreen'), 'ff-easter-eggs.js must toggle & clean up fullscreen lock');
+    assert.ok(css.includes('.ff-ee-game-shell.ff-ee-game-shell--fullscreen') && css.includes('html.ff-ee-fs-lock'), 'styles.css must style fullscreen mode & scroll lock');
+    assert.ok(css.includes('.ff-marks-empty-state') && css.includes('padding: 24px 0;'), 'styles.css must allow edge-to-edge empty state on mobile');
 });
 
 suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), edge cases & copy guardrails', () => {
@@ -4552,7 +4563,799 @@ suite('EasterEggs', '8. Marks grade quips: all 12 grades (active + finalized), e
     assert.ok(printIdx !== -1 && css.slice(printIdx, printIdx + 600).includes('.ff-grade-quip'), 'styles.css must hide .ff-grade-quip in @media print');
 });
 
-suite('MCA', 'NUCES Spring 2020 Relative (MCA) grading table & clamps', () => {
+// ── ReFlex Wrapped Analytics & Persona Suite ────────────────────────────
+function loadWrappedStats() {
+    const src = readRootFile('src/content/ff-wrapped-stats.js');
+    const mod = { exports: {} };
+    const sandbox = { module: mod, exports: mod.exports, Math, Map, Set, Array, Number, Object, String, Boolean, RegExp, parseFloat, parseInt, console };
+    vm.createContext(sandbox);
+    vm.runInContext(src, sandbox);
+    return mod.exports;
+}
+
+suite('Wrapped', 'Semester Wrapped stats, deltas, repeats & non-credit exclusion', () => {
+    const W = loadWrappedStats();
+    const sems = [
+        {
+            name: 'Fall 2025',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'C', crhrs: '3', points: '2.00' },
+                { code: 'MT1001', name: 'Calculus', grade: 'B', crhrs: '3', points: '3.00' },
+                { code: 'SS1001', name: 'Seminar', grade: 'S', crhrs: '0', type: 'Non-Credit' }
+            ]
+        },
+        {
+            name: 'Spring 2026',
+            courses: [
+                { code: 'CS1001', name: 'Programming Fundamentals', grade: 'A', crhrs: '3', points: '4.00' },
+                { code: 'CS1002', name: 'Data Structures', grade: 'A+', crhrs: '4', points: '4.00' },
+                { code: 'EE1001', name: 'DLD', grade: 'B+', crhrs: '3', points: '3.33' },
+                { code: 'SS1002', name: 'Civics', grade: 'W', crhrs: '2' }
+            ]
+        }
+    ];
+    const stats = W.computeSemesterWrappedStats(sems, 1);
+    assert.strictEqual(stats.mode, 'semester');
+    assert.strictEqual(stats.title, 'Spring 2026');
+    approxEqual(stats.sgpa, 3.80, 0.01, 'Spring 2026 SGPA');
+    approxEqual(stats.prevSgpa, 2.50, 0.01, 'Prev SGPA');
+    approxEqual(stats.sgpaDelta, 1.30, 0.01, 'SGPA delta');
+    assert.strictEqual(stats.totalCourses, 3, 'Withdrawn course excluded from totalCourses');
+    assert.strictEqual(stats.semCredits, 10, 'Withdrawn & non-credit excluded from semCredits');
+    assert.strictEqual(stats.aCount, 2, 'A+ and A count');
+    assert.strictEqual(stats.repeatRedemptions.length, 1, 'CS1001 C->A redemption detected');
+    assert.strictEqual(stats.repeatRedemptions[0].fromGrade, 'C');
+    assert.strictEqual(stats.repeatRedemptions[0].toGrade, 'A');
+    assert.strictEqual(stats.persona.id, 'deans_architect', 'SGPA >= 3.50 triggers Dean\'s List Architect');
+});
+
+suite('Wrapped', 'Journey Wrapped trend, best semester & biggest comeback', () => {
+    const W = loadWrappedStats();
+    const sems = [
+        { name: 'Fall 2024', courses: [{ code: 'CS1001', name: 'PF', grade: 'C', crhrs: '3' }] },
+        { name: 'Spring 2025', courses: [{ code: 'CS1002', name: 'OOP', grade: 'B+', crhrs: '3' }] },
+        { name: 'Fall 2025', courses: [{ code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '3' }] }
+    ];
+    const stats = W.computeJourneyWrappedStats(sems);
+    assert.strictEqual(stats.mode, 'journey');
+    assert.strictEqual(stats.totalSemesters, 3);
+    assert.strictEqual(stats.gradedSemesters, 3);
+    assert.strictEqual(stats.trendPoints.length, 3);
+    assert.strictEqual(stats.bestSemester.name, 'Fall 2025');
+    approxEqual(stats.bestSemester.sgpa, 4.0, 0.01);
+    assert.strictEqual(stats.biggestComeback.fromName, 'Fall 2024');
+    assert.strictEqual(stats.biggestComeback.toName, 'Spring 2025');
+    approxEqual(stats.biggestComeback.delta, 1.33, 0.01);
+});
+
+suite('Wrapped', 'Pending semester & empty data never produce NaN', () => {
+    const W = loadWrappedStats();
+    const sems = [
+        { name: 'Fall 2025', courses: [{ code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '3' }] },
+        { name: 'Spring 2026', courses: [{ code: 'CS3001', name: 'OS', grade: '-', crhrs: '3' }] },
+        { name: 'Fall 2026', courses: [{ code: 'CS3002', name: 'DB', grade: 'A', crhrs: '3' }, { code: 'CS3003', name: 'CN', grade: 'I', crhrs: '3' }] }
+    ];
+    const done = W.computeSemesterWrappedStats(sems, 0);
+    assert.strictEqual(done.isOngoing, false);
+    assert.strictEqual(done.pendingCount, 0);
+
+    const allPending = W.computeSemesterWrappedStats(sems, 1);
+    assert.strictEqual(allPending.isPending, true);
+    assert.strictEqual(allPending.isOngoing, true);
+    assert.strictEqual(allPending.pendingCount, 1);
+    assert.strictEqual(allPending.sgpa, null);
+    assert.strictEqual(allPending.lastCompletedSemIdx, 0);
+    assert.strictEqual(allPending.lastCompletedSemName, 'Fall 2025');
+    assert.strictEqual(allPending.persona.id, 'semester_survivor');
+
+    const partial = W.computeSemesterWrappedStats(sems, 2);
+    assert.strictEqual(partial.isOngoing, true, 'Partially graded semester with I grade is ongoing');
+    assert.strictEqual(partial.pendingCount, 1);
+    assert.strictEqual(partial.lastCompletedSemIdx, 0);
+
+    assert.strictEqual(W.computeSemesterWrappedStats([], 0), null);
+    assert.strictEqual(W.computeJourneyWrappedStats([]), null);
+});
+
+suite('Wrapped', 'Marks enrichment respects Best-of-N dropped items & class avg', () => {
+    const W = loadWrappedStats();
+    const marksData = [
+        {
+            courseName: 'CS2001 - Data Structures',
+            categories: [
+                {
+                    name: 'Quizzes',
+                    items: [
+                        { label: 'Quiz 1', obtained: 2, total: 10, weight: 2, avg: 6, isDropped: true },
+                        { label: 'Quiz 2', obtained: 9, total: 10, weight: 2, avg: 7 },
+                        { label: 'Quiz 3', obtained: 10, total: 10, weight: 2, avg: 7.5 }
+                    ]
+                }
+            ],
+            grandTotal: { totalMarks: 100, obtainedMarks: 91 }
+        }
+    ];
+    const m = W.computeMarksEnrichment(marksData);
+    assert.strictEqual(m.totalAssessments, 2, 'Dropped quiz must be excluded');
+    assert.strictEqual(m.beatClassAvgCount, 2);
+    assert.strictEqual(m.beatClassAvgPct, 100);
+    assert.strictEqual(m.highestAssessment.itemName, 'Quiz 3');
+    assert.strictEqual(m.highestAssessment.pct, 100);
+    assert.strictEqual(m.topMarksCourse.pct, 91);
+    assert.ok(m.biggestWinVsClass && m.biggestWinVsClass.code === 'CS2001', 'Course-level biggest win');
+    approxEqual(m.biggestWinVsClass.yourPct, 91.0, 0.1, 'Course total is 91%');
+    approxEqual(m.biggestWinVsClass.classAvgPct, 72.5, 0.1, 'Weighted class avg of non-dropped quizzes is 72.5%');
+    approxEqual(m.biggestWinVsClass.marginPct, 18.5, 0.1, '91.0 - 72.5 = 18.5%');
+});
+
+suite('Wrapped', 'hardestCourseSurvived picks lowest class average across courses', () => {
+    const W = loadWrappedStats();
+    const m = W.computeMarksEnrichment([
+        { courseName: 'CS2001 - DSA', categories: [{ name: 'Q', items: [{ label: 'Q1', obtained: 8, total: 10, weight: 5, avg: 7 }] }], grandTotal: { totalMarks: 100, obtainedMarks: 82, classAverage: 68 } },
+        { courseName: 'EE2003 - COAL', categories: [{ name: 'Q', items: [{ label: 'Q1', obtained: 7, total: 10, weight: 5, avg: 4.5 }] }], grandTotal: { totalMarks: 100, obtainedMarks: 74, classAverage: 52.5 } }
+    ]);
+    assert.strictEqual(m.hardestCourseSurvived.code, 'EE2003');
+    approxEqual(m.hardestCourseSurvived.classAvgPct, 52.5, 0.1);
+    approxEqual(m.hardestCourseSurvived.yourPct, 74.0, 0.1);
+    assert.strictEqual(m.biggestWinVsClass.code, 'CS2001');
+    approxEqual(m.biggestWinVsClass.yourPct, 82.0, 0.1);
+    approxEqual(m.biggestWinVsClass.classAvgPct, 68.0, 0.1);
+
+    const noAvg = W.computeMarksEnrichment([
+        { courseName: 'SS1001 - Ethics', categories: [{ name: 'Q', items: [{ label: 'Q1', obtained: 9, total: 10, weight: 5 }] }], grandTotal: { totalMarks: 100, obtainedMarks: 90 } }
+    ]);
+    assert.strictEqual(noAvg.biggestWinVsClass, null, 'No class average yields null biggestWinVsClass');
+    assert.strictEqual(noAvg.hardestCourseSurvived, null, 'No class average yields null hardestCourseSurvived');
+});
+
+suite('Wrapped', 'Attendance HTML parser & enrichment handles 100% and 80% cliff', () => {
+    const W = loadWrappedStats();
+    const html = `
+        <h4>CS2001 - Data Structures</h4>
+        <table>
+            <tr><th>Lecture #</th><th>Date</th><th>Duration (Hours)</th><th>Presence</th></tr>
+            <tr><td>1</td><td>01 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>2</td><td>03 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>3</td><td>08 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>4</td><td>10 Sep</td><td>1.5</td><td>P</td></tr>
+            <tr><td>5</td><td>15 Sep</td><td>1.5</td><td>A</td></tr>
+        </table>
+        <h4>EE1001 - Logic Design</h4>
+        <table>
+            <tr><th>Lecture #</th><th>Duration</th><th>Presence</th></tr>
+            <tr><td>1</td><td>3</td><td>P</td></tr>
+            <tr><td>2</td><td>3</td><td>P</td></tr>
+        </table>
+    `;
+    const parsed = W.parseAttendanceHtml(html);
+    assert.strictEqual(parsed.length, 2);
+    const att = W.computeAttendanceEnrichment(parsed);
+    assert.strictEqual(att.perfectCourses.length, 1);
+    assert.strictEqual(att.perfectCourses[0].code, 'EE1001');
+    assert.strictEqual(att.closestCall.code, 'CS2001');
+    approxEqual(att.closestCall.pct, 80.0, 0.1, 'CS2001 is 4/5 = 80%');
+    assert.strictEqual(W.parseAttendanceHtml('<html>broken</html>').length, 0);
+});
+
+suite('Wrapped', 'Deterministic persona selection covers Semester & Full Journey archetypes', () => {
+    const W = loadWrappedStats();
+    const mk = (overrides) => ({
+        mode: 'semester', sgpa: 2.5, cgpa: 2.5, sgpaDelta: null, semCredits: 15, totalCredits: 45,
+        totalCourses: 5, aCount: 0, fCount: 0, isPending: false, marks: null, attendance: null,
+        topGrade: 'B+', biggestComeback: null, repeatRedemptions: [], totalSemesters: 4, ...overrides
+    });
+    // Semester archetypes
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 4.00 })).id, 'rectors_legend');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 3.50 })).id, 'deans_architect');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 3.10, sgpaDelta: 0.60 })).id, 'comeback_kid');
+    assert.strictEqual(W.selectAcademicPersona(mk({ attendance: { overallPct: 84, totalPresentHours: 40, totalAbsentHours: 8, perfectCourses: [], closestCall: { code: 'CS1001', pct: 81.2 } } })).id, 'tightrope_walker');
+    assert.strictEqual(W.selectAcademicPersona(mk({ attendance: { overallPct: 96, totalPresentHours: 48, totalAbsentHours: 2, perfectCourses: [{}, {}], closestCall: { code: 'CS1001', pct: 92 } } })).id, 'attendance_ghostbuster');
+    assert.strictEqual(W.selectAcademicPersona(mk({ marks: { totalAssessments: 10, comparableAvgCount: 8, beatClassAvgCount: 6, beatClassAvgPct: 75, highestAssessment: null } })).id, 'curve_breaker');
+    assert.strictEqual(W.selectAcademicPersona(mk({ semCredits: 19 })).id, 'heavy_lifter');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 3.25, fCount: 0 })).id, 'steady_climber');
+    assert.strictEqual(W.selectAcademicPersona(mk({ sgpa: 2.10, fCount: 1 })).id, 'semester_survivor');
+
+    // Full Journey archetypes (distinct from Semester titles)
+    const mkJ = (overrides) => mk({ mode: 'journey', cgpa: 2.5, sgpa: 2.5, ...overrides });
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 4.00 })).id, 'journey_immortal');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 3.55 })).id, 'journey_deans_veteran');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 3.10, biggestComeback: { fromName: 'Fall 2024', toName: 'Spring 2025', delta: 0.65 } })).id, 'journey_phoenix');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 2.80, repeatRedemptions: [{ code: 'CS1001', fromGrade: 'D', toGrade: 'A', gain: 3 }] })).id, 'journey_redemption');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 2.80, totalCredits: 102 })).id, 'journey_marathoner');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 3.20, fCount: 0 })).id, 'journey_consistent');
+    assert.strictEqual(W.selectAcademicPersona(mkJ({ cgpa: 2.30, fCount: 1 })).id, 'journey_voyager');
+
+    // topGrade populated cleanly when student has no A / A+
+    const noA = W.computeSemesterWrappedStats([{
+        name: 'Fall 2025',
+        courses: [
+            { code: 'CS1001', name: 'PF', grade: 'B+', crhrs: '3' },
+            { code: 'MT1001', name: 'Calc', grade: 'C', crhrs: '3' }
+        ]
+    }], 0);
+    assert.strictEqual(noA.aCount, 0);
+    assert.strictEqual(noA.topGrade, 'B+');
+});
+
+suite('Wrapped', 'Latest repeat attempt replaces earlier (higher or lower) & 4cr A beats 3cr A+', () => {
+    const W = loadWrappedStats();
+    // 1. Improved repeat (C -> A) and dropped repeat (A -> C), plus pending retake (must not wipe finalized B+)
+    const sems = [
+        {
+            name: 'Fall 2024',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'C', crhrs: '3' },
+                { code: 'MT1001', name: 'Calculus', grade: 'A', crhrs: '3' },
+                { code: 'EE1001', name: 'DLD', grade: 'B+', crhrs: '3' }
+            ]
+        },
+        {
+            name: 'Spring 2025',
+            courses: [
+                { code: 'CS1001', name: 'PF', grade: 'A', crhrs: '3' },      // improved C -> A
+                { code: 'MT1001', name: 'Calculus', grade: 'C', crhrs: '3' }, // dropped A -> C
+                { code: 'EE1001', name: 'DLD', grade: 'I', crhrs: '3' },      // pending retake must keep B+
+                { code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '4' },      // 4cr A
+                { code: 'SS1001', name: 'Ethics', grade: 'A+', crhrs: '3' }   // 3cr A+
+            ]
+        }
+    ];
+    const journey = W.computeJourneyWrappedStats(sems);
+    assert.strictEqual(journey.aCount, 3, 'MT1001 older A replaced by C; only CS1001(A), CS2001(A), SS1001(A+) remain');
+    assert.strictEqual(journey.topCourses[0].code, 'CS2001', '4cr A must beat 3cr A+');
+    assert.strictEqual(journey.topCourses[0].grade, 'A');
+    const cBucket = journey.gradeBreakdown.find(b => b.label === 'C');
+    assert.ok(cBucket && cBucket.courses.length === 1 && cBucket.courses[0].code === 'MT1001', 'Only dropped MT1001 C should remain in C bucket');
+    const bpBucket = journey.gradeBreakdown.find(b => b.label === 'B+');
+    assert.ok(bpBucket && bpBucket.courses.some(c => c.code === 'EE1001'), 'Pending I retake must not erase finalized B+');
+    assert.strictEqual(journey.repeatCount, 3, 'All 3 repeated courses (CS1001, MT1001, EE1001) count toward repeatCount');
+    assert.strictEqual(journey.repeatRedemptions.length, 1, 'Only improved CS1001 counts as a redemption');
+
+    const droppedOnly = W.computeJourneyWrappedStats([
+        { name: 'Fall 2024', courses: [{ code: 'MT1001', name: 'Calculus', grade: 'A', crhrs: '3' }] },
+        { name: 'Spring 2025', courses: [{ code: 'MT1001', name: 'Calculus', grade: 'C', crhrs: '3' }] }
+    ]);
+    assert.strictEqual(droppedOnly.repeatCount, 1, 'Dropped repeat must still increment repeatCount');
+    assert.strictEqual(droppedOnly.repeatRedemptions.length, 0, 'Dropped repeat must not count as a redemption');
+});
+
+suite('Wrapped', 'Property-based invariants & audit regressions (remarks-withdrawn, 0h att, dup tables)', () => {
+    const W = loadWrappedStats();
+
+    // Regression #1: Remarks-only withdrawal must not mark a finished semester ongoing
+    const wdSem = W.computeSemesterWrappedStats([{
+        name: 'Fall 2025',
+        courses: [
+            { code: 'CS2001', name: 'DSA', grade: 'A', crhrs: '3' },
+            { code: 'SS1001', name: 'Civics', grade: '-', crhrs: '3', remarks: 'Withdrawn' }
+        ]
+    }], 0);
+    assert.strictEqual(wdSem.isOngoing, false);
+    assert.strictEqual(wdSem.pendingCount, 0);
+    assert.strictEqual(wdSem.totalCourses, 1);
+    assert.strictEqual(wdSem.semCredits, 3);
+
+    // Regression #2: 0-duration attendance row counts as 0h, not 1h
+    const zeroAtt = W.parseAttendanceHtml('<h4>CS2001 - DSA</h4><table><tr><th>Date</th><th>Duration</th><th>Presence</th></tr><tr><td>1</td><td>0</td><td>P</td></tr><tr><td>2</td><td>1.5</td><td>A</td></tr></table>');
+    assert.strictEqual(zeroAtt.length, 1);
+    assert.strictEqual(zeroAtt[0].presentHours, 0);
+    assert.strictEqual(zeroAtt[0].absentHours, 1.5);
+    assert.strictEqual(zeroAtt[0].pct, 0);
+
+    // Regression #4: Identical attendance tables resolve to their own course headings
+    const dupAtt = W.parseAttendanceHtml(
+        '<h4>CS2001 - Data Structures</h4><table><tr><th>#</th><th>Duration</th><th>Presence</th></tr><tr><td>1</td><td>3</td><td>P</td></tr></table>' +
+        '<h4>EE2003 - Computer Org</h4><table><tr><th>#</th><th>Duration</th><th>Presence</th></tr><tr><td>1</td><td>3</td><td>P</td></tr></table>'
+    );
+    assert.strictEqual(dupAtt.length, 2);
+    assert.strictEqual(dupAtt[0].code, 'CS2001');
+    assert.strictEqual(dupAtt[1].code, 'EE2003');
+
+    // Deterministic Mulberry32 PRNG property-based fuzz checks (500 transcripts, 200 marks, 200 attendance)
+    let seed = 0x5EED1234;
+    const rnd = () => {
+        seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+    const pick = (a) => a[Math.floor(rnd() * a.length)];
+    const int = (lo, hi) => lo + Math.floor(rnd() * (hi - lo + 1));
+
+    const GRADES = ['A+','A','A-','B+','B','B-','C+','C','C-','D+','D','F','FA','W','I','IP','-','','NC','S','U','P','TBA'];
+    const CODES = ['CS1001','CS1002','CS2001','MT1001','EE1001','SS1001','MG1001','CL1001'];
+    const SEM_PERSONAS = new Set(['rectors_legend','deans_architect','comeback_kid','tightrope_walker','attendance_ghostbuster','curve_breaker','heavy_lifter','steady_climber','semester_survivor']);
+
+    for (let t = 0; t < 500; t++) {
+        const sems = [];
+        const n = int(1, 6);
+        for (let i = 0; i < n; i++) {
+            const courses = [];
+            for (let j = 0; j < int(0, 7); j++) {
+                const code = pick(CODES);
+                courses.push({
+                    code, name: code + ' - Course ' + j, grade: pick(GRADES),
+                    crhrs: pick(['0','1','2','3','4','-1','','3.5','abc']),
+                    points: pick(['','4.00','3.67','3.00','2.00','0.00','NaN','-1','5.5']),
+                    type: pick(['Core','Lab','Non-Credit','NC','Audit','']),
+                    remarks: pick(['','Repeat','Withdrawn','NC',''])
+                });
+            }
+            sems.push({ name: pick(['Spring','Summer','Fall']) + ' ' + (2022 + Math.floor(i / 2)), courses });
+        }
+        const idx = int(0, sems.length - 1);
+        const s1 = W.computeSemesterWrappedStats(sems, idx);
+        const s2 = W.computeSemesterWrappedStats(sems, idx);
+        assert.strictEqual(JSON.stringify(s1), JSON.stringify(s2), 'semester determinism');
+        assert.ok(s1.sgpa === null || (Number.isFinite(s1.sgpa) && s1.sgpa >= 0 && s1.sgpa <= 4.01));
+        assert.ok(s1.cgpa === null || (Number.isFinite(s1.cgpa) && s1.cgpa >= 0 && s1.cgpa <= 4.01));
+        assert.ok(Number.isFinite(s1.semCredits) && s1.semCredits >= 0);
+        assert.ok(s1.topCourses.length <= 3);
+        assert.ok(s1.topCourses.every((c, i, a) => i === 0 || a[i - 1].points >= c.points));
+        assert.strictEqual(s1.gradeBreakdown.reduce((a, b) => a + b.count, 0), s1.totalCourses);
+        assert.ok(SEM_PERSONAS.has(s1.persona.id));
+
+        const j1 = W.computeJourneyWrappedStats(sems);
+        assert.ok(j1.cgpa === null || (Number.isFinite(j1.cgpa) && j1.cgpa >= 0 && j1.cgpa <= 4.01));
+        assert.ok(j1.aCount <= j1.totalCourses);
+        assert.ok(!SEM_PERSONAS.has(j1.persona.id), 'Journey personas must be distinct from Semester personas');
+    }
+
+    for (let t = 0; t < 200; t++) {
+        const items = [];
+        for (let j = 0; j < int(0, 6); j++) {
+            items.push({
+                label: 'Q' + j, obtained: pick([null, -5, 0, 5, 10, 12, '8.5', 'NaN']),
+                total: pick([null, 0, -10, 10, 20]), weight: pick([null, 0, 2.5, 10]),
+                avg: pick([null, -2, 0, 6, 10]), isDropped: rnd() < 0.25
+            });
+        }
+        const m = W.computeMarksEnrichment([{ courseName: pick(CODES) + ' - T', categories: [{ name: 'Q', items }] }]);
+        if (m) {
+            assert.ok(m.beatClassAvgCount <= m.comparableAvgCount);
+            assert.ok(m.beatClassAvgPct === null || (m.beatClassAvgPct >= 0 && m.beatClassAvgPct <= 100));
+            assert.ok(!m.highestAssessment || (Number.isFinite(m.highestAssessment.pct) && m.highestAssessment.pct >= 0 && m.highestAssessment.pct <= 100));
+            assert.ok(!m.biggestWinVsClass || (Number.isFinite(m.biggestWinVsClass.yourPct) && m.biggestWinVsClass.yourPct >= 0 && m.biggestWinVsClass.yourPct <= 100 && Number.isFinite(m.biggestWinVsClass.classAvgPct) && m.biggestWinVsClass.classAvgPct > 0 && m.biggestWinVsClass.classAvgPct <= 100));
+            assert.ok(!m.hardestCourseSurvived || (Number.isFinite(m.hardestCourseSurvived.classAvgPct) && m.hardestCourseSurvived.classAvgPct > 0 && m.hardestCourseSurvived.classAvgPct <= 100));
+        }
+    }
+
+    for (let t = 0; t < 200; t++) {
+        const rows = [];
+        for (let r = 0; r < int(0, 8); r++) {
+            rows.push('<tr><td>' + r + '</td><td>' + pick(['0','1','1.5','-2','abc','3']) + '</td><td>' + pick(['P','A','-','','L']) + '</td></tr>');
+        }
+        const att = W.computeAttendanceEnrichment(W.parseAttendanceHtml('<h4>' + pick(CODES) + ' - S</h4><table><tr><th>#</th><th>Duration</th><th>Presence</th></tr>' + rows.join('') + '</table>'));
+        if (att) {
+            assert.ok(Number.isFinite(att.overallPct) && att.overallPct >= 0 && att.overallPct <= 100);
+            assert.ok(Math.abs((att.totalPresentHours + att.totalAbsentHours) - att.totalConductedHours) < 0.2);
+        }
+    }
+});
+
+suite('UI', 'Marks mobile UI fixes bar collision, grade scale ladder, 2-row target grade, and keeps desktop untouched', () => {
+    const css = readRootFile('src/content/styles.css');
+    const contentJs = readRootFile('src/content/content.js');
+
+    const blockStart = css.indexOf('/* ── Marks Tab Mobile UI (strictly <= 768px; desktop untouched)');
+    assert.ok(blockStart > 0, 'Marks mobile UI CSS block must exist');
+    const blockEnd = css.indexOf('/* Respect user reduced-motion preference', blockStart);
+    assert.ok(blockEnd > blockStart, 'Marks mobile UI CSS block must sit above reduced-motion block');
+    const block = css.slice(blockStart, blockEnd);
+
+    // Desktop-invisible defaults outside @media (max-width: 768px)
+    const mqIdx = block.indexOf('@media (max-width: 768px)');
+    assert.ok(mqIdx > 0, 'Marks mobile UI rules must be wrapped in @media (max-width: 768px)');
+    const basePart = block.slice(0, mqIdx);
+    const mobilePart = block.slice(mqIdx);
+
+    assert.ok(basePart.includes('.ff-gpa-controls { display: contents; }'), 'Desktop .ff-gpa-controls must use display: contents');
+    assert.ok(basePart.includes('.ff-gpa-text-mobile { display: none; }'), 'Desktop must hide .ff-gpa-text-mobile');
+    assert.ok(basePart.includes('.ff-mobile-scale { display: none; }'), 'Desktop must hide .ff-mobile-scale');
+
+    // Mobile bar collision & grade scale rules
+    assert.ok(mobilePart.includes('.ff-threshold-label') && mobilePart.includes('display: none !important'), 'Mobile must hide overlapping threshold labels');
+    assert.ok(mobilePart.includes('.ff-mobile-scale') && mobilePart.includes('.ff-mobile-scale-grid'), 'Mobile must show collapsible grade scale grid');
+    assert.ok(mobilePart.includes('html.ff-dark #ff-root .ff-mobile-scale-pill'), 'Mobile grade scale grid must style dark mode');
+    assert.ok(mobilePart.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'), 'Mobile .ff-stats-row must use 2-column grid');
+    assert.ok(mobilePart.includes('.ff-gpa-controls') && mobilePart.includes('.ff-gpa-text-desktop'), 'Mobile must split Target Grade into 2 rows with compact copy');
+    assert.ok(mobilePart.includes('.ff-item-minmax') && mobilePart.includes('background: transparent !important'), 'Mobile must de-box .ff-item-minmax pills');
+    assert.ok(mobilePart.includes('.m-scroll-top'), 'Mobile must compact .m-scroll-top for clearance');
+
+    // Stale Firefox !important overrides on Marks cards must be gone so unified rules apply
+    const fxBlockStart = css.indexOf('/* ── Firefox Mobile Layout & Header Fixes');
+    const fxBlock = css.slice(fxBlockStart, css.indexOf('/* ── ReFlex Easter Eggs'));
+    assert.ok(!fxBlock.includes('.ff-stats-row'), 'Firefox block must not override new mobile .ff-stats-row');
+    assert.ok(!fxBlock.includes('.ff-gpa-next'), 'Firefox block must not override new mobile .ff-gpa-next');
+
+    // content.js markup hooks
+    assert.ok(contentJs.includes('ff-mobile-scale-toggle'), 'content.js must render .ff-mobile-scale-toggle');
+    assert.ok(contentJs.includes('ff-mobile-scale-grid'), 'content.js must render .ff-mobile-scale-grid');
+    assert.ok(contentJs.includes('ff-gpa-controls'), 'content.js must wrap Target Grade controls in .ff-gpa-controls');
+    assert.ok(contentJs.includes('ff-gpa-text-desktop') && contentJs.includes('ff-gpa-text-mobile'), 'content.js must preserve desktop copy and provide compact mobile copy');
+    assert.ok(contentJs.includes('data-edge='), 'content.js must set data-edge on bar pointers');
+});
+
+suite('GradeReport', 'Classifies all 7 statuses strictly, rejects non-grade text, avoids observer loop, decodes TotAttp_YYYYT, preserves dark-mode CSS & restores DOM', () => {
+    const grJs = readRootFile('src/content/ff-grade-report.js');
+    const css = readRootFile('src/content/styles.css');
+    const tdStore = [];
+    const thStore = [];
+    const legendHolder = { removed: false, replaceCalls: 0, el: null };
+    let observerCb = null;
+    const observerOps = [];
+    let currentRoot = null;
+    let scheduledCb = null;
+
+    const rootNode = {
+        id: 'TranscriptDivision',
+        parentNode: { insertBefore(el) { legendHolder.el = el; legendHolder.removed = false; } },
+        querySelector(sel) {
+            const m = sel.match(/^td\.([\w-]+)$/);
+            if (m) return tdStore.find(t => t.classes.has(m[1])) || null;
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (sel === 'th[style*="204px"]') return thStore;
+            if (sel === '.row > .col-md-3') return [colNode];
+            return [];
+        }
+    };
+    const makeTd = (text, bg, fg, extraAttrs) => {
+        const attrs = new Map(Object.entries(extraAttrs || {}));
+        const td = {
+            tagName: 'TD',
+            textContent: text,
+            id: '',
+            dataset: {},
+            style: { backgroundColor: bg, color: fg },
+            classes: new Set(),
+            classList: {
+                add(...cs) { cs.forEach(c => td.classes.add(c)); },
+                remove(...cs) { cs.forEach(c => td.classes.delete(c)); }
+            },
+            getAttribute(k) {
+                if (k === 'style') return this.style._raw !== undefined ? this.style._raw : (bg ? `background-color: ${bg};` : '');
+                return attrs.has(k) ? attrs.get(k) : null;
+            },
+            setAttribute(k, v) {
+                if (k === 'style') this.style._raw = v;
+                else attrs.set(k, v);
+            },
+            removeAttribute(k) {
+                if (k === 'style') this.style._raw = '';
+                else attrs.delete(k);
+            }
+        };
+        tdStore.push(td);
+        return td;
+    };
+    const th0 = {
+        children: [],
+        querySelector(sel) { return sel === '.ff-gr-term' ? this.children.find(c => c.className === 'ff-gr-term') || null : null; },
+        appendChild(el) { this.children.push(el); }
+    };
+    const th1 = { id: 'TotAttp_20243', style: { width: '204px', removeProperty() { this.width = ''; } }, dataset: {} };
+    thStore.push(th1);
+    const tds = [
+        { textContent: 'CS2001 - Data Structures' },
+        makeTd('I', 'rgb(0, 191, 255)', ''),
+        makeTd('-', 'rgb(239, 178, 215)', '')
+    ];
+    const summaryTd1 = makeTd('15', '', '');
+    const summaryTd2 = makeTd('3', '', '');
+    const extraRows = [
+        { children: [{ textContent: 'CS1001' }, makeTd('F', '', 'rgb(156, 0, 6)'), makeTd('A', '', '')] },
+        { children: [{ textContent: 'CS1002' }, makeTd('R', 'rgb(0, 209, 178)', ''), makeTd('N', 'rgb(231, 105, 83)', '')] },
+        { children: [{ textContent: 'CS1003' }, makeTd('Tr', 'rgb(0, 255, 255)', ''), makeTd('F', 'rgb(0, 209, 178)', '')] },
+        { children: [{ textContent: 'SS1019' }, makeTd('S', '', ''), makeTd('R', '', '', { bgcolor: '#00d1b2' })] },
+        { children: [{ textContent: '' }, summaryTd1, summaryTd2] }
+    ];
+    const table = { querySelectorAll() { return [{ children: tds }, ...extraRows]; } };
+    const colNode = {
+        querySelector(sel) {
+            if (sel === ':scope > table.tbl23') return { querySelectorAll() { return [th0, th1]; } };
+            if (sel === ':scope > .portlet-body') return { querySelector() { return table; } };
+            return null;
+        }
+    };
+    const makeEl = (tag) => ({
+        tag,
+        id: '',
+        className: '',
+        textContent: '',
+        dataset: {},
+        children: [],
+        attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        replaceChildren(...ns) {
+            if (this.id === 'ff-gr-legend') legendHolder.replaceCalls++;
+            this.children = [...ns];
+        },
+        appendChild(n) { this.children.push(n); },
+        append(...ns) { this.children.push(...ns); },
+        remove() { legendHolder.removed = true; }
+    });
+    const bodyNode = { id: 'body' };
+    const sandbox = {
+        window: {},
+        document: {
+            body: bodyNode,
+            createElement: makeEl,
+            createTextNode: (t) => ({ nodeType: 3, textContent: t }),
+            getElementById(id) {
+                if (id === 'TranscriptDivision') return currentRoot;
+                if (id === 'ff-gr-legend') return legendHolder.removed ? null : legendHolder.el || null;
+                return null;
+            },
+            querySelectorAll(sel) {
+                if (sel === '.ff-gr-term') return th0.children.slice();
+                if (sel === 'th[data-ff-gr-had-width="1"]') return thStore.filter(t => t.dataset.ffGrHadWidth === '1');
+                if (sel === 'td[data-ff-gr-processed="1"]') return tdStore.filter(t => t.dataset.ffGrProcessed === '1');
+                return [];
+            }
+        },
+        location: { pathname: '/Student/GradeReport', hash: '' },
+        localStorage: { getItem: () => 'true' },
+        MutationObserver: class {
+            constructor(cb) { observerCb = cb; }
+            observe(node) { observerOps.push({ type: 'observe', node }); }
+            disconnect() { observerOps.push({ type: 'disconnect' }); }
+        },
+        setTimeout: (cb) => { scheduledCb = cb; return 1; },
+        clearTimeout: () => { scheduledCb = null; }
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(grJs, sandbox);
+
+    // 1. Strict classification of all 7 statuses, dual-status, text-only R, hex bgcolor, and S grade
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('I', 'rgb(0, 191, 255)', '')), ['ff-gr-now']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('R', 'rgb(0, 209, 178)', '')), ['ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('R', '', '')), ['ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('X', '#00d1b2', '')), ['ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('F', 'rgb(0, 209, 178)', '')), ['ff-gr-fail', 'ff-gr-next']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('FA', '', '')), ['ff-gr-fail']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('N', 'rgb(231, 105, 83)', '')), ['ff-gr-blocked']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('-', 'rgb(239, 178, 215)', '')), ['ff-gr-open']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('Tr', 'rgb(0, 255, 255)', '')), ['ff-gr-tr']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('B+', '', '')), ['ff-gr-pass']);
+    assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell('S', '', '')), ['ff-gr-pass']);
+
+    // 2. Non-grade / credit-total / summary text must NOT be classified as passed
+    ['15', '3', '0', '3.42', 'Total', ''].forEach((val) => {
+        assert.deepStrictEqual(Array.from(sandbox.ffClassifyGradeReportCell(val, '', '')), [], `expected [] for "${val}"`);
+    });
+
+    // 3. TotAttp_YYYYT decoding
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('TotAttp_20243'), 'Fall 2024');
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('TotAttp_20251'), 'Spring 2025');
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('TotAttp_20252'), 'Summer 2025');
+    assert.strictEqual(sandbox.ffDecodeGradeReportTerm('bad'), '');
+
+    // 4. Async load fallback to body -> upgrades observer to #TranscriptDivision, ignores self-mutations, caches legend signature
+    currentRoot = null;
+    sandbox.ffRunGradeReport();
+    assert.strictEqual(observerOps[observerOps.length - 1].node, bodyNode, 'should observe body when #TranscriptDivision missing');
+
+    currentRoot = rootNode;
+    observerCb([{ target: { closest: () => null } }]);
+    assert.ok(typeof scheduledCb === 'function', 'external mutation should schedule enhance');
+    scheduledCb();
+    assert.strictEqual(observerOps[observerOps.length - 1].node, rootNode, 'observer should upgrade to #TranscriptDivision');
+    assert.ok(tds[1].classes.has('ff-gr-now'));
+    assert.strictEqual(tds[2].textContent, '–');
+    assert.strictEqual(summaryTd1.classes.size, 0, 'credit total "15" must not be styled');
+    assert.strictEqual(summaryTd2.classes.size, 0, 'credit total "3" must not be styled');
+    assert.ok(th0.children.some(c => c.textContent === 'Fall 2024'));
+    assert.ok(legendHolder.el && legendHolder.el.children.length === 7, 'legend should include all 7 present statuses');
+    assert.strictEqual(legendHolder.replaceCalls, 1, 'initial render should build legend once');
+
+    // Self-mutation inside #ff-gr-legend must be ignored
+    scheduledCb = null;
+    observerCb([{ target: { closest: (sel) => (sel.includes('#ff-gr-legend') ? legendHolder.el : null) } }]);
+    assert.strictEqual(scheduledCb, null, 'self-mutation inside #ff-gr-legend must not schedule enhance');
+
+    // Re-running with unchanged statuses must not rebuild legend
+    observerCb([{ target: { closest: () => null } }]);
+    assert.ok(typeof scheduledCb === 'function');
+    scheduledCb();
+    assert.strictEqual(legendHolder.replaceCalls, 1, 'unchanged legend signature must skip replaceChildren()');
+
+    // 5. Full teardown restoration
+    sandbox.ffTearDownGradeReport();
+    assert.strictEqual(legendHolder.removed, true);
+    assert.strictEqual(tds[2].textContent, '-');
+    assert.strictEqual(tds[1].classes.has('ff-gr-now'), false);
+    assert.strictEqual(th1.style.width, '204px');
+
+    // 6. CSS assertions (light, dark with opacity: 1, print suppression)
+    ['pass', 'now', 'next', 'fail', 'blocked', 'open', 'tr'].forEach((s) => {
+        assert.ok(css.includes(`#TranscriptDivision td.ff-gr-${s}`), `missing light rule for ff-gr-${s}`);
+        const darkSelector = `html.ff-dark #TranscriptDivision tr td.ff-gr-${s}`;
+        const idx = css.indexOf(darkSelector);
+        assert.ok(idx !== -1, `missing dark rule for ff-gr-${s}`);
+        assert.ok(css.slice(idx, idx + 220).includes('opacity: 1 !important'), `dark rule for ff-gr-${s} must set opacity: 1 !important`);
+    });
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-gr-legend'), 'styles.css must hide .ff-gr-legend in @media print');
+});
+
+suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps longest Classes span, tracks calendar deadlines only, caches profile on /?dump=... & routes /Home', () => {
+    const homeJs = readRootFile('src/content/ff-home.js');
+    const obsJs = readRootFile('src/content/ff-observer.js');
+    const css = readRootFile('src/content/styles.css');
+    const removedIds = [];
+    const sentMessages = [];
+    const storageWrites = [];
+    const fakeEl = () => ({
+        tagName: 'DIV', id: '', className: '', textContent: '', title: '', href: '', style: {},
+        setAttribute() {}, appendChild() {}, append() {}, remove() { removedIds.push(this.id || 'node'); }
+    });
+    const sandbox = {
+        window: {},
+        document: {
+            createElement: fakeEl,
+            createElementNS: fakeEl,
+            getElementById: (id) => ({ remove: () => removedIds.push(id) }),
+            querySelector: (sel) => sel === '.m-content' ? { prepend() {} } : null,
+            querySelectorAll: (sel) => sel === '.m-portlet' ? [
+                {
+                    querySelector: (s) => s === '.m-portlet__head-text' ? { textContent: 'Academic Calendar' } : null,
+                    querySelectorAll: (s) => s === 'p, tr, .col-md-3, .col-md-4, .col-md-6' ? [{
+                        tagName: 'TR',
+                        querySelectorAll: () => [{ textContent: 'Classes' }, { textContent: '04-Sep-2026 to 28-Dec-2026' }]
+                    }] : []
+                },
+                {
+                    querySelector: (s) => s === '.m-portlet__head-text' ? { textContent: 'University Information' } : null,
+                    querySelectorAll: (s) => s === 'p, tr, .col-md-3, .col-md-4, .col-md-6' ? [
+                        { tagName: 'P', textContent: 'Roll No: 25K-0557', querySelector: () => null },
+                        { tagName: 'P', textContent: 'Section: BCS-253A', querySelector: () => null }
+                    ] : []
+                }
+            ] : []
+        },
+        location: { pathname: '/', hash: '', search: '?dump=lJcjURy11r%2F5kcGn8Mlw%2BA%3D%3D' },
+        localStorage: { getItem: () => 'true' },
+        chrome: {
+            storage: {
+                local: {
+                    get: (_keys, cb) => cb({}),
+                    set: (patch) => { storageWrites.push(patch); }
+                }
+            },
+            runtime: {
+                sendMessage: (msg) => { sentMessages.push(msg); }
+            }
+        },
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        Date, Math, Array, Set, String, Number, RegExp, Object, Boolean
+    };
+    sandbox.window = sandbox;
+    sandbox.ffGetCurrentStudentId = () => '25K-0557';
+    vm.createContext(sandbox);
+    vm.runInContext(homeJs, sandbox);
+
+    // 1. Valid formats & invalid date rejection
+    const d1 = sandbox.ffParseCalendarDates('04-Sep-2026 to 28-Dec-2026');
+    assert.strictEqual(d1.length, 2);
+    assert.strictEqual(d1[0].getMonth(), 8);
+    assert.strictEqual(d1[0].getDate(), 4);
+    const d2 = sandbox.ffParseCalendarDates('Sep 4, 2026 - Dec 28, 2026');
+    assert.strictEqual(d2.length, 2);
+    assert.strictEqual(d2[1].getMonth(), 11);
+    assert.strictEqual(sandbox.ffParseCalendarDates('31-Feb-2026 to 30-Feb-2026').length, 0, 'invalid Feb dates must be rejected');
+
+    // 2. Reversed range normalization & longest Classes span wins over Make-up Classes
+    const now = new Date(2026, 9, 10); // Oct 10, 2026
+    const cal = sandbox.ffEvaluateCalendarEvents([
+        { label: 'Classes', value: '28-Dec-2026 to 04-Sep-2026' },
+        { label: 'Make-up Classes', value: '29-Dec-2026 to 02-Jan-2027' },
+        { label: 'Course Withdrawal', value: '01-Oct-2026 to 12-Oct-2026' },
+        { label: 'Course Feedback', value: '15-Oct-2026 to 20-Oct-2026' }
+    ], now);
+    assert.ok(cal.weekInfo && cal.weekInfo.state === 'active', 'reversed Classes range must normalize to active');
+    assert.strictEqual(cal.weekInfo.currentWeek, 6, 'longest Classes span must not be overwritten by Make-up Classes');
+    assert.strictEqual(cal.deadlines[0].label, 'Course Withdrawal');
+    assert.strictEqual(cal.deadlines[0].statusText, '2 days left');
+
+    // 3. Needs Attention lists only calendar deadlines (no Marks badges or background sync)
+    const items = sandbox.ffBuildAttentionItems(cal);
+    assert.strictEqual(items.length, 2, 'should list closing withdrawal and upcoming feedback deadlines only');
+    assert.ok(items[0].text.includes('Course Withdrawal') && items[0].tone === 'urgent');
+    assert.ok(items[1].text.includes('Course Feedback') && items[1].tone === 'info');
+    assert.ok(!homeJs.includes('silentBackgroundSync') && !homeJs.includes('ff_badge_timestamps'), 'ff-home.js must not reference Marks sync or badges');
+
+    // 4. Caches University Information on /?dump=... with zero network/sendMessage calls
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(sandbox.ffReadUniversityInfo())), { roll: '25K-0557', section: 'BCS-253A' });
+    sandbox.ffRunHome();
+    assert.ok(storageWrites.some(w => w.ff_student_profile_v1 && w.ff_student_profile_v1['25k-0557'] && w.ff_student_profile_v1['25k-0557'].roll === '25K-0557' && w.ff_student_profile_v1['25k-0557'].section === 'BCS-253A'), 'Home must cache Roll No and Section under ff_student_profile_v1');
+    assert.strictEqual(sentMessages.length, 0, 'Home must not trigger any background Marks sync');
+
+    // 5. Observer routing covers /Home, /Home/Index, / and /Student + teardown + print isolation
+    assert.ok(obsJs.includes('function isHomeRoute(') && obsJs.includes("r === 'home'") && obsJs.includes("r === 'home/index'"), 'observer must route /Home and /Home/Index');
+    assert.ok(obsJs.includes('ffRunHome') && obsJs.includes('ffTearDownHome'));
+    sandbox.ffTearDownHome();
+    assert.ok(removedIds.includes('ff-home-overview'));
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-home-overview'), 'styles.css must hide .ff-home-overview in @media print');
+});
+
+suite('AttendanceDispute', 'Extracts row date/duration (incl. 0h), formats student signature, builds safe Gmail compose URL, scopes section per student & prints cleanly', () => {
+    const attJs = readRootFile('src/content/ff-attendance.js');
+    const css = readRootFile('src/content/styles.css');
+    const sandbox = {
+        window: {},
+        document: {
+            addEventListener: () => {},
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            getElementById: () => null
+        },
+        MutationObserver: class { observe() {} disconnect() {} },
+        setTimeout: () => 1,
+        clearTimeout: () => {},
+        WeakSet, Map, Set, Array, Number, String, RegExp, Object, Math, console, encodeURIComponent, URL
+    };
+    sandbox.window = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(attJs, sandbox);
+
+    // 1. Row extraction including 0h duration parity & missing date fallback
+    const row = sandbox.ffExtractAttendanceRowDetails(
+        {},
+        [{ textContent: '12' }, { textContent: '14-Oct-2026' }, { textContent: '1.5' }, { textContent: 'A' }],
+        2
+    );
+    assert.strictEqual(row.date, '14-Oct-2026');
+    assert.strictEqual(row.duration, 1.5);
+    const zeroRow = sandbox.ffExtractAttendanceRowDetails(
+        {},
+        [{ textContent: '12' }, { textContent: '14-Oct-2026' }, { textContent: '0' }, { textContent: 'A' }],
+        2
+    );
+    assert.strictEqual(zeroRow.duration, 0, '0h row duration must stay 0h');
+
+    // 2. Signature formatting (email -> FAST roll, slug -> Title Case, cached Roll No -> Name (Roll))
+    assert.strictEqual(sandbox.ffFormatStudentSignature('k250557@nu.edu.pk'), '25K-0557');
+    assert.strictEqual(sandbox.ffFormatStudentSignature('muhammad_shayan_asim'), 'Muhammad Shayan Asim');
+    assert.strictEqual(sandbox.ffFormatStudentSignature('muhammad_shayan_asim', '25K-0557'), 'Muhammad Shayan Asim (25K-0557)');
+    assert.strictEqual(sandbox.ffFormatStudentSignature('', '25K-0557'), '25K-0557');
+    assert.strictEqual(sandbox.ffFormatStudentSignature(''), 'Student');
+    assert.ok(attJs.includes('ff_student_profile_v1'), 'dispute dialog must read cached profile from /Home');
+
+    // 3. Draft formatting (preserving 0h) & Gmail URL parameter-injection safety
+    const zeroDraft = sandbox.ffBuildDisputeEmailDraft({
+        courseHeading: 'CL2001-Data Structures - Lab (BCS-3A)\n\n   Attendance Pecentage:\n   81.00%',
+        courseCode: 'CL2001',
+        date: '14-Oct-2026',
+        duration: 0,
+        teacherName: 'Dr. Ali',
+        section: 'BCS-5A',
+        reason: 'Signed sheet late.',
+        roll: '25K-0557'
+    });
+    assert.ok(zeroDraft.body.includes('CL2001-Data Structures - Lab (BCS-3A) on 14-Oct-2026 (0h session)'), 'draft must clean heading whitespace/percentage and preserve 0h duration');
+    assert.ok(!/pecentage|percentage|81\.00%/i.test(zeroDraft.body), 'draft must strip Attendance Pecentage block from heading');
+    assert.ok(zeroDraft.body.includes('Dear Dr. Ali,') && zeroDraft.body.includes('Section: BCS-5A') && zeroDraft.body.includes('25K-0557'));
+
+    const url = sandbox.ffBuildGmailComposeUrl('ali@nu.edu.pk&cc=evil@x.com', zeroDraft.subject, zeroDraft.body);
+    const parsedUrl = new URL(url);
+    assert.strictEqual(parsedUrl.searchParams.get('cc'), null, 'encoded to param must not inject cc');
+    assert.strictEqual(parsedUrl.searchParams.get('to'), 'ali@nu.edu.pk&cc=evil@x.com');
+
+    // 4. Guards, debounced scoped persistence, maxlength, closedby fallback & print CSS
+    assert.ok(attJs.includes("setAttribute('closedby', 'any')") && attJs.includes("!('closedBy' in HTMLDialogElement.prototype)"));
+    assert.ok(attJs.includes('secMap[studentScope]'), 'section must be scoped per student');
+    assert.ok(attJs.includes('maxlength="1200"'), 'reason textarea must cap length for Gmail URL safety');
+    assert.ok(attJs.includes('_attDisputeSaveTimer'), 'contact persistence must be debounced');
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-att-dispute-btn') && css.slice(printIdx).includes('dialog.ff-att-dispute-dialog'));
+});
+
+suite('MCA', 'NUCES Spring 2020 Table-1 oracle, invariants, coercion & wiring', () => {
     const start = contentJs.indexOf('const GPA_TIERS = [');
     const end = contentJs.indexOf('function mountRoot()');
     assert.ok(start !== -1 && end > start, 'Could not locate GPA_TIERS..mountRoot slice');
@@ -4560,48 +5363,90 @@ suite('MCA', 'NUCES Spring 2020 Relative (MCA) grading table & clamps', () => {
     vm.createContext(sandbox);
     vm.runInContext(contentJs.slice(start, end), sandbox);
 
-    // MCA < 50 centers at C+ (e.g. 42 -> C+ at 40, B- at 45, B at 50, B+ at 55, A- at 60, A clamped to 65, A+ 70)
-    const low = sandbox.buildRelativeMcaTiers(42);
-    const lowMap = Object.fromEntries(low.map(t => [t.label, t.pct]));
-    assert.strictEqual(lowMap['C+'], 40);
-    assert.strictEqual(lowMap['B-'], 45);
-    assert.strictEqual(lowMap['B'], 50);
-    assert.strictEqual(lowMap['A'], 65, 'A must be clamped >= 65');
-    assert.strictEqual(lowMap['A+'], 70);
-    assert.strictEqual(lowMap['C-'], 30);
-    assert.strictEqual(lowMap['D'], undefined, 'pinched grades below 30 must be removed');
-    assert.strictEqual(sandbox.pctToGrade(65, low).label, 'A');
-    assert.strictEqual(sandbox.pctToGrade(46, low).label, 'B-');
+    // 1. Oracle: all 7 official NUCES Spring 2020 Table-1 rows
+    const table1 = [
+        { mca: 40, expected: { 'C-': 30, 'C': 33, 'C+': 38, 'B-': 43, 'B': 48, 'B+': 53, 'A-': 58, 'A': 65, 'A+': 70 } },
+        { mca: 46, expected: { 'D+': 30, 'C-': 34, 'C': 39, 'C+': 44, 'B-': 49, 'B': 54, 'B+': 59, 'A-': 64, 'A': 69, 'A+': 74 } },
+        { mca: 53, expected: { 'D': 30, 'D+': 31, 'C-': 36, 'C': 41, 'C+': 46, 'B-': 51, 'B': 56, 'B+': 61, 'A-': 66, 'A': 71, 'A+': 76 } },
+        { mca: 59, expected: { 'D': 32, 'D+': 37, 'C-': 42, 'C': 47, 'C+': 52, 'B-': 57, 'B': 62, 'B+': 67, 'A-': 72, 'A': 77, 'A+': 82 } },
+        { mca: 68, expected: { 'D': 36, 'D+': 41, 'C-': 46, 'C': 51, 'C+': 56, 'B-': 61, 'B': 66, 'B+': 71, 'A-': 76, 'A': 81, 'A+': 86 } },
+        { mca: 75, expected: { 'D': 43, 'D+': 48, 'C-': 53, 'C': 58, 'C+': 63, 'B-': 68, 'B': 73, 'B+': 78, 'A-': 83, 'A': 88, 'A+': 93 } },
+        { mca: 84, expected: { 'D': 50, 'D+': 57, 'C-': 62, 'C': 67, 'C+': 72, 'B-': 77, 'B': 82, 'B+': 87, 'A': 90, 'A+': 95 } },
+    ];
+    for (const row of table1) {
+        const got = Object.fromEntries(sandbox.buildRelativeMcaTiers(row.mca).filter(t => t.label !== 'F').map(t => [t.label, t.pct]));
+        assert.deepStrictEqual(got, row.expected, `Table-1 mismatch at MCA=${row.mca}`);
+    }
 
-    // MCA 50-64 centers at B- (e.g. 58 -> B- at 56, B at 61, B+ at 66, A- at 71, A at 76, A+ at 81)
-    const mid = sandbox.buildRelativeMcaTiers(58);
-    const midMap = Object.fromEntries(mid.map(t => [t.label, t.pct]));
-    assert.strictEqual(midMap['B-'], 56);
-    assert.strictEqual(midMap['B'], 61);
-    assert.strictEqual(midMap['A'], 76);
-    assert.strictEqual(midMap['D'], 31);
-    assert.strictEqual(sandbox.pctToGrade(76, mid).label, 'A');
+    // 2. Property sweep across full valid domain MCA ∈ [30..89]
+    for (let mca = 30; mca <= 89; mca++) {
+        const tiers = sandbox.buildRelativeMcaTiers(mca);
+        const center = mca < 50 ? 'C+' : (mca < 65 ? 'B-' : 'B');
+        assert.strictEqual(sandbox.pctToGrade(mca, tiers).label, center, `Center grade mismatch at MCA=${mca}`);
+        assert.notStrictEqual(sandbox.pctToGrade(50, tiers).label, 'F', `Rule (v) pass guarantee failed at MCA=${mca}`);
+        assert.ok(['A', 'A+'].includes(sandbox.pctToGrade(90, tiers).label), `Rule (v) A guarantee failed at MCA=${mca}`);
+        assert.strictEqual(sandbox.pctToGrade(29, tiers).label, 'F', `Rule (vi) <30 floor failed at MCA=${mca}`);
+        assert.ok(!['A', 'A+'].includes(sandbox.pctToGrade(64, tiers).label), `Rule (vi) <65 A ceiling failed at MCA=${mca}`);
+        for (let i = 0; i < tiers.length - 1; i++) {
+            assert.ok(tiers[i].pct > tiers[i + 1].pct, `Non-monotonic pct at MCA=${mca}`);
+            assert.ok(tiers[i].gpa >= tiers[i + 1].gpa, `Non-monotonic gpa at MCA=${mca}`);
+        }
+    }
 
-    // MCA >= 65 centers at B (e.g. 72 -> B at 70, A at 85, A+ at 90)
-    const high = sandbox.buildRelativeMcaTiers(72);
-    const highMap = Object.fromEntries(high.map(t => [t.label, t.pct]));
-    assert.strictEqual(highMap['B'], 70);
-    assert.strictEqual(highMap['A'], 85);
-    assert.strictEqual(highMap['A+'], 90);
-    assert.strictEqual(highMap['D'], 40);
+    // 3. Coercion safety: invalid/empty inputs must fall back to GPA_TIERS
+    for (const bad of [null, undefined, '', '   ', false, true, [], [60], NaN, Infinity, -Infinity]) {
+        const out = sandbox.buildRelativeMcaTiers(bad);
+        assert.strictEqual(out[0].label, 'A+', `Unexpected fallback top label for ${JSON.stringify(bad)}`);
+        assert.strictEqual(out[0].pct, 90, `Unexpected fallback A+ pct for ${JSON.stringify(bad)}`);
+        assert.strictEqual(out.length, 12, `Expected 12 absolute tiers for ${JSON.stringify(bad)}`);
+    }
 
-    // Very high MCA clamps A <= 90 and D <= 50
-    const veryHigh = sandbox.buildRelativeMcaTiers(88);
-    const vhMap = Object.fromEntries(veryHigh.map(t => [t.label, t.pct]));
-    assert.strictEqual(vhMap['A'], 90, 'A must be clamped <= 90');
-    assert.strictEqual(vhMap['D'], 50, 'D must be clamped <= 50');
+    // 4. Async storage merge race test (cold-load click must not wipe saved courses)
+    let persisted = { 's1::20261::CS1001': { mode: 'rel', mca: 58 } };
+    let pendingGetCb = null;
+    const storageSandbox = {
+        Math, Array, Number, Object, Set, String, console,
+        window: { _ffCurrentSemesterId: '20261' },
+        resolveStudentCacheKey: () => 's1',
+        normalizeCourseCode: (s) => (String(s || '').match(/[A-Z]{2,4}\d{3,4}/i)?.[0] || '').toUpperCase(),
+        GPA_TIERS: sandbox.GPA_TIERS,
+        buildRelativeMcaTiers: sandbox.buildRelativeMcaTiers,
+        chrome: {
+            storage: {
+                local: {
+                    get: (_keys, cb) => { pendingGetCb = cb; },
+                    set: (obj) => { persisted = JSON.parse(JSON.stringify(obj.ff_grading_schemes_v1)); }
+                }
+            }
+        }
+    };
+    const storageStart = contentJs.indexOf('let _ffGradingSchemesCache = {};');
+    const storageEnd = contentJs.indexOf('function _ffBuildThresholdsInnerHtml(');
+    assert.ok(storageStart !== -1 && storageEnd > storageStart, 'Could not locate grading scheme storage slice');
+    vm.createContext(storageSandbox);
+    vm.runInContext(contentJs.slice(storageStart, storageEnd), storageSandbox);
+    let callbackFired = false;
+    storageSandbox._ffLoadGradingSchemes(() => { callbackFired = true; });
+    storageSandbox._ffSetCourseScheme('CS2002', { mode: 'rel', mca: 62 });
+    assert.strictEqual(persisted['s1::20261::CS2002'], undefined, 'Must defer write until initial storage read resolves');
+    pendingGetCb({ ff_grading_schemes_v1: { ...persisted } });
+    assert.strictEqual(callbackFired, true, 'Queued load listener must fire after resolve');
+    assert.deepStrictEqual(persisted['s1::20261::CS1001'], { mode: 'rel', mca: 58 }, 'Saved course must survive cold-load edit');
+    assert.deepStrictEqual(persisted['s1::20261::CS2002'], { mode: 'rel', mca: 62 }, 'Cold-load edit must be persisted after merge');
+    storageSandbox.window._ffCurrentSemesterId = undefined;
+    const coldScheme = storageSandbox._ffGetActiveTiersForCourse('CS1001', 60, '20261').scheme;
+    assert.strictEqual(coldScheme.mode, 'rel', 'semIdOverride must resolve saved mode on cold Transcript tab');
+    assert.strictEqual(coldScheme.mca, 58, 'semIdOverride must resolve saved mca on cold Transcript tab');
 
-    // Non-finite falls back to absolute GPA_TIERS
-    const fallback = sandbox.buildRelativeMcaTiers(NaN);
-    assert.strictEqual(fallback.length, 12);
-    assert.strictEqual(fallback[0].label, 'A+');
-    assert.strictEqual(fallback[0].pct, 90);
+    // 5. Integration & regression checks
+    const css = readRootFile('src/content/styles.css');
+    assert.ok(contentJs.includes('function buildGpaProjectionRow(currentPct, gradedWeight, ungradedWeight, onTargetChange, customTiers)'), 'buildGpaProjectionRow must keep onTargetChange as 4th arg and customTiers as 5th');
     assert.ok(contentJs.includes('ff-stddev-stat'), 'Marks stats row should surface Std Dev when present');
+    assert.ok(contentJs.includes('_ffBuildMobileScalePillsHtml'), 'Mobile grade scale pills must sync with active tiers');
+    assert.ok(contentJs.includes('if (!overallCard.isConnected) return;'), 'applyCourseScaleUi must bail when overallCard is detached');
+    assert.ok(contentJs.includes('_ffDeriveSemIdFromName(sem && sem.name)'), 'mapMarksDataToTranscriptOverrides must derive semId when global is unset');
+    const printIdx = css.lastIndexOf('@media print');
+    assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-scale-bar'), 'styles.css must hide .ff-scale-bar in @media print');
 });
 
 // ── Runner ───────────────────────────────────────────────────────────────
