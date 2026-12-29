@@ -3,24 +3,12 @@
     'use strict';
 
     const OVERVIEW_ID = 'ff-home-overview';
-    const BADGE_EXPIRY_MS = 3 * 24 * 60 * 60 * 1000;
-    const HOME_SYNC_COOLDOWN_MS = 2 * 60 * 1000;
     const MONTHS = {
         jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
         jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
     };
     const MONTH_RE = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
     let _homeRetryTimer = null;
-    let _homeRunSeq = 0;
-    let _homeStorageListener = null;
-
-    function extractRollCanonical(raw) {
-        const s = String(raw || '').trim().toLowerCase();
-        let m = s.match(/^(\d{2})([a-z])-?(\d{4})$/);
-        if (m) return `${m[2]}${m[1]}${m[3]}`;
-        m = s.match(/^([a-z])(\d{2})(\d{4})@/);
-        return m ? `${m[1]}${m[2]}${m[3]}` : null;
-    }
 
     function isHomeRoute() {
         const p = location.pathname.toLowerCase().replace(/\/+$/, '');
@@ -70,13 +58,25 @@
         return Math.round((startOfDay(toDate) - startOfDay(fromDate)) / 86400000);
     }
 
+    function resolvePortalHref(pattern, fallback) {
+        if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+            const links = document.querySelectorAll('.m-menu__nav a[href], #m_aside_left a[href]');
+            for (const a of links) {
+                const raw = (typeof a.getAttribute === 'function' ? a.getAttribute('href') : '') || a.href || '';
+                if (!raw || raw === '#' || /^javascript:/i.test(raw)) continue;
+                if (pattern.test(raw)) return a.href || raw;
+            }
+        }
+        return fallback;
+    }
+
     function mapEventRoute(name) {
         const n = String(name || '').toLowerCase();
-        if (n.includes('withdraw')) return '/Student/CourseWithdraw';
-        if (n.includes('regist')) return '/Student/CourseRegistration';
-        if (n.includes('feedback')) return '/Student/CourseFeedback';
-        if (n.includes('retake')) return '/Student/RetakeRequest';
-        if (n.includes('grade') && n.includes('change')) return '/Student/GradeChangeRequest';
+        if (n.includes('withdraw')) return resolvePortalHref(/withdraw/i, '/Student/CourseWithdraw');
+        if (n.includes('regist')) return resolvePortalHref(/courseregistration/i, '/Student/CourseRegistration');
+        if (n.includes('feedback')) return resolvePortalHref(/feedback/i, '/Student/CourseFeedback');
+        if (n.includes('retake')) return resolvePortalHref(/retake/i, '/Student/RetakeRequest');
+        if (n.includes('grade') && n.includes('change')) return resolvePortalHref(/gradechange/i, '/Student/GradeChangeRequest');
         return null;
     }
 
@@ -148,10 +148,8 @@
         return { weekInfo, deadlines };
     }
 
-    function buildAttentionItems(calResult, storageData, studentId, nowMs) {
+    function buildAttentionItems(calResult) {
         const items = [];
-        const sid = studentId ? String(studentId).trim() : '';
-        const now = Number.isFinite(nowMs) ? nowMs : Date.now();
 
         (calResult.deadlines || []).forEach((ev) => {
             if (ev.state === 'active' && ev.daysAway <= 5 && ev.href) {
@@ -170,32 +168,6 @@
                 });
             }
         });
-
-        // Unread Marks update badges strictly scoped to the active student (with roll<->email alias) and 3-day TTL
-        const data = storageData && typeof storageData === 'object' ? storageData : {};
-        const effectiveSid = sid || (data.ff_active_student_id ? String(data.ff_active_student_id).trim() : '');
-        const targetScope = effectiveSid ? effectiveSid.toLowerCase() : 'default';
-        const targetCanon = effectiveSid ? extractRollCanonical(effectiveSid) : null;
-        let unreadCount = 0;
-        if (data.ff_badge_timestamps && typeof data.ff_badge_timestamps === 'object') {
-            unreadCount = Object.entries(data.ff_badge_timestamps).filter(([k, entry]) => {
-                const sep = k.indexOf('::');
-                if (sep === -1) return false;
-                const keyScope = k.slice(0, sep).toLowerCase();
-                const matchesStudent = keyScope === targetScope ||
-                    Boolean(targetCanon && extractRollCanonical(keyScope) === targetCanon);
-                if (!matchesStudent) return false;
-                return Boolean(entry && typeof entry.timestamp === 'number' && (now - entry.timestamp) <= BADGE_EXPIRY_MS);
-            }).length;
-        }
-        if (unreadCount > 0) {
-            items.push({
-                tone: 'new',
-                rank: 0,
-                text: `${unreadCount} unread mark update${unreadCount === 1 ? '' : 's'} on Marks`,
-                href: '/Student/Marks'
-            });
-        }
 
         items.sort((a, b) => a.rank - b.rank);
         return items;
@@ -370,7 +342,7 @@
             dot.className = 'ff-home-dot is-good';
             const txt = document.createElement('span');
             txt.className = 'ff-home-row-label';
-            txt.textContent = 'No urgent deadlines or unread mark updates right now.';
+            txt.textContent = 'No urgent deadlines right now.';
             ok.append(dot, txt);
             attList.appendChild(ok);
         } else {
@@ -394,13 +366,6 @@
         content.prepend(wrap);
     }
 
-    function removeHomeStorageListener() {
-        if (_homeStorageListener && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
-            try { chrome.storage.onChanged.removeListener(_homeStorageListener); } catch (e) {}
-        }
-        _homeStorageListener = null;
-    }
-
     function runHome(isRetry) {
         clearTimeout(_homeRetryTimer);
         _homeRetryTimer = null;
@@ -414,67 +379,32 @@
             }, 400);
             return;
         }
-        const seq = ++_homeRunSeq;
         const calResult = evaluateCalendarEvents(pairs, new Date());
+        renderHomeOverview(calResult, buildAttentionItems(calResult));
+
         const profile = readUniversityInfoFromDom();
-        const sid = typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : null;
-
-        const paintFromStorage = (expectedSeq, saveProfile) => {
+        if (profile && typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            const sid = typeof window.ffGetCurrentStudentId === 'function' ? window.ffGetCurrentStudentId() : null;
             try {
-                chrome.storage.local.get(['ff_badge_timestamps', 'ff_active_student_id', 'ff_student_profile_v1'], (data) => {
-                    if (expectedSeq !== _homeRunSeq || !isUiEnabled() || !isHomeRoute()) return;
-                    if (saveProfile && profile) {
-                        const profileScope = (sid || (data && data.ff_active_student_id) || 'default').toLowerCase();
-                        const existingMap = (data && data.ff_student_profile_v1 && typeof data.ff_student_profile_v1 === 'object')
-                            ? data.ff_student_profile_v1
-                            : {};
-                        const prev = existingMap[profileScope];
-                        if (!prev || prev.roll !== profile.roll || prev.section !== profile.section) {
-                            const nextMap = { ...existingMap, [profileScope]: profile };
-                            try { chrome.storage.local.set({ ff_student_profile_v1: nextMap }); } catch (e) {}
-                        }
+                chrome.storage.local.get(['ff_active_student_id', 'ff_student_profile_v1'], (data) => {
+                    if (!isUiEnabled() || !isHomeRoute()) return;
+                    const profileScope = (sid || (data && data.ff_active_student_id) || 'default').toLowerCase();
+                    const existingMap = (data && data.ff_student_profile_v1 && typeof data.ff_student_profile_v1 === 'object')
+                        ? data.ff_student_profile_v1
+                        : {};
+                    const prev = existingMap[profileScope];
+                    if (!prev || prev.roll !== profile.roll || prev.section !== profile.section) {
+                        const nextMap = { ...existingMap, [profileScope]: profile };
+                        try { chrome.storage.local.set({ ff_student_profile_v1: nextMap }); } catch (e) {}
                     }
-                    renderHomeOverview(calResult, buildAttentionItems(calResult, data, sid, Date.now()));
-                });
-            } catch (e) {
-                if (expectedSeq !== _homeRunSeq || !isUiEnabled() || !isHomeRoute()) return;
-                renderHomeOverview(calResult, buildAttentionItems(calResult, {}, sid, Date.now()));
-            }
-        };
-
-        paintFromStorage(seq, true);
-
-        removeHomeStorageListener();
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
-            _homeStorageListener = (changes, area) => {
-                if (area !== 'local' || !changes || !changes.ff_badge_timestamps) return;
-                if (seq !== _homeRunSeq || !isUiEnabled() || !isHomeRoute()) return;
-                paintFromStorage(seq);
-            };
-            try { chrome.storage.onChanged.addListener(_homeStorageListener); } catch (e) { _homeStorageListener = null; }
-        }
-
-        // Trigger one throttled silent background Marks sync per student on /Home (e.g. right after login)
-        const syncKey = `ff_home_sync_ts::${(sid || 'default').toLowerCase()}`;
-        let lastTs = 0;
-        try { lastTs = parseInt(sessionStorage.getItem(syncKey) || '0', 10) || 0; } catch (e) {}
-        if ((Date.now() - lastTs) >= HOME_SYNC_COOLDOWN_MS && typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
-            try { sessionStorage.setItem(syncKey, String(Date.now())); } catch (e) {}
-            try {
-                chrome.runtime.sendMessage({ action: 'silentBackgroundSync' }, (res) => {
-                    if (chrome.runtime && chrome.runtime.lastError) return;
-                    if (seq !== _homeRunSeq || !isUiEnabled() || !isHomeRoute()) return;
-                    if (res && res.status === 'completed') paintFromStorage(seq);
                 });
             } catch (e) {}
         }
     }
 
     function tearDownHome() {
-        _homeRunSeq++;
         clearTimeout(_homeRetryTimer);
         _homeRetryTimer = null;
-        removeHomeStorageListener();
         document.getElementById(OVERVIEW_ID)?.remove();
     }
 

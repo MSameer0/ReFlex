@@ -10679,11 +10679,9 @@ html.ff-dark .ff-home-pill.is-urgent {
 }
 .ff-home-dot.is-urgent { background: #dc2626; }
 .ff-home-dot.is-warn { background: #d97706; }
-.ff-home-dot.is-new { background: #2563EB; }
 .ff-home-dot.is-good { background: #059669; }
 html.ff-dark .ff-home-dot.is-urgent { background: #f87171; }
 html.ff-dark .ff-home-dot.is-warn { background: #fbbf24; }
-html.ff-dark .ff-home-dot.is-new { background: #38BDF8; }
 html.ff-dark .ff-home-dot.is-good { background: #34d399; }
 .ff-home-empty {
     font-size: 13px;

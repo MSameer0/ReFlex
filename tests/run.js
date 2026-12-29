@@ -5181,18 +5181,13 @@ suite('GradeReport', 'Classifies all 7 statuses strictly, rejects non-grade text
     assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-gr-legend'), 'styles.css must hide .ff-gr-legend in @media print');
 });
 
-suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps longest Classes span, isolates student badges, filters TTL, aliases roll/email, syncs safely & routes /Home', () => {
+suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps longest Classes span, tracks calendar deadlines only, caches profile on /?dump=... & routes /Home', () => {
     const homeJs = readRootFile('src/content/ff-home.js');
     const obsJs = readRootFile('src/content/ff-observer.js');
     const css = readRootFile('src/content/styles.css');
     const removedIds = [];
-    const sess = new Map();
     const sentMessages = [];
-    let pendingSyncCb = null;
-    let storageGets = 0;
     const storageWrites = [];
-    const onChangedListeners = new Set();
-    let currentStudentId = '25K-0557';
     const fakeEl = () => ({
         tagName: 'DIV', id: '', className: '', textContent: '', title: '', href: '', style: {},
         setAttribute() {}, appendChild() {}, append() {}, remove() { removedIds.push(this.id || 'node'); }
@@ -5223,32 +5218,23 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
         },
         location: { pathname: '/', hash: '', search: '?dump=lJcjURy11r%2F5kcGn8Mlw%2BA%3D%3D' },
         localStorage: { getItem: () => 'true' },
-        sessionStorage: {
-            getItem: (k) => sess.has(k) ? sess.get(k) : null,
-            setItem: (k, v) => sess.set(k, String(v))
-        },
         chrome: {
             storage: {
                 local: {
-                    get: (_keys, cb) => { storageGets++; cb({}); },
+                    get: (_keys, cb) => cb({}),
                     set: (patch) => { storageWrites.push(patch); }
-                },
-                onChanged: {
-                    addListener: (fn) => onChangedListeners.add(fn),
-                    removeListener: (fn) => onChangedListeners.delete(fn)
                 }
             },
             runtime: {
-                lastError: null,
-                sendMessage: (msg, cb) => { sentMessages.push(msg); pendingSyncCb = cb; }
+                sendMessage: (msg) => { sentMessages.push(msg); }
             }
         },
         setTimeout: () => 1,
         clearTimeout: () => {},
-        Date, Math, Array, Set, String, Number, RegExp, Object, Boolean, parseInt
+        Date, Math, Array, Set, String, Number, RegExp, Object, Boolean
     };
     sandbox.window = sandbox;
-    sandbox.ffGetCurrentStudentId = () => currentStudentId;
+    sandbox.ffGetCurrentStudentId = () => '25K-0557';
     vm.createContext(sandbox);
     vm.runInContext(homeJs, sandbox);
 
@@ -5275,60 +5261,24 @@ suite('Home', 'Parses valid dates strictly, normalizes reversed ranges, keeps lo
     assert.strictEqual(cal.deadlines[0].label, 'Course Withdrawal');
     assert.strictEqual(cal.deadlines[0].statusText, '2 days left');
 
-    // 3. Strict multi-student badge isolation, 3-day TTL expiry & roll<->email alias matching
-    const nowMs = Date.now();
-    const FOUR_DAYS_MS = 4 * 24 * 60 * 60 * 1000;
-    const storageFixture = {
-        ff_active_student_id: '25K-0557',
-        ff_badge_timestamps: {
-            '25k-0557::20263::CS2001||Quiz||1': { type: 'NEW', timestamp: nowMs - 1000 },
-            '25k-0557::20263::CS2001||Quiz||2': { type: 'UPDATED', timestamp: nowMs - 2000 },
-            '25k-0557::20263::CS2001||Quiz||old': { type: 'NEW', timestamp: nowMs - FOUR_DAYS_MS }
-        },
-        ff_all_updates: ['should-be-ignored'],
-        ff_home_below_avg: { default: [{ name: 'CS1001', gap: 15 }] }
-    };
-    const itemsA = sandbox.ffBuildAttentionItems(cal, storageFixture, '25K-0557', nowMs);
-    assert.ok(itemsA.some(i => i.text.includes('Course Withdrawal') && i.tone === 'urgent'));
-    assert.ok(itemsA.some(i => i.text.includes('2 unread mark updates')), 'should count 2 fresh badges and ignore expired 4-day badge');
-    assert.ok(!itemsA.some(i => i.text.includes('below class average')), 'dead ff_home_below_avg key must not be used');
+    // 3. Needs Attention lists only calendar deadlines (no Marks badges or background sync)
+    const items = sandbox.ffBuildAttentionItems(cal);
+    assert.strictEqual(items.length, 2, 'should list closing withdrawal and upcoming feedback deadlines only');
+    assert.ok(items[0].text.includes('Course Withdrawal') && items[0].tone === 'urgent');
+    assert.ok(items[1].text.includes('Course Feedback') && items[1].tone === 'info');
+    assert.ok(!homeJs.includes('silentBackgroundSync') && !homeJs.includes('ff_badge_timestamps'), 'ff-home.js must not reference Marks sync or badges');
 
-    const itemsAlias = sandbox.ffBuildAttentionItems({ weekInfo: null, deadlines: [] }, storageFixture, 'k250557@nu.edu.pk', nowMs);
-    assert.ok(itemsAlias.some(i => i.text.includes('2 unread mark updates')), 'email alias must match roll-scoped fresh badges');
-
-    const itemsB = sandbox.ffBuildAttentionItems({ weekInfo: null, deadlines: [] }, storageFixture, '24K-9999', nowMs);
-    assert.strictEqual(itemsB.length, 0, 'Student B with 0 own badges must not see Student A badges or unscoped fallbacks');
-
-    // 4. Automatic silentBackgroundSync obeys per-student 2m cooldown, caches University Information on /?dump=..., account switch syncs immediately, teardown aborts stale cb & removes listener
+    // 4. Caches University Information on /?dump=... with zero network/sendMessage calls
     assert.deepStrictEqual(JSON.parse(JSON.stringify(sandbox.ffReadUniversityInfo())), { roll: '25K-0557', section: 'BCS-253A' });
-    currentStudentId = '25K-0557';
     sandbox.ffRunHome();
     assert.ok(storageWrites.some(w => w.ff_student_profile_v1 && w.ff_student_profile_v1['25k-0557'] && w.ff_student_profile_v1['25k-0557'].roll === '25K-0557' && w.ff_student_profile_v1['25k-0557'].section === 'BCS-253A'), 'Home must cache Roll No and Section under ff_student_profile_v1');
-    assert.strictEqual(sentMessages.length, 1, 'initial /Home visit should trigger silentBackgroundSync');
-    assert.strictEqual(sentMessages[0].action, 'silentBackgroundSync');
-    assert.strictEqual(onChangedListeners.size, 1, 'should attach exactly one storage.onChanged listener');
+    assert.strictEqual(sentMessages.length, 0, 'Home must not trigger any background Marks sync');
 
-    // Same student within 2m cooldown must not re-fire
-    sandbox.ffRunHome();
-    assert.strictEqual(sentMessages.length, 1, 'same student within 2m cooldown must not re-sync');
-    assert.strictEqual(onChangedListeners.size, 1, 'must not duplicate storage.onChanged listener');
-
-    // Account switch on same tab must trigger fresh sync immediately
-    currentStudentId = '24K-9999';
-    sandbox.ffRunHome();
-    assert.strictEqual(sentMessages.length, 2, 'switching student on same tab must trigger fresh sync');
-
-    // Teardown mid-flight removes listener and invalidates stale callback (_homeRunSeq)
-    const getsBeforeStale = storageGets;
-    sandbox.ffTearDownHome();
-    assert.strictEqual(onChangedListeners.size, 0, 'teardown must remove storage.onChanged listener');
-    assert.ok(removedIds.includes('ff-home-overview'));
-    pendingSyncCb({ status: 'completed' });
-    assert.strictEqual(storageGets, getsBeforeStale, 'stale sync callback after teardown must not re-read storage or re-render');
-
-    // 5. Observer routing covers /Home, /Home/Index, / and /Student + print isolation
+    // 5. Observer routing covers /Home, /Home/Index, / and /Student + teardown + print isolation
     assert.ok(obsJs.includes('function isHomeRoute(') && obsJs.includes("r === 'home'") && obsJs.includes("r === 'home/index'"), 'observer must route /Home and /Home/Index');
     assert.ok(obsJs.includes('ffRunHome') && obsJs.includes('ffTearDownHome'));
+    sandbox.ffTearDownHome();
+    assert.ok(removedIds.includes('ff-home-overview'));
     const printIdx = css.lastIndexOf('@media print');
     assert.ok(printIdx !== -1 && css.slice(printIdx).includes('.ff-home-overview'), 'styles.css must hide .ff-home-overview in @media print');
 });
